@@ -120,12 +120,14 @@ public struct TFScrollKeeper: Equatable, Sendable {
     /// How often a restore looks at the result before it ends.
     public static let restorePasses = 4
 
-    public private(set) var place: TFScrollPlace = .end
+    public private(set) var place: TFScrollPlace
     private var last: TFScrollSample.Content?
     private var lastRow: TFScrollSample.Row?
     private var passesLeft = 0
 
-    public init() {}
+    public init(startsAtTop: Bool = false) {
+        place = startsAtTop ? .start : .end
+    }
 
     public var isFollowing: Bool { place == .end }
 
@@ -188,8 +190,8 @@ public struct TFScrollKeeper: Equatable, Sendable {
     }
 
     /// The conversation was cleared: nothing recorded about it means anything any more.
-    public mutating func reset() {
-        self = TFScrollKeeper()
+    public mutating func reset(startsAtTop: Bool = false) {
+        self = TFScrollKeeper(startsAtTop: startsAtTop)
     }
 
     private func isAtEnd(_ content: TFScrollSample.Content, slack: Double) -> Bool {

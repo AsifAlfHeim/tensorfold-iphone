@@ -37,7 +37,7 @@ final class AppModel: ObservableObject {
         // A new chat and a change of model both empty the conversation. The place in the old one goes with it.
         chat.$messages
             .filter { $0.isEmpty }
-            .sink { [weak self] _ in self?.place.scroll.reset() }
+            .sink { [weak self] _ in self?.place.scroll.reset(startsAtTop: true) }
             .store(in: &subscriptions)
     }
 
@@ -88,7 +88,7 @@ final class AppModel: ObservableObject {
     func modelsChanged() {
         chat.availableModels = ModelDiscovery.availableFamilies()
         let present = chat.availableModels.contains(chat.selectedModel)
-        if chat.phase.isFailure, present {
+        if present, chat.phase == .idle || chat.phase.isFailure {
             chat.load()
         } else if chat.phase == .ready, !present {
             chat.reload()

@@ -386,6 +386,28 @@ final class ScrollKeeperTests: XCTestCase {
         XCTAssertEqual(keeper.nextRestoreStep(), .done)
     }
 
+    func testScrollablePlaceholderStartsAtTopAndRestoresItsPlaceAfterReflow() {
+        let id = UUID()
+        var keeper = TFScrollKeeper(startsAtTop: true)
+        func sample(width: Double, top: Double, height: Double) -> TFScrollSample {
+            TFScrollSample(
+                row: .init(id: id, top: top, height: height, length: 0),
+                content: .init(top: top, bottom: top + height, viewportHeight: 300,
+                               flow: .init(width: width, textSize: 0)))
+        }
+
+        XCTAssertEqual(keeper.update(sample(width: 400, top: 0, height: 800)), .none)
+        XCTAssertEqual(keeper.place, .start)
+        XCTAssertEqual(keeper.update(sample(width: 400, top: -200, height: 800)), .none)
+        let anchor = TFScrollAnchor(messageID: id, fraction: 0.25, length: 0)
+        XCTAssertEqual(keeper.place, .message(anchor))
+
+        XCTAssertEqual(keeper.update(sample(width: 600, top: 0, height: 600)), .restore)
+        XCTAssertEqual(keeper.nextRestoreStep(), .scroll(.message(anchor)))
+        XCTAssertEqual(keeper.update(sample(width: 600, top: -150, height: 600)), .none)
+        XCTAssertEqual(keeper.nextRestoreStep(), .look)
+    }
+
     func testANewChatForgetsThePlace() {
         var reader = reader()
         reader.drag(to: 800)

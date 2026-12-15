@@ -19,7 +19,7 @@ final class TFPlaceState: ObservableObject {
     @Published private(set) var posture: TFHingePosture?
 
     // Not published: both change on every scroll step or layout pass, and nothing on screen shows them.
-    var scroll = TFScrollKeeper()
+    var scroll = TFScrollKeeper(startsAtTop: true)
     private(set) var layout = TFLayoutTracker()
 
     private var hinge = TFPostureSettler()

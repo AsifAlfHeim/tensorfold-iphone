@@ -8,6 +8,7 @@ private enum TFScrollMark: Hashable {
     case end
 
     static let space = "tf.conversation"
+    static let placeholderID = UUID()
 }
 
 private struct TFScrollSampleKey: PreferenceKey {
@@ -48,6 +49,34 @@ struct TFConversationPane: View {
     ]
 
     var body: some View {
+        GeometryReader { room in
+            VStack(spacing: 0) {
+                if hasMemoryWarning || isHot {
+                    ViewThatFits(in: .vertical) {
+                        deviceNotices
+                        ScrollView { deviceNotices }
+                    }
+                    .frame(maxHeight: max(room.size.height - CGFloat(TFLayoutPlan.leastConversation), room.size.height / 2))
+                }
+                transcript
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            hasMemoryWarning = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
+            .receive(on: RunLoop.main)) { _ in
+            thermalState = ProcessInfo.processInfo.thermalState
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { thermalState = ProcessInfo.processInfo.thermalState }
+        }
+        .onChange(of: chat.phase) { _, phase in
+            if phase == .loading { hasMemoryWarning = false }
+        }
+    }
+
+    private var transcript: some View {
         GeometryReader { viewport in
             ScrollViewReader { proxy in
                 ScrollView {
@@ -69,9 +98,6 @@ struct TFConversationPane: View {
                 .onChange(of: chat.phase) { _, _ in
                     if place.scroll.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
                 }
-                .onChange(of: [hasMemoryWarning, isHot]) { _, _ in
-                    if place.scroll.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
-                }
                 .onChange(of: chat.messages.count) { old, new in
                     // Whoever sends a message wants to see it, wherever they were reading before.
                     if new > old, chat.messages.suffix(new - old).contains(where: { $0.role == .user }) {
@@ -81,16 +107,6 @@ struct TFConversationPane: View {
                 }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-            hasMemoryWarning = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
-            .receive(on: RunLoop.main)) { _ in
-            thermalState = ProcessInfo.processInfo.thermalState
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { thermalState = ProcessInfo.processInfo.thermalState }
-        }
     }
 
     /// A VStack and not a LazyVStack: a lazy stack only guesses the height of messages it has not shown, and a spot
@@ -98,45 +114,48 @@ struct TFConversationPane: View {
     private var conversation: some View {
         VStack(spacing: 0) {
             if chat.messages.isEmpty {
-                VStack(alignment: .leading, spacing: TFSpace.x3) {
-                    deviceNotices
+                markedRow(TFScrollMark.placeholderID, length: 0) {
                     placeholder
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, CGFloat(metrics.horizontalPadding))
+                        .padding(.vertical, isCompact ? TFSpace.x3 : TFSpace.x6)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, CGFloat(metrics.horizontalPadding))
-                .padding(.vertical, isCompact ? TFSpace.x3 : TFSpace.x6)
             } else {
                 ForEach(chat.messages) { message in
                     row(message)
                 }
-                VStack(spacing: TFSpace.x3) {
-                    modelState
-                    deviceNotices
-                }
-                .padding(.horizontal, CGFloat(metrics.horizontalPadding))
-                .padding(.top, TFSpace.x3)
-                Color.clear.frame(height: TFSpace.x3).id(TFScrollMark.end)
+                modelState
+                    .padding(.horizontal, CGFloat(metrics.horizontalPadding))
+                    .padding(.top, TFSpace.x3)
             }
+            Color.clear.frame(height: chat.messages.isEmpty ? 1 : TFSpace.x3)
+                .accessibilityHidden(true)
+                .id(TFScrollMark.end)
         }
     }
 
     /// A message with the space above it, so that every scroll offset lies inside some row.
     private func row(_ message: ChatMessage) -> some View {
-        let length = message.text.utf8.count
-        // Read while the rows are laid out for the new window, so the mark is in place before anything scrolls to it.
-        let anchor = place.scroll.anchor.flatMap { $0.messageID == message.id ? $0 : nil }
-        return TFMarkedRow(share: anchor?.fraction(forLength: length) ?? 0) {
+        markedRow(message.id, length: message.text.utf8.count) {
             Bubble(message: message,
                    modelName: chat.selectedModel.displayName,
                    isStreaming: chat.phase == .generating && message.id == chat.messages.last?.id)
                 .padding(.top, CGFloat(metrics.bubbleSpacing))
                 .padding(.horizontal, CGFloat(metrics.horizontalPadding))
+        }
+    }
+
+    private func markedRow<Content: View>(_ id: UUID, length: Int, @ViewBuilder content: () -> Content) -> some View {
+        // Read while the rows are laid out for the new window, so the mark is in place before anything scrolls to it.
+        let anchor = place.scroll.anchor.flatMap { $0.messageID == id ? $0 : nil }
+        return TFMarkedRow(share: anchor?.fraction(forLength: length) ?? 0) {
+            content()
             Color.clear
                 .frame(width: 1, height: 1)
                 .accessibilityHidden(true)
-                .id(TFScrollMark.message(message.id))
+                .id(TFScrollMark.message(id))
         }
-        .background { rowProbe(message.id, length: length) }
+        .background { rowProbe(id, length: length) }
     }
 
     // MARK: Place
@@ -156,8 +175,8 @@ struct TFConversationPane: View {
         return GeometryReader { geo in
             let frame = geo.frame(in: .named(TFScrollMark.space))
             Color.clear.preference(key: TFScrollSampleKey.self, value: TFScrollSample(
-                content: chat.messages.isEmpty ? nil : .init(top: Double(frame.minY), bottom: Double(frame.maxY),
-                                                             viewportHeight: Double(viewport.height), flow: flow)))
+                content: .init(top: Double(frame.minY), bottom: Double(frame.maxY),
+                               viewportHeight: Double(viewport.height), flow: flow)))
         }
     }
 
@@ -240,12 +259,19 @@ struct TFConversationPane: View {
                 TFModelLoadingCard(family: chat.selectedModel, activity: chat.loadActivity, fastMode: chat.fastMode)
             case .failed(let reason):
                 TFStateCard(tone: .critical, title: "Model unavailable", message: reason) {
-                    Button {
-                        chat.reload()
-                    } label: {
-                        Label("Try loading again", systemImage: "arrow.clockwise")
+                    VStack(alignment: .leading, spacing: TFSpace.x2) {
+                        if chat.selectedModel.cacheChoicesMB.contains(where: { $0 < chat.cacheMB }) {
+                            Text("If memory is low, try a smaller expert cache in the More menu.")
+                                .font(TFType.note)
+                                .foregroundStyle(TFTheme.textSoft)
+                        }
+                        Button {
+                            chat.reload()
+                        } label: {
+                            Label("Try loading again", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(TFButtonStyle())
                     }
-                    .buttonStyle(TFButtonStyle())
                 }
             case .ready, .generating:
                 EmptyView()
@@ -253,16 +279,21 @@ struct TFConversationPane: View {
         }
     }
 
-    @ViewBuilder private var deviceNotices: some View {
-        if hasMemoryWarning {
-            TFNotice(tone: .warning, symbol: "memorychip", title: "Low memory",
-                     message: "If loading or replies fail, try a smaller expert cache in the More menu.",
-                     onDismiss: { hasMemoryWarning = false })
+    private var deviceNotices: some View {
+        VStack(spacing: TFSpace.x2) {
+            if isHot {
+                TFNotice(tone: thermalState == .critical ? .critical : .warning, symbol: "thermometer.high",
+                         title: "iPhone is hot", message: "iOS may slow replies until the phone cools.")
+            }
+            if hasMemoryWarning {
+                TFNotice(tone: .warning, symbol: "memorychip", title: "Low memory",
+                         message: "If loading or replies fail, try a smaller expert cache in the More menu.",
+                         onDismiss: { hasMemoryWarning = false })
+            }
         }
-        if isHot {
-            TFNotice(tone: thermalState == .critical ? .critical : .warning, symbol: "thermometer.high",
-                     title: "iPhone is hot", message: "iOS may slow replies until the phone cools.")
-        }
+        .frame(maxWidth: CGFloat(metrics.contentMaxWidth))
+        .padding(.horizontal, CGFloat(metrics.horizontalPadding))
+        .padding(.vertical, TFSpace.x2)
     }
 
 }
