@@ -18,6 +18,7 @@ struct TFLayoutHost: View {
     let postureOverride: TFHingePosture?
     @ObservedObject private var place: TFPlaceState
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(model: AppModel, windowBounds: CGRect, postureOverride: TFHingePosture? = nil) {
         self.model = model
@@ -51,11 +52,11 @@ struct TFLayoutHost: View {
                     .layoutValue(key: TFRegionKey.self, value: .composer)
                 surroundings(choice.kind)
             }
-            .overlay(alignment: .topLeading) { TFUITestReadouts(layout: choice.kind, posture: place.posture) }
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("tf.layout")
-            .accessibilityValue(choice.kind.rawValue)
-            .overlay(alignment: .topLeading) { hingeReadout(posture) }
+            .overlay(alignment: .topLeading) { TFUITestReadouts(layout: choice.kind, posture: posture) }
+            .transaction { transaction in
+                if reduceMotion { transaction.disablesAnimations = true }
+            }
             .onChange(of: choice, initial: true) { _, new in place.layoutSettled(new) }
         }
         .background { TFBackdrop() }
@@ -72,17 +73,6 @@ struct TFLayoutHost: View {
         if let forced = TFDebugLayout.kind { choice.kind = forced }
         #endif
         return choice
-    }
-
-    private func hingeReadout(_ posture: TFHingePosture?) -> some View {
-        Text("Hinge posture")
-            .foregroundStyle(.clear)
-            .frame(width: TFSpace.x1, height: TFSpace.x1)
-            .clipped()
-            .accessibilityIdentifier("tf.hinge")
-            .accessibilityValue(posture?.accessibilityCode ?? "none")
-            .accessibilitySortPriority(-1)
-            .allowsHitTesting(false)
     }
 
     /// What each layout puts around the conversation and the composer.

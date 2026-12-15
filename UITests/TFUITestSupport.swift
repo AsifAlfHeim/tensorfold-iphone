@@ -1,9 +1,6 @@
 import XCTest
 
-/// One row of the locked Duo posture matrix (HANDBOOK, 15 Dec 2026): hinge angle in radians plus device orientation,
-/// and what the app must show then. The expected layout follows the table in UX-LAYOUTS.md: a half-open phone on its
-/// side (951 x 669, the posture named "tabletop" here) gets the landscape layout with its divider on the fold; the
-/// tabletop layout belongs to the half-open phone held upright (669 x 951, "book").
+/// A row of the Duo posture matrix: hinge radians, device orientation and the expected app window and layout.
 struct DuoPosture {
     let name: String
     /// Radians only: 0, Double.pi / 2, Double.pi. Never degrees.
@@ -20,9 +17,9 @@ struct DuoPosture {
     static let closedLandscape = DuoPosture(name: "closed-landscape", angle: 0, orientation: .landscapeLeft,
                                             window: CGSize(width: 678, height: 466), hinge: "1@0", layout: "compact")
     static let tabletop = DuoPosture(name: "tabletop", angle: Double.pi / 2, orientation: .portrait,
-                                     window: CGSize(width: 951, height: 669), hinge: "2@1", layout: "landscape")
+                                     window: CGSize(width: 951, height: 669), hinge: "2@1", layout: "tabletop")
     static let book = DuoPosture(name: "book", angle: Double.pi / 2, orientation: .landscapeLeft,
-                                 window: CGSize(width: 669, height: 951), hinge: "2@1", layout: "tabletop")
+                                 window: CGSize(width: 669, height: 951), hinge: "2@1", layout: "landscape")
     static let openLandscape = DuoPosture(name: "open-landscape", angle: Double.pi, orientation: .portrait,
                                           window: CGSize(width: 951, height: 669), hinge: "3@3", layout: "landscape")
     static let openPortrait = DuoPosture(name: "open-portrait", angle: Double.pi, orientation: .landscapeLeft,
@@ -38,7 +35,7 @@ enum TFUI {
     static let settle: TimeInterval = 1.5
     /// How long an assertion keeps looking before it fails, on top of `settle`.
     static let patience: TimeInterval = 6
-    static let tolerance: CGFloat = 2
+    static let tolerance: CGFloat = 0.5
 }
 
 extension XCTestCase {
@@ -71,6 +68,15 @@ extension XCTestCase {
         }
         XCUIDevice.shared.orientation = posture.orientation
         Thread.sleep(forTimeInterval: TFUI.settle)
+    }
+
+    @MainActor
+    func assertHingeAngle(_ posture: DuoPosture, file: StaticString = #filePath, line: UInt = #line) throws {
+        if #available(iOS 27.3, *) {
+            let hinge = try XCTUnwrap(XCUIDevice.shared.hinge, file: file, line: line)
+            XCTAssertEqual(Double(hinge.angle), posture.angle, accuracy: 0.01,
+                           "\(posture.name): hinge angle in radians", file: file, line: line)
+        }
     }
 
     /// Leaves the simulator as the next test expects it: closed, upright.
@@ -112,11 +118,13 @@ extension XCTestCase {
     @MainActor
     func assertReadout(_ identifier: String, in app: XCUIApplication, is expected: String, _ context: String,
                        file: StaticString = #filePath, line: UInt = #line) {
-        let readout = element(identifier, in: app)
+        let matches = app.descendants(matching: .any).matching(identifier: identifier)
+        let readout = matches.firstMatch
         guard readout.waitForExistence(timeout: TFUI.patience) else {
             XCTFail("\(context): \(identifier) not found", file: file, line: line)
             return
         }
+        XCTAssertEqual(matches.count, 1, "\(context): duplicate \(identifier)", file: file, line: line)
         let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: readout)
         _ = XCTWaiter().wait(for: [shows], timeout: TFUI.patience)
         XCTAssertEqual(readout.value as? String, expected, "\(context): \(identifier)", file: file, line: line)

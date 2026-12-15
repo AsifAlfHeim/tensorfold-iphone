@@ -42,6 +42,8 @@ final class TensorFoldPlaceTests: XCTestCase {
         for posture in [DuoPosture.closedPortrait, .tabletop, .openLandscape] {
             go(to: posture)
             assertWindow(app, is: posture)
+            try assertHingeAngle(posture)
+            assertReadout("tf.hinge", in: app, is: posture.hinge, posture.name)
             assertReadout("tf.layout", in: app, is: posture.layout, posture.name)
             XCTAssertTrue(waitUntilHittable(message), "\(posture.name): demo message \(middle) is no longer on screen")
             XCTAssertEqual(composer.value as? String, draft, "\(posture.name): the draft changed")

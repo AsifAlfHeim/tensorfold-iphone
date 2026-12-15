@@ -49,6 +49,7 @@ struct TFComposerBar: View {
                     .padding(.vertical, TFSpace.x2)
                     .frame(minHeight: TFSpace.touch)
                     .accessibilityLabel("Message")
+                    .accessibilityHint(chat.phase == .ready ? "Type a message, then send" : "Available when the model is ready")
                     .accessibilityIdentifier("tf.composer")
 
                 if showsMic {
@@ -94,7 +95,7 @@ struct TFComposerBar: View {
         .padding(.horizontal, isCompact ? TFSpace.x3 : TFSpace.x4)
         .padding(.vertical, TFSpace.x2)
         .background(TFTheme.bg.opacity(0.95))
-        .onChange(of: focused) { _, isFocused in composer.isFocused = isFocused }
+        .onChange(of: focused, initial: true) { _, isFocused in composer.isFocused = isFocused }
     }
 
     private var placeholder: String {

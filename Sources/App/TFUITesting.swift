@@ -31,20 +31,9 @@ enum TFUITesting {
                 : ChatMessage(role: .assistant, text: label + "Nothing is lost: \(topic) stays as it was, in every layout.")
         }
     }
-
-    /// The value of the `tf.hinge` readout: hinge status @ whole radians, as XCUITest sees the Duo simulator
-    /// (closed 1@0, half open 2@1, open 3@3). From the posture the app settled on, so it shows what the layout used.
-    static func hingeCode(_ posture: TFHingePosture?) -> String {
-        switch posture {
-        case .closed?: return "1@0"
-        case .halfOpen?: return "2@1"
-        case .open?: return "3@3"
-        case nil: return "none"
-        }
-    }
 }
 
-/// Invisible readouts for the UI tests: `tf.layout` (the layout on screen) and `tf.hinge` (see `hingeCode`).
+/// Invisible readouts for the UI tests: `tf.layout` (the layout on screen) and `tf.hinge` (the settled app posture).
 /// Only in UI-testing mode, so VoiceOver never meets them in normal use.
 struct TFUITestReadouts: View {
     let layout: TFLayoutKind
@@ -54,7 +43,7 @@ struct TFUITestReadouts: View {
         if TFUITesting.isOn {
             VStack(spacing: 0) {
                 readout("tf.layout", layout.rawValue)
-                readout("tf.hinge", TFUITesting.hingeCode(posture))
+                readout("tf.hinge", posture?.accessibilityCode ?? "none")
             }
             .allowsHitTesting(false)
         }

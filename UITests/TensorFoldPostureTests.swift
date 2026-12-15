@@ -23,6 +23,7 @@ final class TensorFoldPostureTests: XCTestCase {
         go(to: posture)
 
         assertWindow(app, is: posture)
+        try assertHingeAngle(posture)
         assertReadout("tf.hinge", in: app, is: posture.hinge, posture.name)
         assertReadout("tf.layout", in: app, is: posture.layout, posture.name)
         XCTAssertTrue(element("tf.conversation", in: app).exists, "\(posture.name): no conversation")

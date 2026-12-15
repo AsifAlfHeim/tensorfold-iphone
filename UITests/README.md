@@ -42,23 +42,19 @@ iphonesimulator slice. Upstream already handles this and this branch keeps it as
 ## Postures (`TensorFoldPostureTests`, one test per row)
 
 Locked protocol (HANDBOOK, 15 Dec 2026): `XCUIDevice.shared.hinge.angle` in radians, then
-`XCUIDevice.shared.orientation`, 1.5 s pause after each, then assert `app.windows.firstMatch.frame` (2 pt tolerance),
-`tf.hinge`, `tf.layout`, screenshot. Never simctl fold/rotate, duoctl or private HID. Each test ends closed, upright.
+`XCUIDevice.shared.orientation`, 1.5 s pause after each, then assert `app.windows.firstMatch.frame` (0.5 pt tolerance),
+the hinge angle, `tf.hinge`, `tf.layout`, and a screenshot. Never simctl fold/rotate, duoctl or private HID. Each test ends closed, upright.
 
 | Test | Hinge | Orientation | Window | tf.hinge | tf.layout |
 |---|---|---|---|---|---|
 | closed-portrait | 0 | portrait | 466 x 678 | 1@0 | compact |
 | closed-landscape | 0 | landscapeLeft | 678 x 466 | 1@0 | compact |
-| tabletop | pi/2 | portrait | 951 x 669 | 2@1 | landscape |
-| book | pi/2 | landscapeLeft | 669 x 951 | 2@1 | tabletop |
+| tabletop | pi/2 | portrait | 951 x 669 | 2@1 | tabletop |
+| book | pi/2 | landscapeLeft | 669 x 951 | 2@1 | landscape |
 | open-landscape | pi | portrait | 951 x 669 | 3@3 | landscape |
 | open-portrait | pi | landscapeLeft | 669 x 951 | 3@3 | portrait |
 
-Layouts follow the UX-LAYOUTS.md table and `TFLayoutResolver`: a half-open phone on its side (951 x 669, the
-"tabletop" posture) gets the landscape layout with its divider on the fold; the tabletop layout belongs to the
-half-open phone held upright (669 x 951, "book"). Folded landscape (678 x 466) was not in the measured protocol run of
-15 Dec; an older handbook note says the cover window stayed 466 x 678 there. If `testClosedLandscape` fails on the
-window size, that is the simulator, not the app.
+The wide half-open window uses tabletop. The tall half-open window uses the landscape arrangement with a book split.
 
 Hinge API use is behind `#available(iOS 27.3, *)` (XCUIHinge is new in Xcode 27.3). Without a hinge
 (`XCUIDevice.shared.hinge == nil`) or before iOS 27.3 the tests throw `XCTSkip`.
@@ -69,9 +65,6 @@ Open landscape; type into the composer; drag message "Demo 20" to a quarter of t
 then folded portrait -> tabletop -> open landscape. After each change: window size and layout as in the table,
 "Demo 20" still hittable, composer value exactly as typed.
 
-## Checked here, not run
+## Non-folding iPhone (`TensorFoldPhoneOrientationTests`)
 
-No Mac on the box. App sources: `sdk-check.sh` against the iOS 27.2 SDK, debug and release, 0 errors (same 6 warnings
-as tf2/base). UI tests: parsed, and type-checked against a minimal XCTest stand-in that has only the APIs used here
-(the box has no XCTest); XCUIHinge/`XCUIDevice.hinge` signatures are taken from the working probe test of 15 Dec
-(`h.angle = CGFloat(angle)`, `hinge` optional). First real run: on the Mac with the command above.
+Two tests cover portrait and landscape with no hinge, checking the window, layout, conversation and composer.

@@ -30,6 +30,8 @@ final class TFPlaceState: ObservableObject {
     }
 
     func hingeMoved(to reading: TFHingePosture?) {
+        // Display handoff can briefly interrupt hinge readings. Keep the last reading and its pending settle.
+        guard let reading else { return }
         let wait = hinge.read(reading, at: Self.now)
         if posture != hinge.posture { posture = hinge.posture }
         settling?.cancel()
