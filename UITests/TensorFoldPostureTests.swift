@@ -28,6 +28,6 @@ final class TensorFoldPostureTests: XCTestCase {
         assertReadout("tf.layout", in: app, is: posture.layout, posture.name)
         XCTAssertTrue(element("tf.conversation", in: app).exists, "\(posture.name): no conversation")
         XCTAssertTrue(element("tf.composer", in: app).exists, "\(posture.name): no composer")
-        attachScreenshot("posture-\(posture.name)", of: app)
+        attachScreenshot("posture-\(posture.name)")
     }
 }

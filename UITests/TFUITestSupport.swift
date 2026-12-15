@@ -138,8 +138,8 @@ extension XCTestCase {
     }
 
     @MainActor
-    func attachScreenshot(_ name: String, of app: XCUIApplication) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
+    func attachScreenshot(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)

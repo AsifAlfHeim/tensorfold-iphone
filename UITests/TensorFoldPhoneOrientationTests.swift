@@ -28,6 +28,6 @@ final class TensorFoldPhoneOrientationTests: XCTestCase {
         XCTAssertEqual(size.width > size.height, orientation.isLandscape, "\(layout): window \(size)")
         XCTAssertTrue(element("tf.conversation", in: app).exists)
         XCTAssertTrue(element("tf.composer", in: app).isHittable)
-        attachScreenshot("phone-\(layout)", of: app)
+        attachScreenshot("phone-\(layout)")
     }
 }

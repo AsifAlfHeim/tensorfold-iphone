@@ -36,7 +36,7 @@ final class TensorFoldPlaceTests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: TFUI.patience), "no demo message \(middle)")
         bringNearTop(message, in: conversation, app: app)
         XCTAssertTrue(waitUntilHittable(message), "could not scroll to demo message \(middle)")
-        attachScreenshot("place-start", of: app)
+        attachScreenshot("place-start")
 
         continueAfterFailure = true
         for posture in [DuoPosture.closedPortrait, .tabletop, .openLandscape] {
@@ -47,7 +47,7 @@ final class TensorFoldPlaceTests: XCTestCase {
             assertReadout("tf.layout", in: app, is: posture.layout, posture.name)
             XCTAssertTrue(waitUntilHittable(message), "\(posture.name): demo message \(middle) is no longer on screen")
             XCTAssertEqual(composer.value as? String, draft, "\(posture.name): the draft changed")
-            attachScreenshot("place-\(posture.name)", of: app)
+            attachScreenshot("place-\(posture.name)")
         }
     }
 
