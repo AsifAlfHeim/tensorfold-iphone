@@ -92,7 +92,7 @@ public enum TFLayoutRules {
 /// 2. wider than tall and half open: tabletop;
 /// 3. otherwise the shape of the window: portrait or landscape.
 ///
-/// The tall, half-open book posture uses the portrait layout, with the controls alongside the conversation.
+/// A tall half-open window uses the landscape arrangement, with one column on each side of the book's fold.
 public enum TFLayoutResolver {
     /// - Parameter previous: the layout on screen. It makes a window that hovers around a threshold, as one being
     ///   dragged or folded does, keep its layout instead of flickering. nil gives the plain thresholds.
@@ -101,7 +101,9 @@ public enum TFLayoutResolver {
         guard window.isUsable else { return previous ?? .portrait }
         if posture == .closed, window.minSide < TFLayoutRules.closedShortSide { return .compact }
         if isSmall(window, previous) { return .compact }
-        if isWide(window, previous) { return posture == .halfOpen ? .tabletop : .landscape }
+        let halfOpen = posture == .halfOpen
+        if isWide(window, previous, halfOpen: halfOpen) { return halfOpen ? .tabletop : .landscape }
+        if halfOpen { return .landscape }
         return .portrait
     }
 
@@ -116,10 +118,11 @@ public enum TFLayoutResolver {
             || window.width < TFLayoutRules.compactWidth + slack
     }
 
-    private static func isWide(_ window: TFWindowSize, _ previous: TFLayoutKind?) -> Bool {
+    private static func isWide(_ window: TFWindowSize, _ previous: TFLayoutKind?, halfOpen: Bool) -> Bool {
         let bias: Double
         switch previous {
-        case .landscape?, .tabletop?: bias = 1 - TFLayoutRules.squareSlack
+        case .tabletop?: bias = 1 - TFLayoutRules.squareSlack
+        case .landscape?: bias = 1 + (halfOpen ? TFLayoutRules.squareSlack : -TFLayoutRules.squareSlack)
         case .portrait?: bias = 1 + TFLayoutRules.squareSlack
         default: bias = 1
         }

@@ -22,7 +22,7 @@ final class LayoutResolverTests: XCTestCase {
         XCTAssertEqual(TFLayoutResolver.resolve(window: outer, posture: .closed), .compact)
         XCTAssertEqual(TFLayoutResolver.resolve(window: innerTall, posture: .open), .portrait)
         XCTAssertEqual(TFLayoutResolver.resolve(window: innerWide, posture: .open), .landscape)
-        XCTAssertEqual(TFLayoutResolver.resolve(window: innerTall, posture: .halfOpen), .tabletop)
+        XCTAssertEqual(TFLayoutResolver.resolve(window: innerWide, posture: .halfOpen), .tabletop)
     }
 
     /// Before the first hinge reading, and wherever there is no hinge API, the window alone has to get these right.
@@ -45,7 +45,7 @@ final class LayoutResolverTests: XCTestCase {
     }
 
     func testHeldLikeABookIsLandscape() {
-        XCTAssertEqual(TFLayoutResolver.resolve(window: innerWide, posture: .halfOpen), .landscape)
+        XCTAssertEqual(TFLayoutResolver.resolve(window: innerTall, posture: .halfOpen), .landscape)
     }
 
     func testTheOuterDisplayIsCompactWhileThePhoneIsBeingOpened() {
@@ -162,7 +162,7 @@ final class LayoutResolverTests: XCTestCase {
         tracker.settle(tracker.choose(window: innerTall, posture: .open, isTyping: true))
         XCTAssertEqual(tracker.choose(window: outer, posture: .closed, isTyping: true).kind, .compact)
         XCTAssertEqual(tracker.choose(window: innerWide, posture: .open, isTyping: true).kind, .landscape)
-        XCTAssertEqual(tracker.choose(window: innerTall, posture: .halfOpen, isTyping: true).kind, .tabletop)
+        XCTAssertEqual(tracker.choose(window: innerWide, posture: .halfOpen, isTyping: true).kind, .tabletop)
     }
 
     // MARK: Fold and unfold
@@ -174,7 +174,8 @@ final class LayoutResolverTests: XCTestCase {
             (innerTall, .open, .portrait),
             (innerWide, .open, .landscape),
             (innerTall, .open, .portrait),
-            (innerTall, .halfOpen, .tabletop),
+            (innerWide, .halfOpen, .tabletop),
+            (innerTall, .halfOpen, .landscape),
             (innerTall, .open, .portrait),
             (outer, .closed, .compact),
         ]

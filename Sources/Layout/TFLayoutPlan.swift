@@ -87,8 +87,7 @@ public struct TFLayoutPlan: Equatable, Sendable {
         let room = TFWindowSize(width: max(0, input.room.width), height: max(0, input.room.height))
         switch input.kind {
         case .compact: return column(room, statusOnTop: true, height)
-        case .portrait:
-            return input.posture == .halfOpen ? landscape(input, room, height) : column(room, statusOnTop: false, height)
+        case .portrait: return column(room, statusOnTop: false, height)
         case .landscape: return landscape(input, room, height)
         case .tabletop: return tabletop(input, room, height)
         }
@@ -114,12 +113,14 @@ public struct TFLayoutPlan: Equatable, Sendable {
                                   _ height: (TFRegion, Double) -> Double) -> TFLayoutPlan {
         let share = input.largeText ? 0.42 : 0.34
         let widest = input.largeText ? 480.0 : 400.0
-        let rail = min(min(max(room.width * share, 264), widest), room.width * 0.45).rounded()
-        var divider = TFRect(x: room.width - rail - 1, y: 0, width: 1, height: room.height)
+        let preferredRail = (min(max(room.width * share, 264), widest) / 4).rounded() * 4
+        let rail = min(preferredRail, (room.width * 0.45 / 4).rounded(.down) * 4)
+        let dividerWidth = min(1, room.width)
+        var divider = TFRect(x: room.width - rail - dividerWidth, y: 0, width: dividerWidth, height: room.height)
 
         // Held like a book the fold runs top to bottom through the middle of the window: one page each side of it.
-        let fold = (input.window.width / 2 - input.insets.leading).rounded()
-        if input.kind == .portrait, fold - foldGap / 2 > 0, fold + foldGap / 2 < room.width {
+        let fold = input.window.width / 2 - input.insets.leading
+        if input.posture == .halfOpen, fold - foldGap / 2 > 0, fold + foldGap / 2 < room.width {
             divider = TFRect(x: fold - foldGap / 2, y: 0, width: foldGap, height: room.height)
         }
 
@@ -137,7 +138,7 @@ public struct TFLayoutPlan: Equatable, Sendable {
     /// moves up just enough to stay in view.
     private static func tabletop(_ input: Input, _ room: TFWindowSize,
                                  _ height: (TFRegion, Double) -> Double) -> TFLayoutPlan {
-        let fold = (input.window.height / 2 - input.insets.top).rounded()
+        let fold = input.window.height / 2 - input.insets.top
         let stageEnd = min(max(0, fold - foldGap / 2), room.height)
         let deckTop = min(max(0, fold + foldGap / 2), room.height)
         let composer = min(height(.composer, room.width), room.height)

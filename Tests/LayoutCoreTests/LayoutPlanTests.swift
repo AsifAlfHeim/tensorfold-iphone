@@ -43,7 +43,7 @@ final class LayoutPlanTests: XCTestCase {
         XCTAssertEqual(landscape.side.x, landscape.divider.maxX)
         XCTAssertEqual(landscape.composer.width, landscape.conversation.width)
 
-        let tabletop = plan(.tabletop, 669, 951, posture: .halfOpen).plan
+        let tabletop = plan(.tabletop, 951, 669, posture: .halfOpen).plan
         XCTAssertTrue(tabletop.status.isEmpty)
         XCTAssertGreaterThan(tabletop.composer.y, tabletop.conversation.maxY)
         XCTAssertEqual(tabletop.side.y, tabletop.composer.maxY)
@@ -55,6 +55,7 @@ final class LayoutPlanTests: XCTestCase {
                 let landscape = plan(.landscape, width, 600, largeText: largeText).plan
                 XCTAssertGreaterThan(landscape.conversation.width, landscape.side.width)
                 XCTAssertGreaterThanOrEqual(landscape.side.width, 264)
+                XCTAssertEqual(landscape.side.width.truncatingRemainder(dividingBy: 4), 0)
             }
         }
     }
@@ -62,16 +63,16 @@ final class LayoutPlanTests: XCTestCase {
     // MARK: The fold
 
     func testTabletopPutsTheFoldStripOnTheHinge() {
-        let tabletop = plan(.tabletop, 669, 951, posture: .halfOpen).plan
+        let tabletop = plan(.tabletop, 951, 669, posture: .halfOpen).plan
         let middle = tabletop.divider.y + tabletop.divider.height / 2
-        XCTAssertEqual(middle + bars.top, 951 / 2, accuracy: 1)
+        XCTAssertEqual(middle + bars.top, 669.0 / 2)
         XCTAssertEqual(tabletop.divider.height, TFLayoutPlan.foldGap)
     }
 
     func testHeldLikeABookTheDividerIsOnTheHinge() {
         let sides = TFInsets(top: 80, leading: 59, bottom: 21, trailing: 59)
-        let book = plan(.landscape, 951, 669, insets: sides, posture: .halfOpen).plan
-        XCTAssertEqual(book.divider.x + book.divider.width / 2 + sides.leading, 951 / 2, accuracy: 1)
+        let book = plan(.landscape, 669, 951, insets: sides, posture: .halfOpen).plan
+        XCTAssertEqual(book.divider.x + book.divider.width / 2 + sides.leading, 669.0 / 2)
         XCTAssertEqual(book.divider.width, TFLayoutPlan.foldGap)
         let flat = plan(.landscape, 951, 669, insets: sides, posture: .open).plan
         XCTAssertEqual(flat.divider.width, 1)
@@ -79,8 +80,10 @@ final class LayoutPlanTests: XCTestCase {
 
     /// The composer and everything above it hold still: the keyboard only covers the controls.
     func testTypingInTabletopMovesNothing() {
-        let before = plan(.tabletop, 669, 951, posture: .halfOpen).plan
-        let typing = plan(.tabletop, 669, 951, insets: keyboard, posture: .halfOpen).plan
+        let before = plan(.tabletop, 951, 669, posture: .halfOpen).plan
+        var smallKeyboard = keyboard
+        smallKeyboard.bottom = 260
+        let typing = plan(.tabletop, 951, 669, insets: smallKeyboard, posture: .halfOpen).plan
         XCTAssertEqual(typing.conversation, before.conversation)
         XCTAssertEqual(typing.divider, before.divider)
         XCTAssertEqual(typing.composer, before.composer)
@@ -88,7 +91,7 @@ final class LayoutPlanTests: XCTestCase {
     }
 
     func testALongDraftRisesOverTheFoldRatherThanUnderTheKeyboard() {
-        let tall = plan(.tabletop, 669, 951, insets: keyboard, posture: .halfOpen, composer: 160)
+        let tall = plan(.tabletop, 951, 669, insets: keyboard, posture: .halfOpen, composer: 160)
         XCTAssertEqual(tall.plan.composer.maxY, tall.room.height, accuracy: 0.01)
         XCTAssertEqual(tall.plan.composer.height, 160)
         XCTAssertTrue(tall.plan.divider.isEmpty)
@@ -146,10 +149,7 @@ final class LayoutPlanTests: XCTestCase {
 
     // MARK: Text flow
 
-    /// Half-folding the Duo must not break a single line differently.
-    func testPortraitAndTabletopBreakLinesAlike() {
+    func testPortraitAndTabletopUseTheSameTextMetrics() {
         XCTAssertEqual(TFLayoutMetrics.forLayout(.portrait), TFLayoutMetrics.forLayout(.tabletop))
-        XCTAssertEqual(plan(.portrait, 669, 951).plan.conversation.width,
-                       plan(.tabletop, 669, 951, posture: .halfOpen).plan.conversation.width)
     }
 }

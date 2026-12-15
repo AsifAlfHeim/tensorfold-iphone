@@ -6,7 +6,7 @@ import SwiftUI
 /// |-----------|---------------------------|------------------------------------------------------------------|
 /// | compact   | folded, outer display     | one-line status, conversation, composer                          |
 /// | portrait  | open, upright             | conversation, telemetry strip, composer                          |
-/// | landscape | open, on its side         | conversation and composer beside a rail                          |
+/// | landscape | open sideways or book    | conversation and composer beside a rail                          |
 /// | tabletop  | half open, on a table     | conversation above the fold; composer, status and voice below it |
 ///
 /// Conversation and composer are always the first two children of the same `TFArrangement`, so a layout change moves
@@ -49,7 +49,7 @@ struct TFLayoutHost: View {
                               showsMic: choice.kind != .tabletop)   // the flat half has a larger one
                     .accessibilitySortPriority(2)
                     .layoutValue(key: TFRegionKey.self, value: .composer)
-                surroundings(choice.kind, posture: posture)
+                surroundings(choice.kind)
             }
             .overlay(alignment: .topLeading) { hingeReadout(posture) }
             .accessibilityElement(children: .contain)
@@ -73,37 +73,29 @@ struct TFLayoutHost: View {
         return choice
     }
 
-    @ViewBuilder
     private func hingeReadout(_ posture: TFHingePosture?) -> some View {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-tfUITesting") {
-            Text("Hinge")
-                .foregroundStyle(.clear)
-                .frame(width: TFSpace.x1, height: TFSpace.x1)
-                .clipped()
-                .accessibilityIdentifier("tf.hinge")
-                .accessibilityValue(posture?.accessibilityCode ?? "none")
-                .allowsHitTesting(false)
-        }
-        #endif
+        Text("Hinge posture")
+            .foregroundStyle(.clear)
+            .frame(width: TFSpace.x1, height: TFSpace.x1)
+            .clipped()
+            .accessibilityIdentifier("tf.hinge")
+            .accessibilityValue(posture?.accessibilityCode ?? "none")
+            .accessibilitySortPriority(-1)
+            .allowsHitTesting(false)
     }
 
     /// What each layout puts around the conversation and the composer.
     @ViewBuilder
-    private func surroundings(_ kind: TFLayoutKind, posture: TFHingePosture?) -> some View {
+    private func surroundings(_ kind: TFLayoutKind) -> some View {
         switch kind {
         case .compact:
             TFCompactHeader(chat: model.chat, downloads: model.downloads)
                 .givesWay()
                 .layoutValue(key: TFRegionKey.self, value: .status)
         case .portrait:
-            if posture == .halfOpen {
-                rail
-            } else {
-                TFTelemetryBar(chat: model.chat, downloads: model.downloads)
-                    .givesWay()
-                    .layoutValue(key: TFRegionKey.self, value: .status)
-            }
+            TFTelemetryBar(chat: model.chat, downloads: model.downloads)
+                .givesWay()
+                .layoutValue(key: TFRegionKey.self, value: .status)
         case .landscape:
             rail
         case .tabletop:
