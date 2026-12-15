@@ -8,16 +8,20 @@ struct TFComposerBar: View {
     let model: AppModel
     let isCompact: Bool
     let showsMic: Bool
+    let assistant: Bool
+    let isVisible: Bool
     @ObservedObject private var chat: ChatSession
     @ObservedObject private var voice: VoiceChat
     @ObservedObject private var composer: TFComposerState
     @FocusState private var focused: Bool
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(model: AppModel, isCompact: Bool, showsMic: Bool) {
+    init(model: AppModel, isCompact: Bool, showsMic: Bool, assistant: Bool, isVisible: Bool) {
         self.model = model
         self.isCompact = isCompact
         self.showsMic = showsMic
+        self.assistant = assistant
+        self.isVisible = isVisible
         _chat = ObservedObject(wrappedValue: model.chat)
         _voice = ObservedObject(wrappedValue: model.voice)
         _composer = ObservedObject(wrappedValue: model.composer)
@@ -26,17 +30,23 @@ struct TFComposerBar: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: TFRadius.card, style: .continuous)
         VStack(spacing: TFSpace.x2) {
-            TFAttachedDocumentChip(chat: chat, reading: composer.readingDocument, isCompact: isCompact)
+            if !assistant {
+                TFAttachedDocumentChip(chat: chat, reading: composer.readingDocument, isCompact: isCompact)
+            }
             HStack(alignment: .bottom, spacing: TFSpace.x1) {
-                Button { model.place.showFileImporter = true } label: {
-                    Image(systemName: "paperclip")
-                        .font(TFType.body.weight(.semibold))
-                        .foregroundStyle(chat.attachedDocument != nil ? TFTheme.hotpink : TFTheme.lavender)
-                        .frame(width: TFSpace.touch, height: TFSpace.touch)
-                        .contentShape(Rectangle())
+                if assistant {
+                    Color.clear.frame(width: TFSpace.x2, height: 1).accessibilityHidden(true)
+                } else {
+                    Button { model.place.showFileImporter = true } label: {
+                        Image(systemName: "paperclip")
+                            .font(TFType.body.weight(.semibold))
+                            .foregroundStyle(chat.attachedDocument != nil ? TFTheme.hotpink : TFTheme.lavender)
+                            .frame(width: TFSpace.touch, height: TFSpace.touch)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(chat.phase == .generating || composer.readingDocument)
+                    .accessibilityLabel("Attach PDF")
                 }
-                .disabled(chat.phase == .generating || composer.readingDocument)
-                .accessibilityLabel("Attach PDF")
 
                 TextField(placeholder, text: $composer.text, axis: .vertical)
                     .lineLimit(1...(textSize.isAccessibilitySize ? 3 : 5))
@@ -44,12 +54,12 @@ struct TFComposerBar: View {
                     .foregroundStyle(.white)
                     .tint(TFTheme.hotpink)
                     .focused($focused)
-                    .disabled(chat.phase != .ready)
+                    .disabled(assistant ? chat.phase == .generating : chat.phase != .ready)
                     .onSubmit { model.sendDraft() }
                     .padding(.vertical, TFSpace.x2)
                     .frame(minHeight: TFSpace.touch)
-                    .accessibilityLabel("Message")
-                    .accessibilityHint(chat.phase == .ready ? "Type a message, then send" : "Available when the model is ready")
+                    .accessibilityLabel(assistant ? "Message to Assistant" : "Message")
+                    .accessibilityHint(chat.phase == .ready ? "Type a message, then send" : "Sending is available when the model is ready")
                     .accessibilityIdentifier("tf.composer")
 
                 if showsMic {
@@ -71,7 +81,7 @@ struct TFComposerBar: View {
                 } else {
                     let canSend = chat.phase == .ready
                         && (!composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || chat.attachedDocument != nil)
+                            || (!assistant && chat.attachedDocument != nil))
                     Button { model.sendDraft() } label: {
                         glyph("arrow.up")
                             .foregroundStyle(canSend ? .white : TFTheme.textDim)
@@ -95,11 +105,18 @@ struct TFComposerBar: View {
         .padding(.horizontal, isCompact ? TFSpace.x3 : TFSpace.x4)
         .padding(.vertical, TFSpace.x2)
         .background(TFTheme.bg.opacity(0.95))
-        .onChange(of: focused, initial: true) { _, isFocused in composer.isFocused = isFocused }
+        .onChange(of: focused, initial: true) { _, isFocused in
+            composer.isFocused = isFocused
+            if isFocused, assistant { model.place.assistantPane = .chat }
+        }
+        .onChange(of: isVisible) { _, visible in
+            if !visible { focused = false }
+        }
     }
 
     private var placeholder: String {
-        chat.attachedDocument != nil ? "Ask about the PDF" : "Message"
+        if assistant { return "Ask Assistant" }
+        return chat.attachedDocument != nil ? "Ask about the PDF" : "Message"
     }
 
     private func glyph(_ name: String) -> some View {

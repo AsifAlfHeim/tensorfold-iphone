@@ -48,7 +48,7 @@ enum EventLog {
 }
 
 @MainActor
-final class ChatSession: ObservableObject {
+final class ChatSession: ObservableObject, AssistantEngine {
     enum Phase: Equatable {
         case idle, loading, ready, generating, failed(String)
         var isFailure: Bool { if case .failed = self { return true } else { return false } }
@@ -273,6 +273,11 @@ final class ChatSession: ObservableObject {
         runTurn(prompt: text)
     }
 
+    func submit(_ request: AssistantRequest) throws {
+        guard phase == .ready, engine != nil else { throw AssistantError.engineUnavailable }
+        runTurn(prompt: request.prompt, shownText: request.userMessage, isAssistant: true)
+    }
+
     // MARK: Attached document
 
     /// Characters per token the cap assumes. The shown estimate uses 4 (English prose is about that); 3.5 leaves
@@ -324,7 +329,7 @@ final class ChatSession: ObservableObject {
         status = "reading \(doc.name), about \(fit.approxTokens) tok..."
     }
 
-    private func runTurn(prompt text: String, shownText: String? = nil) {
+    private func runTurn(prompt text: String, shownText: String? = nil, isAssistant: Bool = false) {
         guard let eng = engine else { return }
         status = ""
         messages.append(ChatMessage(role: .user, text: shownText ?? text))
@@ -333,12 +338,12 @@ final class ChatSession: ObservableObject {
         phase = .generating
         turnStartedAt = Date()
         EventLog.add("turn start, prompt \(text.count) chars, message \(index)")
-        if autochatPrompt() == nil || Self.voiceTest { onTurnStart?() }
+        let isAutochat = !isAssistant && autochatPrompt() != nil
+        if !isAssistant, !isAutochat || Self.voiceTest { onTurnStart?() }
 
         let flag = StopFlag()
         self.stopFlag = flag
         let temperature: Float = sampling ? 0.7 : 0
-        let isAutochat = autochatPrompt() != nil
 
         queue.async {
             let stats = eng.generate(prompt: text, maxTokens: Self.replyTokens, temperature: temperature) { piece in
@@ -349,7 +354,7 @@ final class ChatSession: ObservableObject {
                         }
                         self.messages[index].text += piece
                     }
-                    self.onAssistantPiece?(piece)
+                    if !isAssistant { self.onAssistantPiece?(piece) }
                 }
                 return flag.isStopped
             }
@@ -359,7 +364,7 @@ final class ChatSession: ObservableObject {
                 let stopped = flag.isStopped
                 self.stopFlag = nil
                 self.phase = .ready
-                self.onAssistantDone?()
+                if !isAssistant { self.onAssistantDone?() }
                 EventLog.add("turn end, rc \(stats.rc) \(stats.errorName), prefill \(stats.promptTokens) tok" + String(format: " %.2f s, decode ", stats.prefillSeconds) + "\(stats.generatedTokens) tok" + String(format: " %.1f tok/s, stopped ", stats.decodeTokPerSec) + "\(stopped)")
                 // A stopped answer says so: a turn that ends after a word or two must not look like a hang.
                 if stopped, stats.rc == 0 { self.messages.append(ChatMessage(role: .note, text: "Stopped.")) }

@@ -12,6 +12,11 @@ final class AppModel: ObservableObject {
     let place = TFPlaceState()
     let composer = TFComposerState()
     let downloads = ModelDownloadCenter.shared
+    let memory = MemoryLibrary(store: TFUITesting.isOn
+        ? InMemoryStore(items: TFUITesting.demoMemories())
+        : FileMemoryStore(url: URL.applicationSupportDirectory
+            .appendingPathComponent("TensorFoldMemory", isDirectory: true)
+            .appendingPathComponent("memory.json")))
 
     private var started = false
     private var subscriptions: Set<AnyCancellable> = []
@@ -37,7 +42,7 @@ final class AppModel: ObservableObject {
         // A new chat and a change of model both empty the conversation. The place in the old one goes with it.
         chat.$messages
             .filter { $0.isEmpty }
-            .sink { [weak self] _ in self?.place.scroll.reset(startsAtTop: true) }
+            .sink { [weak self] _ in self?.place.readingPosition.keeper.reset(startsAtTop: true) }
             .store(in: &subscriptions)
     }
 
@@ -58,6 +63,18 @@ final class AppModel: ObservableObject {
 
     func sendDraft() {
         guard chat.phase == .ready, !TFUITesting.isOn else { return }
+        if place.showAssistant {
+            guard !composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            memory.loadIfNeeded()
+            guard memory.hasLoaded else { return }
+            do {
+                try MemoryAssistant.send(message: composer.text, memory: memory.items, engine: chat)
+                composer.draft.clear()
+            } catch {
+                chat.messages.append(ChatMessage(role: .note, text: error.localizedDescription))
+            }
+            return
+        }
         // Sending while the mic is still listening is a spoken question: let the voice layer send it, so the
         // microphone is released and the answer is read aloud like any other turn.
         if voice.mode == .listening {
@@ -66,6 +83,24 @@ final class AppModel: ObservableObject {
         }
         chat.send(composer.text)
         composer.draft.clear()
+    }
+
+    func openAssistant(_ pane: TFPlaceState.AssistantPane? = nil) {
+        memory.loadIfNeeded()
+        if let pane { place.assistantPane = pane }
+        voice.setAssistantActive(true)
+        place.showAssistant = true
+    }
+
+    func closeAssistant() {
+        place.showAssistant = false
+        voice.setAssistantActive(false)
+    }
+
+    func saveResult(_ text: String) {
+        memory.loadIfNeeded()
+        guard memory.hasLoaded else { return }
+        memory.add(text: text, kind: .result)
     }
 
     /// The file picked with "Attach PDF": read it off the main thread and attach it to the next question.

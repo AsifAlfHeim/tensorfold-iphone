@@ -41,16 +41,41 @@ struct TFLayoutHost: View {
             let metrics = TFLayoutMetrics.forLayout(choice.kind)
             let input = TFLayoutPlan.Input(kind: choice.kind, room: room, insets: insets, window: choice.window,
                                            posture: posture, largeText: textSize.isAccessibilitySize)
+            let assistant = place.showAssistant
+            let isTabbed = choice.kind == .compact || choice.kind == .portrait
+            let showsChat = !assistant || !isTabbed || place.assistantPane == .chat
+            let showsMemory = !isTabbed || place.assistantPane == .memory
 
-            TFArrangement(input: input) {
-                TFConversationPane(model: model, metrics: metrics, isCompact: choice.kind == .compact)
+            TFArrangement(input: input, assistant: assistant) {
+                TFConversationPane(model: model, metrics: metrics, isCompact: choice.kind == .compact, assistant: assistant)
+                    .paneVisible(showsChat)
                     .accessibilitySortPriority(3)
                     .layoutValue(key: TFRegionKey.self, value: .conversation)
                 TFComposerBar(model: model, isCompact: choice.kind == .compact,
-                              showsMic: choice.kind != .tabletop)   // the flat half has a larger one
+                              showsMic: choice.kind != .tabletop && !assistant,
+                              assistant: assistant, isVisible: showsChat)
+                    .paneVisible(showsChat)
                     .accessibilitySortPriority(2)
                     .layoutValue(key: TFRegionKey.self, value: .composer)
-                surroundings(choice.kind)
+                if assistant {
+                    if isTabbed {
+                        TFAssistantTabs(selection: $place.assistantPane)
+                            .givesWay()
+                            .accessibilitySortPriority(4)
+                            .layoutValue(key: TFRegionKey.self, value: .status)
+                    }
+                    // Kept in the same builder position through every posture so the scroll view stays mounted.
+                    TFMemoryScreen(memory: model.memory, place: place)
+                        .paneVisible(showsMemory)
+                        .layoutValue(key: TFRegionKey.self, value: .side)
+                    if choice.kind == .landscape {
+                        TFRailDivider().layoutValue(key: TFRegionKey.self, value: .divider)
+                    } else if choice.kind == .tabletop {
+                        TFFoldLine().layoutValue(key: TFRegionKey.self, value: .divider)
+                    }
+                } else {
+                    surroundings(choice.kind)
+                }
             }
             .accessibilityElement(children: .contain)
             .overlay(alignment: .topLeading) { TFUITestReadouts(layout: choice.kind, posture: posture) }
@@ -108,6 +133,13 @@ private extension View {
     func givesWay() -> some View {
         frame(minHeight: 0, alignment: .top).clipped()
     }
+
+    /// Keep the inactive scroll view laid out, so switching panes doesn't change its reading position.
+    func paneVisible(_ visible: Bool) -> some View {
+        opacity(visible ? 1 : 0)
+            .allowsHitTesting(visible)
+            .accessibilityHidden(!visible)
+    }
 }
 
 // MARK: - Arrangement
@@ -119,16 +151,18 @@ struct TFRegionKey: LayoutValueKey {
 /// Puts each part where `TFLayoutPlan` says. All the geometry is in the plan, which is plain Swift with tests.
 struct TFArrangement: Layout {
     var input: TFLayoutPlan.Input
+    var assistant = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions(by: CGSize(width: input.room.width, height: input.room.height))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let plan = TFLayoutPlan.make(input) { region, width in
+        let measure: (TFRegion, Double) -> Double = { region, width in
             guard let part = subviews.first(where: { $0[TFRegionKey.self] == region }) else { return 0 }
             return Double(part.sizeThatFits(ProposedViewSize(width: CGFloat(width), height: nil)).height)
         }
+        let plan = assistant ? TFLayoutPlan.assistant(input, height: measure) : TFLayoutPlan.make(input, height: measure)
         for part in subviews {
             let frame = plan[part[TFRegionKey.self]]
             part.place(at: CGPoint(x: bounds.minX + CGFloat(frame.x), y: bounds.minY + CGFloat(frame.y)),

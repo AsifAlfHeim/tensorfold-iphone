@@ -49,6 +49,37 @@ final class LayoutPlanTests: XCTestCase {
         XCTAssertEqual(tabletop.side.y, tabletop.composer.maxY)
     }
 
+    func testAssistantTabsKeepTheReadingPanesAtFullColumnWidth() {
+        for (kind, window) in [(TFLayoutKind.compact, TFWindowSize(width: 466, height: 678)),
+                               (.portrait, TFWindowSize(width: 669, height: 951))] {
+            let room = TFWindowSize(width: window.width, height: window.height - bars.top - bars.bottom)
+            let plan = TFLayoutPlan.assistant(.init(kind: kind, room: room, insets: bars, window: window)) { region, _ in
+                region == .composer ? 60 : 48
+            }
+            XCTAssertEqual(plan.side.width, room.width)
+            XCTAssertEqual(plan.conversation.width, room.width)
+            XCTAssertEqual(plan.conversation.y, plan.side.y)
+            XCTAssertEqual(plan.composer.maxY, plan.side.maxY)
+            XCTAssertEqual(plan.status.y, kind == .compact ? 0 : plan.side.maxY)
+            XCTAssertFalse(overlap(plan.status, plan.side))
+        }
+    }
+
+    func testAssistantLandscapeMemoryIsBesideChatAndTabletopMemoryIsBelowTheFold() {
+        let window = TFWindowSize(width: 951, height: 669)
+        let room = TFWindowSize(width: window.width, height: window.height - bars.top - bars.bottom)
+        let landscape = TFLayoutPlan.assistant(.init(kind: .landscape, room: room, insets: bars, window: window)) { _, _ in 60 }
+        XCTAssertGreaterThan(landscape.side.width, 0)
+        XCTAssertEqual(landscape.side.y, landscape.conversation.y)
+        XCTAssertEqual(landscape.side.x, landscape.conversation.maxX + landscape.divider.width)
+
+        let tabletop = TFLayoutPlan.assistant(.init(kind: .tabletop, room: room, insets: bars, window: window,
+                                                   posture: .halfOpen)) { _, _ in 60 }
+        XCTAssertGreaterThan(tabletop.side.height, 0)
+        XCTAssertEqual(tabletop.side.y, tabletop.composer.maxY)
+        XCTAssertGreaterThan(tabletop.side.y + bars.top, window.height / 2)
+    }
+
     func testTheRailLeavesMostOfTheWindowToTheConversation() {
         for width in stride(from: 740.0, through: 1400, by: 20) {
             for largeText in [false, true] {

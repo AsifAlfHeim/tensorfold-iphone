@@ -19,6 +19,13 @@ enum TFUITesting {
     static let draft = "Draft from the UI test"
     static let status = "UI test demo · no model loaded"
 
+    static func demoMemories() -> [MemoryItem] {
+        (1...30).map { number in
+            MemoryItem(text: "Memory \(number) · Helsinki trip notes and café preferences",
+                       kind: .note, createdAt: Date(timeIntervalSince1970: Double(31 - number)))
+        }
+    }
+
     /// "Demo 01 · ..." to "Demo 40 · ...", user and model in turn. Short lines, so any one of them fits on every screen.
     static func demoMessages() -> [ChatMessage] {
         let topics = ["folding", "the hinge", "tabletop", "the outer display", "landscape", "the keyboard",

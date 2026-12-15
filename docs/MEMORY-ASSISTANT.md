@@ -38,7 +38,7 @@ material and keeping the user's actual message distinct. The chat shows the type
 message. An unrelated memory has no effect on retrieval. Keyword scoring can miss
 synonyms and similar ideas that use different words.
 
-The existing installed on-device model and engine answer and stream the result.
+The existing installed on-device model and engine stream the result as text.
 Assistant shares the active conversation and engine with regular chat, which keeps
 follow-ups available with one loaded model. The user can start a new chat to clear
 that conversation. Edits and deletions take effect in subsequent retrieval. A model

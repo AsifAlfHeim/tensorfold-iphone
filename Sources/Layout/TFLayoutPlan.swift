@@ -93,6 +93,24 @@ public struct TFLayoutPlan: Equatable, Sendable {
         }
     }
 
+    /// A narrow Assistant workspace keeps both panes alive under a tab switch. In landscape and tabletop,
+    /// Memory occupies the rail or deck and the conversation stays in its usual region.
+    public static func assistant(_ input: Input, height: (TFRegion, Double) -> Double) -> TFLayoutPlan {
+        guard input.kind == .compact || input.kind == .portrait else { return make(input, height: height) }
+        let room = TFWindowSize(width: max(0, input.room.width), height: max(0, input.room.height))
+        let composer = min(height(.composer, room.width), room.height)
+        let tabs = min(height(.status, room.width), room.height - composer)
+        let compact = input.kind == .compact
+        let paneTop = compact ? tabs : 0
+        let paneHeight = room.height - tabs
+        var plan = TFLayoutPlan()
+        plan.status = TFRect(x: 0, y: compact ? 0 : paneHeight, width: room.width, height: tabs)
+        plan.side = TFRect(x: 0, y: paneTop, width: room.width, height: paneHeight)
+        plan.conversation = TFRect(x: 0, y: paneTop, width: room.width, height: paneHeight - composer)
+        plan.composer = TFRect(x: 0, y: plan.conversation.maxY, width: room.width, height: composer)
+        return plan
+    }
+
     /// Compact and portrait: one column. The composer always gets its room first, since the keyboard can leave
     /// very little; the status strip goes before the conversation gets too short to read.
     private static func column(_ room: TFWindowSize, statusOnTop: Bool,

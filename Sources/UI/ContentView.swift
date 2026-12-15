@@ -6,6 +6,7 @@ struct Bubble: View {
     let message: ChatMessage
     let modelName: String
     let isStreaming: Bool
+    var saveResult: (() -> Void)?
 
     var body: some View {
         switch message.role {
@@ -64,6 +65,11 @@ struct Bubble: View {
                         Button { UIPasteboard.general.string = message.text } label: {
                             Label("Copy reply", systemImage: "doc.on.doc")
                         }
+                        if let saveResult {
+                            Button(action: saveResult) {
+                                Label("Save to Memory", systemImage: "tray.and.arrow.down")
+                            }
+                        }
                     }
                 }
                 Spacer(minLength: TFSpace.x6)
@@ -82,6 +88,7 @@ struct ContentView: View {
     @ObservedObject private var voice: VoiceChat
     @ObservedObject private var place: TFPlaceState
     @ObservedObject private var downloads: ModelDownloadCenter
+    @ObservedObject private var memory: MemoryLibrary
     init(model: AppModel, previewPosture: TFHingePosture? = nil) {
         self.model = model
         self.previewPosture = previewPosture
@@ -89,6 +96,7 @@ struct ContentView: View {
         _voice = ObservedObject(wrappedValue: model.voice)
         _place = ObservedObject(wrappedValue: model.place)
         _downloads = ObservedObject(wrappedValue: model.downloads)
+        _memory = ObservedObject(wrappedValue: model.memory)
     }
 
     var body: some View {
@@ -115,7 +123,7 @@ struct ContentView: View {
                             ForEach(ModelFamily.offered) { family in
                                 Button {
                                     chat.switchModel(to: family)
-                                    if model.offersDownload(family) { place.downloadFamily = family }
+                                    if !place.showAssistant, model.offersDownload(family) { place.downloadFamily = family }
                                 } label: {
                                     let installed = chat.availableModels.contains(family)
                                     let label = installed ? family.displayName : "\(family.displayName) (\(downloads.pickerNote(family)))"
@@ -125,6 +133,7 @@ struct ContentView: View {
                                         Text(label)
                                     }
                                 }
+                                .disabled(place.showAssistant && !chat.availableModels.contains(family))
                             }
                         } label: {
                             HStack(spacing: TFSpace.x1) {
@@ -154,6 +163,17 @@ struct ContentView: View {
                         .tint(TFTheme.lavender)
                         .disabled(chat.phase != .ready || chat.messages.isEmpty)
                         .accessibilityLabel("New chat")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            if place.showAssistant { model.closeAssistant() } else { model.openAssistant() }
+                        } label: {
+                            Image(systemName: place.showAssistant ? "bubble.left" : "sparkles")
+                                .font(TFType.body.weight(.medium))
+                        }
+                        .tint(TFTheme.lavender)
+                        .accessibilityLabel(place.showAssistant ? "Back to regular chat" : "Open Assistant")
+                        .accessibilityIdentifier("tf.assistant.open")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
@@ -197,6 +217,11 @@ struct ContentView: View {
                             }
                             .disabled(chat.phase == .generating || chat.phase == .loading)
                             Divider()
+                            Button {
+                                model.openAssistant(.memory)
+                            } label: {
+                                Label("Memory", systemImage: "tray.full")
+                            }
                             Button {
                                 place.showCheck = true
                                 chat.greedyCheck()
@@ -242,6 +267,14 @@ struct ContentView: View {
                 .sheet(isPresented: $place.showAbout) {
                     AboutView(downloads: downloads)
                 }
+                .sheet(item: $memory.editor) { item in
+                    TFMemoryEditor(memory: memory, item: item)
+                }
+                .alert("Memory", isPresented: memoryAlert) {
+                    Button("OK") { memory.alert = nil }
+                } message: {
+                    Text(memory.alert ?? "")
+                }
                 // Like the sheets, the picker hangs outside the layout: folding the phone leaves it open.
                 .fileImporter(isPresented: $place.showFileImporter, allowedContentTypes: [.pdf, .plainText],
                               allowsMultipleSelection: false) { result in
@@ -253,6 +286,11 @@ struct ContentView: View {
         .onAppear {
             if previewPosture == nil { model.start() }
         }
+    }
+
+    private var memoryAlert: Binding<Bool> {
+        Binding(get: { memory.alert != nil && memory.editor == nil },
+                set: { if !$0 { memory.alert = nil } })
     }
 }
 

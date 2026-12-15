@@ -7,6 +7,11 @@ import Foundation
 /// open sheet, the spot in the conversation and the layout on screen.
 @MainActor
 final class TFPlaceState: ObservableObject {
+    enum AssistantPane { case chat, memory }
+
+    @Published var showAssistant = false
+    @Published var assistantPane: AssistantPane = .chat
+
     // A sheet belongs to the place and not to a layout: folding the phone must not close the download screen.
     @Published var showCheck = false
     @Published var showModels = false
@@ -19,7 +24,7 @@ final class TFPlaceState: ObservableObject {
     @Published private(set) var posture: TFHingePosture?
 
     // Not published: both change on every scroll step or layout pass, and nothing on screen shows them.
-    var scroll = TFScrollKeeper(startsAtTop: true)
+    let readingPosition = TFReadingPosition()
     private(set) var layout = TFLayoutTracker()
 
     private var hinge = TFPostureSettler()

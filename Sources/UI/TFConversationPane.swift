@@ -1,24 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// What the conversation can be scrolled to.
-private enum TFScrollMark: Hashable {
-    case start
-    case message(UUID)
-    case end
-
-    static let space = "tf.conversation"
-    static let placeholderID = UUID()
-}
-
-private struct TFScrollSampleKey: PreferenceKey {
-    static let defaultValue = TFScrollSample()
-
-    static func reduce(value: inout TFScrollSample, nextValue: () -> TFScrollSample) {
-        value.merge(nextValue())
-    }
-}
-
 /// The conversation, in every layout the same view.
 ///
 /// `TFScrollKeeper` decides where it should be scrolled to; this reports what is on screen and does the scrolling.
@@ -26,16 +8,19 @@ struct TFConversationPane: View {
     let model: AppModel
     let metrics: TFLayoutMetrics
     let isCompact: Bool
+    let assistant: Bool
+
+    private static let placeholderID = UUID()
     @ObservedObject private var chat: ChatSession
     @State private var hasMemoryWarning = false
     @State private var thermalState = ProcessInfo.processInfo.thermalState
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var textSize
 
-    init(model: AppModel, metrics: TFLayoutMetrics, isCompact: Bool) {
+    init(model: AppModel, metrics: TFLayoutMetrics, isCompact: Bool, assistant: Bool) {
         self.model = model
         self.metrics = metrics
         self.isCompact = isCompact
+        self.assistant = assistant
         _chat = ObservedObject(wrappedValue: model.chat)
     }
 
@@ -77,48 +62,33 @@ struct TFConversationPane: View {
     }
 
     private var transcript: some View {
-        GeometryReader { viewport in
-            ScrollViewReader { proxy in
-                ScrollView {
-                    conversation
-                        .frame(maxWidth: CGFloat(metrics.contentMaxWidth))
-                        .frame(maxWidth: .infinity)
-                        .background { contentProbe(viewport.size) }
-                        .id(TFScrollMark.start)
-                }
-                .coordinateSpace(name: TFScrollMark.space)
-                .accessibilityIdentifier("tf.conversation")
-                .scrollDismissesKeyboard(.interactively)
-                .onPreferenceChange(TFScrollSampleKey.self) { sample in
-                    MainActor.assumeIsolated { look(at: sample, proxy) }
-                }
+        TFAnchoredScrollView(identifier: "tf.conversation", position: place.readingPosition,
+                             maxWidth: CGFloat(metrics.contentMaxWidth),
+                             horizontalPadding: CGFloat(metrics.horizontalPadding)) { rows, proxy in
+            conversation(rows)
                 .onChange(of: chat.messages.last?.text) { _, _ in
-                    if place.scroll.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
+                    if place.readingPosition.keeper.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
                 }
                 .onChange(of: chat.phase) { _, _ in
-                    if place.scroll.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
+                    if place.readingPosition.keeper.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
                 }
                 .onChange(of: chat.messages.count) { old, new in
                     if new == 0 {
                         proxy.scrollTo(TFScrollMark.start, anchor: .top)
                         return
                     }
-                    // Whoever sends a message wants to see it, wherever they were reading before.
                     if new > old, chat.messages.suffix(new - old).contains(where: { $0.role == .user }) {
-                        place.scroll.follow()
+                        place.readingPosition.keeper.follow()
                     }
-                    if place.scroll.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
+                    if place.readingPosition.keeper.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
                 }
-            }
         }
     }
 
-    /// A VStack and not a LazyVStack: a lazy stack only guesses the height of messages it has not shown, and a spot
-    /// inside one of those cannot be found again after a fold. The context window keeps the conversation short.
-    private var conversation: some View {
+    private func conversation(_ rows: TFScrollRows) -> some View {
         VStack(spacing: 0) {
             if chat.messages.isEmpty {
-                markedRow(TFScrollMark.placeholderID, length: 0) {
+                rows.row(Self.placeholderID, length: 0) {
                     placeholder
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, CGFloat(metrics.horizontalPadding))
@@ -126,7 +96,7 @@ struct TFConversationPane: View {
                 }
             } else {
                 ForEach(chat.messages) { message in
-                    row(message)
+                    row(message, rows: rows)
                 }
                 modelState
                     .padding(.horizontal, CGFloat(metrics.horizontalPadding))
@@ -138,87 +108,23 @@ struct TFConversationPane: View {
         }
     }
 
-    /// A message with the space above it, so that every scroll offset lies inside some row.
-    private func row(_ message: ChatMessage) -> some View {
-        markedRow(message.id, length: message.text.utf8.count) {
-            Bubble(message: message,
-                   modelName: chat.selectedModel.displayName,
-                   isStreaming: chat.phase == .generating && message.id == chat.messages.last?.id)
+    private func row(_ message: ChatMessage, rows: TFScrollRows) -> some View {
+        let streaming = chat.phase == .generating && message.id == chat.messages.last?.id
+        return rows.row(message.id, length: message.text.utf8.count) {
+            Bubble(message: message, modelName: chat.selectedModel.displayName, isStreaming: streaming,
+                   saveResult: streaming ? nil : { model.saveResult(message.text) })
                 .padding(.top, CGFloat(metrics.bubbleSpacing))
                 .padding(.horizontal, CGFloat(metrics.horizontalPadding))
         }
     }
 
-    private func markedRow<Content: View>(_ id: UUID, length: Int, @ViewBuilder content: () -> Content) -> some View {
-        // Read while the rows are laid out for the new window, so the mark is in place before anything scrolls to it.
-        let anchor = place.scroll.anchor.flatMap { $0.messageID == id ? $0 : nil }
-        return TFMarkedRow(share: anchor?.fraction(forLength: length) ?? 0) {
-            content()
-            Color.clear
-                .frame(width: 1, height: 1)
-                .accessibilityHidden(true)
-                .id(TFScrollMark.message(id))
-        }
-        .background { rowProbe(id, length: length) }
-    }
-
-    // MARK: Place
-
-    private func rowProbe(_ id: UUID, length: Int) -> some View {
-        GeometryReader { geo in
-            let frame = geo.frame(in: .named(TFScrollMark.space))
-            Color.clear.preference(key: TFScrollSampleKey.self, value: TFScrollSample(
-                row: .init(id: id, top: Double(frame.minY), height: Double(frame.height), length: length)))
-        }
-    }
-
-    private func contentProbe(_ viewport: CGSize) -> some View {
-        // Padding and column width decide the line breaks, not the width of the window alone.
-        let flow = TFScrollSample.Flow(width: metrics.textWidth(in: Double(viewport.width)),
-                                       textSize: DynamicTypeSize.allCases.firstIndex(of: textSize) ?? 0)
-        return GeometryReader { geo in
-            let frame = geo.frame(in: .named(TFScrollMark.space))
-            Color.clear.preference(key: TFScrollSampleKey.self, value: TFScrollSample(
-                content: .init(top: Double(frame.minY), bottom: Double(frame.maxY),
-                               viewportHeight: Double(viewport.height), flow: flow)))
-        }
-    }
-
-    private func look(at sample: TFScrollSample, _ proxy: ScrollViewProxy) {
-        switch place.scroll.update(sample) {
-        case .none: break
-        case .follow: proxy.scrollTo(TFScrollMark.end, anchor: .bottom)
-        case .restore: restore(proxy)
-        }
-    }
-
-    /// The first correction goes out at once, to land in the same frame where it can. Text may still settle after
-    /// that, so the keeper looks again a few times and corrects what moved.
-    private func restore(_ proxy: ScrollViewProxy) {
-        guard step(proxy) else { return }
-        Task { @MainActor in
-            repeat {
-                try? await Task.sleep(for: .milliseconds(80))
-            } while step(proxy)
-        }
-    }
-
-    /// Returns false when the restore is over.
-    private func step(_ proxy: ScrollViewProxy) -> Bool {
-        switch place.scroll.nextRestoreStep() {
-        case .done: return false
-        case .look: break
-        case .scroll(.start): proxy.scrollTo(TFScrollMark.start, anchor: .top)
-        case .scroll(.end): proxy.scrollTo(TFScrollMark.end, anchor: .bottom)
-        case .scroll(.message(let anchor)): proxy.scrollTo(TFScrollMark.message(anchor.messageID), anchor: .top)
-        }
-        return true
-    }
-
     // MARK: Conversation states
 
     @ViewBuilder private var placeholder: some View {
-        if chat.phase == .ready {
+        if assistant, chat.phase == .ready {
+            TFStateCard(tone: .neutral, symbol: "sparkles", title: "Ask Assistant",
+                        message: "Assistant uses relevant saved memories when you send a message.")
+        } else if chat.phase == .ready {
             VStack(alignment: .leading, spacing: TFSpace.x4) {
                 VStack(alignment: .leading, spacing: TFSpace.x1) {
                     Text("Start a conversation")
@@ -255,7 +161,10 @@ struct TFConversationPane: View {
     }
 
     @ViewBuilder private var modelState: some View {
-        if chat.isModelMissing {
+        if assistant, chat.isModelMissing {
+            TFStateCard(tone: .neutral, symbol: "cpu", title: "No local model installed",
+                        message: "Assistant needs an installed model to reply. You can still view and edit Memory.")
+        } else if chat.isModelMissing {
             TFFirstRunCard(model: model)
         } else {
             switch chat.phase {
@@ -300,21 +209,4 @@ struct TFConversationPane: View {
         .padding(.vertical, TFSpace.x2)
     }
 
-}
-
-/// A message and an invisible mark at a share of its height, for `scrollTo` to find. `scrollTo` only knows whole
-/// views, and a reply can be several screens long.
-private struct TFMarkedRow: Layout {
-    var share: Double
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        subviews.first?.sizeThatFits(proposal) ?? .zero
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
-        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
-        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + bounds.height * CGFloat(share)),
-                          anchor: .topLeading, proposal: ProposedViewSize(width: 1, height: 1))
-    }
 }

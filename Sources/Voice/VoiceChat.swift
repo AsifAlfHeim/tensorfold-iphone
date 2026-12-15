@@ -72,6 +72,7 @@ final class VoiceChat: NSObject, ObservableObject {
     private var sentByVoice = false               // the prompt being sent right now was spoken
     private var handsFree = false                 // listen again when the current answer has been read out
     private var resumeScheduled = false           // a listen-again check is already waiting
+    private var assistantActive = false
 
     override init() {
         super.init()
@@ -124,8 +125,18 @@ final class VoiceChat: NSObject, ObservableObject {
 
     // MARK: Listening
 
+    func setAssistantActive(_ active: Bool) {
+        assistantActive = active
+        guard active else { return }
+        handsFree = false
+        finishListening(send: false, why: "opened Assistant")
+        if mode == .speaking { stopSpeaking() }
+        // A regular chat turn can still be streaming its first sentence.
+        bargedIn = true
+    }
+
     private func startListening(auto: Bool = false) async {
-        guard !starting, mode == .idle, chat?.phase == .ready else { return }
+        guard !assistantActive, !starting, mode == .idle, chat?.phase == .ready else { return }
         starting = true
         defer { starting = false }
 
@@ -139,7 +150,7 @@ final class VoiceChat: NSObject, ObservableObject {
             note(problem)
             return
         }
-        guard mode == .idle, chat?.phase == .ready else { return }
+        guard !assistantActive, mode == .idle, chat?.phase == .ready else { return }
         guard recognizer.isAvailable else {
             note("Voice input is unavailable right now: the on-device speech recognizer is busy or disabled.")
             return

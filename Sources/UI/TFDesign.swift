@@ -124,6 +124,12 @@ extension TFStateCard where Detail == EmptyView {
     }
 }
 
+extension TFStateCard where Detail == EmptyView, Actions == EmptyView {
+    init(tone: TFTone, symbol: String? = nil, title: String, message: String? = nil) {
+        self.init(tone: tone, symbol: symbol, title: title, message: message, actions: { EmptyView() })
+    }
+}
+
 /// A one-line notice over the conversation (heat, memory, a failed load mid-chat). Same tones as the cards.
 struct TFNotice<Actions: View>: View {
     var tone: TFTone
