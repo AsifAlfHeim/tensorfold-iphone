@@ -21,21 +21,21 @@ final class TensorFoldPlaceTests: XCTestCase {
         assertWindow(app, is: .closedPortrait)
         assertReadout("tf.layout", in: app, is: DuoPosture.closedPortrait.layout, "start")
 
-        // The draft: the demo one plus what we type.
+        // Scroll with the whole cover display available, then type while the reading position is visible.
+        let conversation = element("tf.conversation", in: app)
+        XCTAssertTrue(conversation.waitForExistence(timeout: TFUI.patience), "no conversation")
+        let message = demoMessage(middle, in: app)
+        XCTAssertTrue(message.waitForExistence(timeout: TFUI.patience), "no demo message \(middle)")
+        bringNearTop(message, in: conversation)
+        XCTAssertTrue(waitUntilHittable(message), "could not scroll to demo message \(middle)")
+
         let composer = element("tf.composer", in: app)
         XCTAssertTrue(composer.waitForExistence(timeout: TFUI.patience), "no composer")
         composer.tap()
         composer.typeText(" kept across folds")
         let draft = composer.value as? String ?? ""
         XCTAssertTrue(draft.contains("kept across folds"), "typing did not reach the draft: \(draft)")
-
-        // The place: message 20 in the upper part of the conversation.
-        let conversation = element("tf.conversation", in: app)
-        XCTAssertTrue(conversation.waitForExistence(timeout: TFUI.patience), "no conversation")
-        let message = demoMessage(middle, in: app)
-        XCTAssertTrue(message.waitForExistence(timeout: TFUI.patience), "no demo message \(middle)")
-        bringNearTop(message, in: conversation, app: app)
-        XCTAssertTrue(waitUntilHittable(message), "could not scroll to demo message \(middle)")
+        XCTAssertTrue(waitUntilHittable(message), "the keyboard covered demo message \(middle)")
         attachScreenshot("place-start")
 
         continueAfterFailure = true
@@ -60,17 +60,13 @@ final class TensorFoldPlaceTests: XCTestCase {
         }
     }
 
-    /// Drags the conversation until `message` sits a quarter of the way down its visible part (above the keyboard, if
-    /// one is up). Short presses and a hold at the end: no text selection, no fling.
+    /// Positions the message near the top so it still fits when the keyboard appears. Short drags prevent a fling.
     @MainActor
-    private func bringNearTop(_ message: XCUIElement, in conversation: XCUIElement, app: XCUIApplication) {
+    private func bringNearTop(_ message: XCUIElement, in conversation: XCUIElement) {
         for _ in 0..<12 {
             let area = conversation.frame
-            var bottom = area.maxY
-            let keyboard = app.keyboards.firstMatch
-            if keyboard.exists { bottom = min(bottom, keyboard.frame.minY) }
-            let visible = max(bottom - area.minY, 80)
-            let goal = area.minY + visible * 0.25
+            let visible = area.height
+            let goal = area.minY + 28
             let distance = message.frame.minY - goal
             if abs(distance) < 24, message.isHittable { return }
 
