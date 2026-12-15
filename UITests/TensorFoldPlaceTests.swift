@@ -1,8 +1,7 @@
 import XCTest
 
-/// Your place survives folding: read a message in the middle of the conversation, type a draft, then go
-/// open landscape -> folded portrait -> tabletop -> open landscape. After each change the same message must still be on
-/// screen and the draft must be exactly as typed.
+/// Type and scroll on the folded cover screen, then go through open landscape, folded portrait and tabletop.
+/// The draft and reading position must survive the display handoffs.
 final class TensorFoldPlaceTests: XCTestCase {
     /// A message in the middle of the 40-message demo conversation.
     private let middle = 20
@@ -14,12 +13,13 @@ final class TensorFoldPlaceTests: XCTestCase {
     @MainActor
     func testPlaceSurvivesFoldAndUnfold() throws {
         try requireHinge()
+        // Set up on the cover display before the first handoff. XCUITest waits for animation completion
+        // before every gesture on the inner display, even after the new layout has settled.
+        restoreClosedPortrait()
         let app = launchDemoApp()
         defer { restoreClosedPortrait() }
-
-        go(to: .openLandscape)
-        assertWindow(app, is: .openLandscape)
-        assertReadout("tf.layout", in: app, is: DuoPosture.openLandscape.layout, "start")
+        assertWindow(app, is: .closedPortrait)
+        assertReadout("tf.layout", in: app, is: DuoPosture.closedPortrait.layout, "start")
 
         // The draft: the demo one plus what we type.
         let composer = element("tf.composer", in: app)
@@ -39,7 +39,8 @@ final class TensorFoldPlaceTests: XCTestCase {
         attachScreenshot("place-start")
 
         continueAfterFailure = true
-        for posture in [DuoPosture.closedPortrait, .tabletop, .openLandscape] {
+        var landscapeOffset: CGFloat?
+        for (index, posture) in [DuoPosture.openLandscape, .closedPortrait, .tabletop, .openLandscape].enumerated() {
             go(to: posture)
             assertWindow(app, is: posture)
             try assertHingeAngle(posture)
@@ -47,7 +48,15 @@ final class TensorFoldPlaceTests: XCTestCase {
             assertReadout("tf.layout", in: app, is: posture.layout, posture.name)
             XCTAssertTrue(waitUntilHittable(message), "\(posture.name): demo message \(middle) is no longer on screen")
             XCTAssertEqual(composer.value as? String, draft, "\(posture.name): the draft changed")
-            attachScreenshot("place-\(posture.name)")
+            if posture.name == DuoPosture.openLandscape.name {
+                let offset = message.frame.minY - conversation.frame.minY
+                if let landscapeOffset {
+                    XCTAssertEqual(offset, landscapeOffset, accuracy: 8, "Reading position changed after returning to landscape")
+                } else {
+                    landscapeOffset = offset
+                }
+            }
+            attachScreenshot("place-\(index + 1)-\(posture.name)")
         }
     }
 

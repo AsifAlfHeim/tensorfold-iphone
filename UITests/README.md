@@ -61,9 +61,9 @@ Hinge API use is behind `#available(iOS 27.3, *)` (XCUIHinge is new in Xcode 27.
 
 ## Place (`TensorFoldPlaceTests`)
 
-Open landscape; type into the composer; drag message "Demo 20" to a quarter of the way down the visible conversation;
-then folded portrait -> tabletop -> open landscape. After each change: window size and layout as in the table,
-"Demo 20" still hittable, composer value exactly as typed.
+On the cover screen, type into the composer and drag "Demo 20" toward the top of the conversation. Then go through
+open landscape, folded portrait, tabletop and back to open landscape. Check each window and layout, that the message
+remains hittable, the draft matches exactly, and the message returns to the same position in open landscape.
 
 ## Non-folding iPhone (`TensorFoldPhoneOrientationTests`)
 
