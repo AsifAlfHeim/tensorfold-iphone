@@ -130,6 +130,7 @@ struct ContentView: View {
                                 ViewThatFits(in: .horizontal) {
                                     Text(chat.selectedModel.displayName)
                                     Text(chat.selectedModel.shortName)
+                                    Image(systemName: "cpu")
                                 }
                                 .font(TFType.body.weight(.semibold))
                                 .foregroundStyle(.white)
@@ -254,7 +255,7 @@ struct ContentView: View {
     }
 }
 
-/// The greedy-check report, unchanged except that it is its own view and reads chat state.
+/// The greedy-check report.
 struct GreedyCheckSheet: View {
     @ObservedObject var chat: ChatSession
     @Environment(\.dismiss) private var dismiss
@@ -265,23 +266,22 @@ struct GreedyCheckSheet: View {
                 TFTheme.bg.ignoresSafeArea()
                 ScrollView {
                     let bodyText = chat.checkLines.joined(separator: "\n")
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 8) {
-                            TensorFoldLogoIcon(size: 18)
+                    VStack(alignment: .leading, spacing: TFSpace.x3) {
+                        HStack(spacing: TFSpace.x2) {
+                            TensorFoldLogoIcon(size: TFSpace.x5)
+                                .accessibilityHidden(true)
                             Text(chat.checking ? "Verifying greedy reference..." : (chat.checkMatched ? "Reference Match" : "Check Output"))
-                                .font(.subheadline.weight(.semibold))
+                                .font(TFType.body.weight(.semibold))
                                 .foregroundStyle(chat.checking ? TFTheme.lavender : (chat.checkMatched ? Color.green : TFTheme.hotpink))
                         }
                         Text(bodyText)
-                            .font(.system(.footnote, design: .monospaced))
+                            .font(TFType.note.monospaced())
                             .foregroundStyle(TFTheme.textSoft)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(16)
-                    .background(TFTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(TFTheme.border, lineWidth: 1))
-                    .padding()
+                    .tfCard()
+                    .padding(TFSpace.x4)
                 }
             }
             .navigationTitle("Greedy check")

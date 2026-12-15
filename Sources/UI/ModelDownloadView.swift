@@ -285,7 +285,7 @@ struct ModelDownloadView: View {
 
     @ViewBuilder private var installed: some View {
         TFCard(title: "On this iPhone") {
-            Text("\(family.displayName) is ready to use.")
+            Text("\(family.displayName) is installed.")
                 .font(TFType.body.weight(.semibold))
                 .foregroundStyle(.white)
             if let dir = ModelDiscovery.directory(for: family) {

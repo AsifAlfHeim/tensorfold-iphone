@@ -173,20 +173,29 @@ extension TFNotice where Actions == EmptyView {
     }
 }
 
-/// A label and a value on one line, the value in fixed-width digits.
+/// A label and a value that stack when the text would crowd a narrow card.
 struct TFFact: View {
     let label: String
     let value: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: TFSpace.x2) {
-            Text(label).foregroundStyle(TFTheme.textMuted)
-            Spacer(minLength: TFSpace.x2)
-            Text(value).foregroundStyle(.white).monospacedDigit().multilineTextAlignment(.trailing)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: TFSpace.x2) {
+                name.fixedSize()
+                Spacer(minLength: TFSpace.x2)
+                figure.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: TFSpace.x1) {
+                name
+                figure
+            }
         }
         .font(TFType.note)
         .accessibilityElement(children: .combine)
     }
+
+    private var name: some View { Text(label).foregroundStyle(TFTheme.textMuted) }
+    private var figure: some View { Text(value).foregroundStyle(.white).monospacedDigit() }
 }
 
 // MARK: - Buttons

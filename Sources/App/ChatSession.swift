@@ -326,6 +326,7 @@ final class ChatSession: ObservableObject {
 
     private func runTurn(prompt text: String, shownText: String? = nil) {
         guard let eng = engine else { return }
+        status = ""
         messages.append(ChatMessage(role: .user, text: shownText ?? text))
         messages.append(ChatMessage(role: .assistant, text: ""))
         let index = messages.count - 1

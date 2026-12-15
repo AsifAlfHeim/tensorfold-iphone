@@ -23,7 +23,8 @@ private struct TFPhaseLabel: View {
             case .checking: return "Checking download"
             case .paused: return "Download paused"
             case .failed: return "Download stopped"
-            case .idle, .installed: return "Model required"
+            case .idle: return "Model required"
+            case .installed: return "Download complete"
             }
         }
         switch chat.phase {
@@ -41,7 +42,8 @@ private struct TFPhaseLabel: View {
             case .downloading, .checking: return .progress
             case .paused: return .warning
             case .failed: return .critical
-            case .idle, .installed: return .neutral
+            case .idle: return .neutral
+            case .installed: return .success
             }
         }
         switch chat.phase {
@@ -129,16 +131,18 @@ struct TFMemoryLabel: View {
 struct TFCompactHeader: View {
     @ObservedObject var chat: ChatSession
     @ObservedObject var downloads: ModelDownloadCenter
-    @Environment(\.dynamicTypeSize) private var textSize
-
     var body: some View {
-        HStack(spacing: TFSpace.x3) {
-            TFPhaseLabel(chat: chat, downloads: downloads)
-            Spacer(minLength: 0)
-            if !textSize.isAccessibilitySize && !chat.isModelMissing {
-                TFMemoryLabel(isShort: true)
+        ViewThatFits(in: .horizontal) {
+            if !chat.isModelMissing {
+                HStack(spacing: TFSpace.x3) {
+                    TFPhaseLabel(chat: chat, downloads: downloads).fixedSize()
+                    Spacer(minLength: TFSpace.x3)
+                    TFMemoryLabel(isShort: true).fixedSize()
+                }
             }
+            TFPhaseLabel(chat: chat, downloads: downloads)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, TFSpace.x3)
         .padding(.vertical, TFSpace.x2)
         .background(TFTheme.surface.opacity(0.82))
@@ -155,8 +159,10 @@ struct TFTelemetryBar: View {
         VStack(alignment: .leading, spacing: TFSpace.x1) {
             TFPhaseLabel(chat: chat, downloads: downloads)
             if !chat.isModelMissing {
-                if chat.phase == .generating, !chat.status.isEmpty {
-                    Text(chat.status).font(TFType.mono).foregroundStyle(TFTheme.textMuted)
+                if chat.phase == .ready || chat.phase == .generating, !chat.status.isEmpty {
+                    Text(TFStatusText.short(chat.status))
+                        .font(TFType.mono)
+                        .foregroundStyle(TFTheme.textMuted)
                 }
                 TFMemoryLabel()
             }

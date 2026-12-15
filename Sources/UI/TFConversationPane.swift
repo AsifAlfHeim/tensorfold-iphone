@@ -99,6 +99,10 @@ struct TFConversationPane: View {
                     if place.scroll.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
                 }
                 .onChange(of: chat.messages.count) { old, new in
+                    if new == 0 {
+                        proxy.scrollTo(TFScrollMark.start, anchor: .top)
+                        return
+                    }
                     // Whoever sends a message wants to see it, wherever they were reading before.
                     if new > old, chat.messages.suffix(new - old).contains(where: { $0.role == .user }) {
                         place.scroll.follow()

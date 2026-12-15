@@ -29,8 +29,14 @@ struct TFFirstRunCard: View {
             header(family, snapshot.phase, tone, canDownload: manifest?.isPinned == true)
             if let manifest {
                 switch snapshot.phase {
-                case .idle, .installed:
+                case .idle:
                     offer(family, manifest)
+                case .installed:
+                    Button("Check for model") {
+                        model.modelsChanged()
+                        notice = chat.availableModels.contains(family) ? nil : family.missingModelHint
+                    }
+                    .buttonStyle(TFButtonStyle(kind: .secondary))
                 case .downloading, .checking, .paused:
                     progress(family, snapshot)
                 case .failed(let why):
@@ -81,7 +87,7 @@ struct TFFirstRunCard: View {
                 .font(TFType.title)
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
-            if canDownload, phase == .idle || phase == .installed {
+            if canDownload, phase == .idle {
                 Text("Download once to chat offline on this iPhone.")
                     .font(TFType.note)
                     .foregroundStyle(TFTheme.textSoft)
@@ -298,8 +304,11 @@ struct TFFirstRunCard: View {
 
     private func begin(_ action: () -> ModelDownloader.StartResult) {
         switch action() {
-        case .started, .alreadyRunning, .alreadyInstalled:
+        case .started, .alreadyRunning:
             notice = nil
+        case .alreadyInstalled:
+            model.modelsChanged()
+            notice = chat.availableModels.contains(chat.selectedModel) ? nil : chat.selectedModel.missingModelHint
         case .notPinned:
             notice = "Copy this model from a computer to install it."
             showsCopySteps = true
@@ -316,7 +325,8 @@ struct TFFirstRunCard: View {
         case .downloading, .checking: return .progress
         case .failed: return .critical
         case .paused: return .warning
-        case .idle, .installed: return space?.allowsStart == false ? .warning : .neutral
+        case .idle: return space?.allowsStart == false ? .warning : .neutral
+        case .installed: return .success
         }
     }
 
@@ -326,7 +336,8 @@ struct TFFirstRunCard: View {
         case .checking: return "Checking the files"
         case .paused: return "Paused"
         case .failed: return "Download stopped"
-        case .idle, .installed: return "Not on this iPhone yet"
+        case .idle: return "Not on this iPhone yet"
+        case .installed: return "Download complete"
         }
     }
 

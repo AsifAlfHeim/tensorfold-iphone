@@ -51,10 +51,10 @@ struct TFLayoutHost: View {
                     .layoutValue(key: TFRegionKey.self, value: .composer)
                 surroundings(choice.kind)
             }
-            .overlay(alignment: .topLeading) { hingeReadout(posture) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("tf.layout")
             .accessibilityValue(choice.kind.rawValue)
+            .overlay(alignment: .topLeading) { hingeReadout(posture) }
             .onChange(of: choice, initial: true) { _, new in place.layoutSettled(new) }
         }
         .background { TFBackdrop() }
