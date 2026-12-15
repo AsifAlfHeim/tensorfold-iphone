@@ -78,12 +78,16 @@ final class VoiceChat: NSObject, ObservableObject {
         synthesizer.delegate = self
         spokenLanguage.chosen = voiceIdentifier.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
         let center = NotificationCenter.default
-        for name in [AVAudioSession.interruptionNotification, UIApplication.willResignActiveNotification] {
+        for name in [AVAudioSession.interruptionNotification, UIApplication.willResignActiveNotification,
+                     UIApplication.didEnterBackgroundNotification] {
             center.addObserver(self, selector: #selector(interrupted), name: name, object: nil)
         }
     }
 
-    /// Connects to the chat session's streaming hooks. Call once (e.g. in `onAppear`).
+    /// Words that were heard but not sent, because something cut the listening short. The composer keeps them.
+    var onUnsent: ((String) -> Void)?
+
+    /// Connects to the chat session's streaming hooks. Call once.
     func attach(_ chat: ChatSession) {
         self.chat = chat
         chat.onAssistantPiece = { [weak self] piece in self?.answerPiece(piece) }
@@ -213,7 +217,11 @@ final class VoiceChat: NSObject, ObservableObject {
         let prompt = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         transcript = ""
         // Nothing sent (silence, an empty tap, an interruption): the hands-free conversation ends here.
-        guard send, !prompt.isEmpty, let chat, chat.phase == .ready else { handsFree = false; return }
+        guard send, !prompt.isEmpty, let chat, chat.phase == .ready else {
+            handsFree = false
+            if !prompt.isEmpty { onUnsent?(prompt) }
+            return
+        }
         sentByVoice = true
         chat.send(prompt)   // turnStarted() runs inside when the turn really starts
         sentByVoice = false
@@ -337,6 +345,10 @@ final class VoiceChat: NSObject, ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
+    /// How long the app may be inactive before listening stops. Folding the phone moves the app to the other display
+    /// and may take it inactive for a moment, which must not end a recording. In the background it stops at once.
+    private static let inactiveGraceSeconds = 1.0
+
     @objc private nonisolated func interrupted(_ notification: Notification) {
         if notification.name == AVAudioSession.interruptionNotification,
            let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
@@ -345,6 +357,10 @@ final class VoiceChat: NSObject, ObservableObject {
         }
         let name = notification.name.rawValue
         Task { @MainActor in
+            if name == UIApplication.willResignActiveNotification.rawValue {
+                try? await Task.sleep(for: .seconds(Self.inactiveGraceSeconds))
+                guard UIApplication.shared.applicationState != .active else { return }
+            }
             if self.mode != .idle { EventLog.add("voice: interrupted (\(name)) while \(self.mode)") }
             self.handsFree = false
             self.finishListening(send: false, why: "interrupted")
@@ -398,14 +414,15 @@ struct VoiceMicButton: View {
     @ObservedObject var voice: VoiceChat
     /// Whether a new voice prompt can be started (the chat is ready for input).
     let canListen: Bool
+    var diameter: CGFloat = 44
 
     var body: some View {
         let active = voice.mode != .idle
         Button { voice.micTapped() } label: {
             Image(systemName: icon)
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: diameter * 19 / 44, weight: .semibold))
                 .foregroundStyle(active ? .white : (canListen ? TFTheme.lavender : TFTheme.textDim))
-                .frame(width: 44, height: 44)
+                .frame(width: diameter, height: diameter)
                 .background {
                     if voice.mode == .listening {
                         Circle().fill(TFTheme.hotpink)

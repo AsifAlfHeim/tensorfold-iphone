@@ -413,21 +413,3 @@ struct ModelDownloadSheet: View {
         .preferredColorScheme(.dark)
     }
 }
-
-extension ContentView {
-    /// Whether the picker should open the download screen for this model.
-    func offersDownload(_ family: ModelFamily) -> Bool {
-        !chat.availableModels.contains(family) && downloads.manifest(family) != nil
-    }
-
-    /// A model folder appeared or went away: look again, and load or unload the selected model to match.
-    func modelsChanged() {
-        chat.availableModels = ModelDiscovery.availableFamilies()
-        let present = chat.availableModels.contains(chat.selectedModel)
-        if chat.phase.isFailure, present {
-            chat.load()
-        } else if chat.phase == .ready, !present {
-            chat.reload()
-        }
-    }
-}

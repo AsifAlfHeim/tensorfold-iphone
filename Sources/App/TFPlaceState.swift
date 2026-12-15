@@ -1,0 +1,61 @@
+import Combine
+import Foundation
+
+/// Where the user is, kept out of the views.
+///
+/// Messages, streaming and voice live in `ChatSession` and `VoiceChat`. This holds what else makes up a place: the
+/// open sheet, the spot in the conversation and the layout on screen.
+@MainActor
+final class TFPlaceState: ObservableObject {
+    // A sheet belongs to the place and not to a layout: folding the phone must not close the download screen.
+    @Published var showCheck = false
+    @Published var showModels = false
+    @Published var showAcknowledgements = false
+    @Published var downloadFamily: ModelFamily?
+    /// The document picker for "Attach PDF". Kept here for the same reason as the sheets.
+    @Published var showFileImporter = false
+
+    /// How far the phone is open, once it has come to rest.
+    @Published private(set) var posture: TFHingePosture?
+
+    // Not published: both change on every scroll step or layout pass, and nothing on screen shows them.
+    var scroll = TFScrollKeeper()
+    private(set) var layout = TFLayoutTracker()
+
+    private var hinge = TFPostureSettler()
+    private var settling: Task<Void, Never>?
+
+    func layoutSettled(_ choice: TFLayoutTracker.Choice) {
+        layout.settle(choice)
+    }
+
+    func hingeMoved(to reading: TFHingePosture?) {
+        let wait = hinge.read(reading, at: Self.now)
+        if posture != hinge.posture { posture = hinge.posture }
+        settling?.cancel()
+        guard let wait else { return }
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            self.hinge.settle(at: Self.now)
+            if self.posture != self.hinge.posture { self.posture = self.hinge.posture }
+        }
+    }
+
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+}
+
+/// The composer's text. Apart from `TFPlaceState` so that a keystroke redraws the composer and not the conversation.
+@MainActor
+final class TFComposerState: ObservableObject {
+    @Published var draft = TFComposerDraft()
+    /// An attached PDF or text file is being read. Shown in the composer, so in every layout.
+    @Published var readingDocument = false
+    /// Whether the composer has the keyboard. Not published: only the choice of layout asks for it.
+    var isFocused = false
+
+    var text: String {
+        get { draft.text }
+        set { draft.edit(newValue) }
+    }
+}
