@@ -38,6 +38,7 @@ struct Bubble: View {
                             .foregroundStyle(TFTheme.lavender.opacity(0.9))
                         if isStreaming {
                             ProgressView()
+                                .accessibilityHidden(true)
                                 .controlSize(.mini)
                                 .tint(TFTheme.hotpink)
                         }
@@ -217,9 +218,9 @@ struct ContentView: View {
                                 Label("Models", systemImage: "arrow.down.circle")
                             }
                             Button {
-                                place.showAcknowledgements = true
+                                place.showAbout = true
                             } label: {
-                                Label("Acknowledgements", systemImage: "doc.plaintext")
+                                Label("About TF Duo", systemImage: "info.circle")
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle")
@@ -238,8 +239,8 @@ struct ContentView: View {
                 .sheet(isPresented: $place.showModels) {
                     ModelsSheet(chat: chat, downloads: downloads)
                 }
-                .sheet(isPresented: $place.showAcknowledgements) {
-                    AcknowledgementsView(downloads: downloads)
+                .sheet(isPresented: $place.showAbout) {
+                    AboutView(downloads: downloads)
                 }
                 // Like the sheets, the picker hangs outside the layout: folding the phone leaves it open.
                 .fileImporter(isPresented: $place.showFileImporter, allowedContentTypes: [.pdf, .plainText],
@@ -268,8 +269,7 @@ struct GreedyCheckSheet: View {
                     let bodyText = chat.checkLines.joined(separator: "\n")
                     VStack(alignment: .leading, spacing: TFSpace.x3) {
                         HStack(spacing: TFSpace.x2) {
-                            TensorFoldLogoIcon(size: TFSpace.x5)
-                                .accessibilityHidden(true)
+                            TFAppGlyph(size: TFSpace.x5)
                             Text(chat.checking ? "Verifying greedy reference..." : (chat.checkMatched ? "Reference Match" : "Check Output"))
                                 .font(TFType.body.weight(.semibold))
                                 .foregroundStyle(chat.checking ? TFTheme.lavender : (chat.checkMatched ? Color.green : TFTheme.hotpink))

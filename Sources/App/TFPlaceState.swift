@@ -10,7 +10,7 @@ final class TFPlaceState: ObservableObject {
     // A sheet belongs to the place and not to a layout: folding the phone must not close the download screen.
     @Published var showCheck = false
     @Published var showModels = false
-    @Published var showAcknowledgements = false
+    @Published var showAbout = false
     @Published var downloadFamily: ModelFamily?
     /// The document picker for "Attach PDF". Kept here for the same reason as the sheets.
     @Published var showFileImporter = false

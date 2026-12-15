@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 enum TFTheme {
     static let bg = Color(red: 0.031, green: 0.031, blue: 0.047)            // #08080c
@@ -24,48 +23,14 @@ enum TFTheme {
     )
 }
 
-struct TensorFoldLogoIcon: View {
+struct TFAppGlyph: View {
     let size: CGFloat
-    private static let cachedImage: UIImage? = {
-        guard let url = Bundle.main.url(forResource: "tensorfold-logo", withExtension: "png") else { return nil }
-        return UIImage(contentsOfFile: url.path)
-    }()
 
     var body: some View {
-        if let uiImage = Self.cachedImage {
-            Image(uiImage: uiImage)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: size, height: size)
-        } else {
-            Image(systemName: "sparkles")
-                .font(.system(size: size * 0.85))
-                .foregroundStyle(TFTheme.accentGradient)
-                .frame(width: size, height: size)
-        }
-    }
-}
-
-struct ThinkOffHeartIcon: View {
-    let size: CGFloat
-    private static let cachedImage: UIImage? = {
-        guard let url = Bundle.main.url(forResource: "thinkoff-heart", withExtension: "png") else { return nil }
-        return UIImage(contentsOfFile: url.path)
-    }()
-
-    var body: some View {
-        if let uiImage = Self.cachedImage {
-            Image(uiImage: uiImage)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: size, height: size)
-        } else {
-            Image(systemName: "heart.fill")
-                .font(.system(size: size * 0.85))
-                .foregroundStyle(TFTheme.accentGradient)
-                .frame(width: size, height: size)
-        }
+        Image(systemName: "sparkles")
+            .font(.system(size: size * 0.85))
+            .foregroundStyle(TFTheme.accentGradient)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }

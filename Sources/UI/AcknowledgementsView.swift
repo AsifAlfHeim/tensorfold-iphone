@@ -4,7 +4,6 @@ import SwiftUI
 /// and attribution from its manifest.
 struct AcknowledgementsView: View {
     @ObservedObject var downloads: ModelDownloadCenter
-    @Environment(\.dismiss) private var dismiss
 
     private static let engineTexts: [(title: String, resource: String, ext: String)] = [
         ("Licence (Apache License 2.0)", "TensorFold-LICENSE", "txt"),
@@ -13,55 +12,48 @@ struct AcknowledgementsView: View {
     ]
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                TFTheme.bg.ignoresSafeArea()
-                ScrollView {
-                    VStack(spacing: 14) {
-                        TFCard(title: "TensorFold engine") {
-                            Text("The engine that runs the models on this iPhone is TensorFold, used under the Apache License 2.0.")
-                                .font(.footnote)
-                                .foregroundStyle(TFTheme.textSoft)
-                                .fixedSize(horizontal: false, vertical: true)
-                            ForEach(Self.engineTexts, id: \.resource) { item in
-                                NavigationLink {
-                                    BundledTextView(title: item.title, resource: item.resource, ext: item.ext)
-                                } label: {
-                                    HStack {
-                                        Text(item.title)
-                                            .font(.footnote.weight(.semibold))
-                                            .foregroundStyle(.white)
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(TFTheme.textDim)
-                                    }
-                                    .padding(.vertical, 6)
-                                }
-                                .buttonStyle(.plain)
+        ScrollView {
+            VStack(spacing: 16) {
+                TFCard(title: "TensorFold engine") {
+                    Text("The engine that runs the models on this iPhone is TensorFold, used under the Apache License 2.0.")
+                        .font(.footnote)
+                        .foregroundStyle(TFTheme.textSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(Self.engineTexts, id: \.resource) { item in
+                        NavigationLink {
+                            BundledTextView(title: item.title, resource: item.resource, ext: item.ext)
+                        } label: {
+                            HStack {
+                                Text(item.title)
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(TFTheme.textDim)
                             }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                        ForEach(downloads.manifests, id: \.family) { manifest in
-                            ModelCreditsCard(manifest: manifest)
-                        }
-                        Text("The models are downloaded from huggingface.co, from the makers' own pages. They are not part of the app.")
-                            .font(.caption)
-                            .foregroundStyle(TFTheme.textMuted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        .buttonStyle(.plain)
                     }
-                    .padding(16)
                 }
-            }
-            .navigationTitle("Acknowledgements")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }.tint(TFTheme.hotpink)
+                ForEach(downloads.manifests, id: \.family) { manifest in
+                    ModelCreditsCard(manifest: manifest)
                 }
+                Text("The models are downloaded from their makers’ pages on Hugging Face.")
+                    .font(.caption)
+                    .foregroundStyle(TFTheme.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxWidth: 560)
+            .padding(16)
+            .frame(maxWidth: .infinity)
         }
-        .preferredColorScheme(.dark)
+        .background(TFTheme.bg.ignoresSafeArea())
+        .navigationTitle("Acknowledgements")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(.dark, for: .navigationBar)
     }
 }
 
@@ -84,16 +76,18 @@ struct BundledTextView: View {
         ZStack {
             TFTheme.bg.ignoresSafeArea()
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 12) {
                     ForEach(blocks.indices, id: \.self) { index in
                         Text(blocks[index])
-                            .font(.system(size: 11, design: .monospaced))
+                            .font(.system(.footnote, design: .monospaced))
                             .foregroundStyle(TFTheme.textSoft)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                .frame(maxWidth: 720)
                 .padding(16)
+                .frame(maxWidth: .infinity)
             }
         }
         .navigationTitle(title)
