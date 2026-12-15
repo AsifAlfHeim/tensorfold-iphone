@@ -1,44 +1,108 @@
 import SwiftUI
 
-enum TFPhaseStyle {
-    static func color(_ phase: ChatSession.Phase) -> Color {
-        switch phase {
-        case .ready: return Color(red: 0.30, green: 0.85, blue: 0.52)
-        case .generating: return TFTheme.magenta
-        case .loading, .idle: return TFTheme.hotpink
-        case .failed: return Color.red
-        }
-    }
-
-    static func label(_ phase: ChatSession.Phase) -> String {
-        switch phase {
-        case .ready: return "Ready"
-        case .generating: return "Generating"
-        case .loading: return "Loading"
-        case .idle: return "Starting"
-        case .failed: return "Needs attention"
-        }
+extension ChatSession {
+    var isModelMissing: Bool {
+        !availableModels.contains(selectedModel) && (phase == .idle || phase.isFailure)
     }
 }
 
-extension ModelDownloadCenter {
-    /// "downloading, 45 %" while a download is under way or paused, otherwise nil.
-    func activeNote(_ family: ModelFamily) -> String? {
-        let snapshot = snapshot(family)
-        return snapshot.isBusy || snapshot.phase == .paused ? pickerNote(family) : nil
-    }
-}
-
-private struct TFPhaseDot: View {
-    let phase: ChatSession.Phase
-    var size: CGFloat = 6
+private struct TFPhaseLabel: View {
+    @ObservedObject var chat: ChatSession
+    @ObservedObject var downloads: ModelDownloadCenter
 
     var body: some View {
-        Circle()
-            .fill(TFPhaseStyle.color(phase))
-            .frame(width: size, height: size)
-            .shadow(color: TFPhaseStyle.color(phase).opacity(0.7), radius: 3)
-            .accessibilityHidden(true)
+        Label(title, systemImage: tone.symbol)
+            .font(TFType.label)
+            .foregroundStyle(tone.color)
+    }
+
+    private var title: String {
+        if chat.isModelMissing {
+            switch downloads.snapshot(chat.selectedModel).phase {
+            case .downloading: return "Downloading model"
+            case .checking: return "Checking download"
+            case .paused: return "Download paused"
+            case .failed: return "Download stopped"
+            case .idle, .installed: return "Model required"
+            }
+        }
+        switch chat.phase {
+        case .ready: return "Ready"
+        case .generating: return "Generating reply"
+        case .loading: return chat.loadActivity == nil ? "Preparing" : "Loading model"
+        case .idle: return "Preparing"
+        case .failed: return "Model unavailable"
+        }
+    }
+
+    private var tone: TFTone {
+        if chat.isModelMissing {
+            switch downloads.snapshot(chat.selectedModel).phase {
+            case .downloading, .checking: return .progress
+            case .paused: return .warning
+            case .failed: return .critical
+            case .idle, .installed: return .neutral
+            }
+        }
+        switch chat.phase {
+        case .ready: return .success
+        case .generating, .loading: return .progress
+        case .idle: return .neutral
+        case .failed: return .critical
+        }
+    }
+}
+
+struct TFModelLoadingCard: View {
+    let family: ModelFamily
+    let activity: ChatSession.LoadActivity?
+    let fastMode: Bool
+    @State private var startedAt = Date()
+
+    var body: some View {
+        TFStateCard(tone: .progress, symbol: "hourglass", title: title, message: message) {
+            if case .writingExperts(.some(let fraction)) = activity {
+                ProgressView(value: fraction) {
+                    Text("Expert file")
+                } currentValueLabel: {
+                    Text(TFFormat.percent(fraction))
+                }
+                .font(TFType.meta)
+                .tint(TFTheme.hotpink)
+            } else {
+                HStack(spacing: TFSpace.x2) {
+                    ProgressView()
+                        .tint(TFTheme.hotpink)
+                        .accessibilityHidden(true)
+                    TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                        Text("Elapsed \(TFFormat.elapsed(context.date.timeIntervalSince(startedAt)))")
+                            .font(TFType.meta)
+                            .foregroundStyle(TFTheme.textSoft)
+                    }
+                }
+            }
+        } actions: {
+            EmptyView()
+        }
+    }
+
+    private var title: String {
+        switch activity {
+        case .openingWeights: return "Loading \(family.shortName)"
+        case .writingExperts: return "Preparing 2-bit experts"
+        case nil: return "Preparing conversation"
+        }
+    }
+
+    private var message: String? {
+        switch activity {
+        case .openingWeights where family == .qwen4 && !fastMode:
+            return "On first load, the engine may spend extra time preparing the shared 8-bit weights."
+        case .writingExperts:
+            return "Fast mode builds the expert file once so it can reuse it on future loads."
+        default:
+            return nil
+        }
     }
 }
 
@@ -52,7 +116,7 @@ struct TFMemoryLabel: View {
             let free = EngineMemory.formatGiB(EngineMemory.availableBytes())
             let used = EngineMemory.formatGiB(EngineMemory.footprint().now)
             Text(isShort ? "\(free) free" : "memory \(used) · free \(free)")
-                .font(.system(.caption2, design: .monospaced))
+                .font(TFType.mono)
                 .foregroundStyle(TFTheme.textMuted)
                 .accessibilityLabel(isShort ? "\(free) of memory free" : "Memory: \(used) in use, \(free) free")
         }
@@ -61,145 +125,76 @@ struct TFMemoryLabel: View {
 
 // MARK: - One line or two
 
-/// Compact: phase, speed and free memory in one row. A running download takes the place of the memory.
+/// Compact status remains readable above the conversation as text grows.
 struct TFCompactHeader: View {
     @ObservedObject var chat: ChatSession
     @ObservedObject var downloads: ModelDownloadCenter
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 6) {
-            TFPhaseDot(phase: chat.phase)
-            Text(chat.status.isEmpty ? TFPhaseStyle.label(chat.phase) : TFStatusText.short(chat.status))
-                .font(.system(.caption2, design: .monospaced))
-                .foregroundStyle(TFTheme.textMuted)
-                .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let note = downloads.activeNote(chat.selectedModel) {
-                Text(note)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(TFTheme.lavender)
-            } else {
+        HStack(spacing: TFSpace.x3) {
+            TFPhaseLabel(chat: chat, downloads: downloads)
+            Spacer(minLength: 0)
+            if !textSize.isAccessibilitySize && !chat.isModelMissing {
                 TFMemoryLabel(isShort: true)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 5)
+        .padding(.horizontal, TFSpace.x3)
+        .padding(.vertical, TFSpace.x2)
         .background(TFTheme.surface.opacity(0.82))
-        .overlay(alignment: .bottom) { TFTheme.border.frame(height: 0.5) }
+        .overlay(alignment: .bottom) { TFTheme.border.frame(height: 1) }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Portrait: the full status line, with memory and a running download under it.
 struct TFTelemetryBar: View {
     @ObservedObject var chat: ChatSession
     @ObservedObject var downloads: ModelDownloadCenter
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            TFPhaseDot(phase: chat.phase)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(chat.status.isEmpty ? TFPhaseStyle.label(chat.phase) : chat.status)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(TFTheme.textMuted)
-                TFMemoryLabel()
-                if let note = downloads.activeNote(chat.selectedModel) {
-                    Text("\(chat.selectedModel.shortName): \(note)")
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundStyle(TFTheme.lavender)
+        VStack(alignment: .leading, spacing: TFSpace.x1) {
+            TFPhaseLabel(chat: chat, downloads: downloads)
+            if !chat.isModelMissing {
+                if chat.phase == .generating, !chat.status.isEmpty {
+                    Text(chat.status).font(TFType.mono).foregroundStyle(TFTheme.textMuted)
                 }
+                TFMemoryLabel()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, TFSpace.x4)
+        .padding(.vertical, TFSpace.x2)
         .background(TFTheme.surface.opacity(0.82))
-        .overlay(alignment: .top) { TFTheme.border.frame(height: 0.5) }
+        .overlay(alignment: .top) { TFTheme.border.frame(height: 1) }
         .accessibilityElement(children: .combine)
     }
 }
 
-// MARK: - Cards
-
-private extension View {
-    func card() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(TFTheme.surface, in: shape)
-            .overlay(shape.stroke(TFTheme.border, lineWidth: 1))
-    }
-}
-
-/// Landscape and tabletop: model, phase, speed, memory and download.
 struct TFModelStatusCard: View {
-    let model: AppModel
     @ObservedObject private var chat: ChatSession
     @ObservedObject private var downloads: ModelDownloadCenter
 
     init(model: AppModel) {
-        self.model = model
         _chat = ObservedObject(wrappedValue: model.chat)
         _downloads = ObservedObject(wrappedValue: model.downloads)
     }
 
     var body: some View {
-        let family = chat.selectedModel
-        let snapshot = downloads.snapshot(family)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                TensorFoldLogoIcon(size: 16)
-                Text(family.displayName)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 4)
-                TFPhaseDot(phase: chat.phase, size: 7)
-            }
-
-            Text(phaseLine)
-                .font(.footnote)
-                .foregroundStyle(chat.phase.isFailure ? Color.red.opacity(0.9) : TFTheme.textSoft)
-            if !chat.status.isEmpty {
-                Text(chat.status)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(TFTheme.textMuted)
-            }
-            TFMemoryLabel()
-
-            if let note = downloads.activeNote(family) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ProgressView(value: snapshot.fraction)
-                        .tint(TFTheme.hotpink)
-                        .accessibilityHidden(true)   // the line below says it in words
-                    Text(snapshot.phase == .downloading ? "\(note) · \(PlainFormat.timeLeft(snapshot.secondsLeft))" : note)
-                        .font(.caption2)
-                        .foregroundStyle(TFTheme.textMuted)
+        VStack(alignment: .leading, spacing: TFSpace.x2) {
+            Text(chat.selectedModel.displayName)
+                .font(TFType.title)
+                .foregroundStyle(.white)
+                .accessibilityAddTraits(.isHeader)
+            TFPhaseLabel(chat: chat, downloads: downloads)
+            if !chat.isModelMissing {
+                if chat.phase == .ready || chat.phase == .generating {
+                    TFFact(label: "Expert cache", value: EngineMemory.formatMB(chat.cacheMB))
                 }
-            } else if model.offersDownload(family) {
-                Button {
-                    model.place.downloadFamily = family
-                } label: {
-                    Label("Download \(family.shortName)", systemImage: "arrow.down.circle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(TFTheme.lavender)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
+                TFMemoryLabel()
             }
         }
-        .card()
+        .tfCard()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Model status")
-    }
-
-    private var phaseLine: String {
-        switch chat.phase {
-        case .ready: return "Ready · cache \(EngineMemory.formatMB(chat.cacheMB))"
-        case .generating: return "Generating reply…"
-        case .loading: return "Loading weights…"
-        case .idle: return "Preparing…"
-        case .failed(let why): return why
-        }
     }
 }
 
@@ -211,27 +206,27 @@ struct TFVoiceCard: View {
     var showsMic = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: TFSpace.x3) {
+            HStack(spacing: TFSpace.x3) {
                 if showsMic {
                     VoiceMicButton(voice: voice, canListen: chat.phase == .ready, diameter: 72)
                 }
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: TFSpace.x1) {
                     Text("Voice")
-                        .font(.caption.weight(.semibold))
+                        .font(TFType.label)
                         .foregroundStyle(TFTheme.lavender)
                         .accessibilityAddTraits(.isHeader)
                     Text(stateLabel)
-                        .font(.footnote)
+                        .font(TFType.note)
                         .foregroundStyle(TFTheme.textSoft)
                 }
             }
             Toggle("Speak answers", isOn: $voice.speakAnswers)
-                .font(.footnote)
+                .font(TFType.note)
                 .foregroundStyle(TFTheme.textSoft)
                 .tint(TFTheme.hotpink)
         }
-        .card()
+        .tfCard()
         .accessibilityElement(children: .contain)
     }
 
@@ -251,25 +246,19 @@ struct TFQuickActions: View {
 
     var body: some View {
         let canStartOver = chat.phase == .ready && !chat.messages.isEmpty
-        VStack(spacing: 8) {
-            action("New chat", icon: "square.and.pencil") { chat.newChat() }
-                .foregroundStyle(canStartOver ? TFTheme.lavender : TFTheme.textDim)
-                .disabled(!canStartOver)
-            action("Models", icon: "arrow.down.circle") { place.showModels = true }
-                .foregroundStyle(TFTheme.lavender)
+        VStack(spacing: TFSpace.x2) {
+            Button {
+                chat.newChat()
+            } label: {
+                Label("New chat", systemImage: "square.and.pencil")
+            }
+            .disabled(!canStartOver)
+            Button {
+                place.showModels = true
+            } label: {
+                Label("Models", systemImage: "arrow.down.circle")
+            }
         }
-    }
-
-    private func action(_ title: String, icon: String, perform: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return Button(action: perform) {
-            Label(title, systemImage: icon)
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.horizontal, 12)
-                .background(TFTheme.surface, in: shape)
-                .overlay(shape.stroke(TFTheme.border, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
+        .buttonStyle(TFButtonStyle(kind: .secondary))
     }
 }

@@ -11,6 +11,7 @@ struct TFFirstRunCard: View {
     @State private var space: SpaceDecision?
     @State private var notice: String?
     @State private var showsCopySteps = false
+    @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .footnote) private var iconWidth: CGFloat = 20
 
     init(model: AppModel) {
@@ -39,8 +40,10 @@ struct TFFirstRunCard: View {
             if let notice {
                 line(.critical, notice)
             }
-            Rectangle().fill(TFTheme.border).frame(height: 1).accessibilityHidden(true)
-            copyIn(family, manifest)
+            if Bundle.main.object(forInfoDictionaryKey: "UIFileSharingEnabled") as? Bool == true {
+                Divider().overlay(TFTheme.border).accessibilityHidden(true)
+                copyIn(family, manifest)
+            }
         }
         .tfCard(tone)
         .accessibilityElement(children: .contain)
@@ -49,8 +52,15 @@ struct TFFirstRunCard: View {
         .onChange(of: family) { _, new in
             space = downloads.space(new)
             notice = nil
+            showsCopySteps = false
         }
-        .onChange(of: snapshot.phase) { _, _ in space = downloads.space(family) }
+        .onChange(of: snapshot.phase) { _, _ in
+            space = downloads.space(family)
+            notice = nil
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { space = downloads.space(family) }
+        }
     }
 
     // MARK: Parts
@@ -65,7 +75,7 @@ struct TFFirstRunCard: View {
                 .font(TFType.title)
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
-            Text("Runs entirely on this iPhone once it is here. \(family.specSubtitle).")
+            Text("Download once to chat offline on this iPhone.")
                 .font(TFType.note)
                 .foregroundStyle(TFTheme.textSoft)
                 .fixedSize(horizontal: false, vertical: true)
@@ -73,50 +83,46 @@ struct TFFirstRunCard: View {
     }
 
     @ViewBuilder private func offer(_ family: ModelFamily, _ manifest: ModelManifest) -> some View {
-        VStack(alignment: .leading, spacing: TFSpace.x2) {
-            TFFact(label: "Download", value: PlainFormat.bytes(manifest.totalBytes))
-            TFFact(label: "Files", value: "\(manifest.files.count)")
-            TFFact(label: "From", value: "huggingface.co/\(manifest.repo)")
-        }
+        TFFact(label: "Download size", value: PlainFormat.bytes(manifest.totalBytes))
         spaceCheck
-        VStack(alignment: .leading, spacing: TFSpace.x2) {
-            tip("wifi", "Over Wi-Fi. Mobile data stays off unless you allow it under Options.")
-            tip("battery.100.bolt", "On the charger if you can. On a slow line it takes hours.")
-            tip("arrow.clockwise", "Keeps going in the background and resumes where it stopped.")
-        }
         if manifest.isPinned {
-            VStack(spacing: TFSpace.x2) {
-                Button {
-                    begin { downloads.start(family, allowCellular: downloads.snapshot(family).allowCellular) }
-                } label: {
-                    Label("Download \(PlainFormat.bytes(manifest.totalBytes))", systemImage: "arrow.down.circle.fill")
-                }
-                .buttonStyle(TFButtonStyle())
-                .disabled(space?.allowsStart == false)
-                .accessibilityIdentifier("tf.download.button")
-                optionsButton(family)
+            Button {
+                begin { downloads.start(family, allowCellular: downloads.snapshot(family).allowCellular) }
+            } label: {
+                Label("Download model", systemImage: "arrow.down.circle.fill")
             }
+            .buttonStyle(TFButtonStyle())
+            .disabled(space?.allowsStart == false)
+            .accessibilityIdentifier("tf.download.button")
+            if space?.allowsStart == false {
+                Button("Check storage again") { space = downloads.space(family) }
+                    .buttonStyle(TFButtonStyle(kind: .secondary))
+            }
+            VStack(alignment: .leading, spacing: TFSpace.x2) {
+                tip("wifi", "Use Wi-Fi. You can allow mobile data in Download Options.")
+                tip("battery.100.bolt", "Plug in if you can. The download can take hours.")
+                tip("arrow.clockwise", "The download can continue in the background. Pause and resume anytime.")
+            }
+            optionsButton(family)
         }
     }
 
     @ViewBuilder private var spaceCheck: some View {
         switch space {
         case .fits(let needed, let free):
-            line(.success, "Enough space: \(PlainFormat.bytes(free)) free, \(PlainFormat.bytes(needed)) needed "
-                 + "(the model plus 2 GB of working room).")
+            line(.success, "\(PlainFormat.bytes(free)) free. The download needs \(PlainFormat.bytes(needed)), including working space.")
         case .tooSmall(let needed, let free):
             VStack(alignment: .leading, spacing: TFSpace.x1) {
-                line(.critical, "Free up \(TFFormat.shortfall(needed - free)) more to start.", bold: true)
-                Text("Needed \(PlainFormat.bytes(needed)) (the model plus 2 GB of working room), free now "
-                     + "\(PlainFormat.bytes(free)). Settings › General › iPhone Storage shows what uses the room.")
+                line(.critical, "Free up at least \(TFFormat.shortfall(needed - free)).", bold: true)
+                Text("The download is \((needed - free).formatted()) bytes short. "
+                     + "You can manage space in Settings › General › iPhone Storage.")
                     .font(TFType.note)
                     .foregroundStyle(TFTheme.textMuted)
                     .padding(.leading, iconWidth + TFSpace.x2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         case .unknown(let needed):
-            line(.neutral, "Needs \(PlainFormat.bytes(needed)) free. iOS did not say how much there is; "
-                 + "the download stops if the iPhone fills up.")
+            line(.neutral, "The download needs \(PlainFormat.bytes(needed)) free. Available storage is unknown.")
         case nil:
             EmptyView()
         }
@@ -129,11 +135,12 @@ struct TFFirstRunCard: View {
             .foregroundStyle(TFTheme.textSoft)
             .fixedSize(horizontal: false, vertical: true)
         if s.phase == .downloading, s.secondsWithoutData > 20 {
-            line(.warning, "No data for \(Int(s.secondsWithoutData)) s. "
-                 + (s.allowCellular ? "Check the connection." : "Waiting for Wi-Fi."))
+            line(.warning, "No data for \(TFFormat.elapsed(s.secondsWithoutData)). "
+                 + (s.allowCellular ? "Check the connection." : "Check your Wi-Fi connection."))
         }
         VStack(spacing: TFSpace.x2) {
             if s.phase == .paused {
+                if space?.allowsStart == false { spaceCheck }
                 Button {
                     begin { downloads.resume(family) }
                 } label: {
@@ -157,7 +164,8 @@ struct TFFirstRunCard: View {
     @ViewBuilder private func failure(_ family: ModelFamily, _ s: ModelDownloader.Snapshot, _ why: String) -> some View {
         meter(s, paused: true)
         line(.critical, why, bold: true)
-        Text("What is downloaded so far is kept. Try again picks up from there.")
+        if space?.allowsStart == false { spaceCheck }
+        Text("Retry resumes from the saved download.")
             .font(TFType.note)
             .foregroundStyle(TFTheme.textSoft)
             .fixedSize(horizontal: false, vertical: true)
@@ -241,7 +249,7 @@ struct TFFirstRunCard: View {
     // MARK: Small pieces
 
     private func optionsButton(_ family: ModelFamily) -> some View {
-        Button("Options, licence and credits") { model.place.downloadFamily = family }
+        Button("Download Options") { model.place.downloadFamily = family }
             .buttonStyle(TFButtonStyle(kind: .secondary))
     }
 
@@ -294,7 +302,7 @@ struct TFFirstRunCard: View {
         case .started, .alreadyRunning, .alreadyInstalled:
             notice = nil
         case .notPinned:
-            notice = "This model can not be downloaded inside the app yet. Copy it in from a computer instead."
+            notice = "Copy this model from a computer to install it."
             showsCopySteps = true
         case .notEnoughSpace(let needed, let free):
             space = .tooSmall(needed: needed, free: free)

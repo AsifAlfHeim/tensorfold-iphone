@@ -54,6 +54,11 @@ final class ChatSession: ObservableObject {
         var isFailure: Bool { if case .failed = self { return true } else { return false } }
     }
 
+    enum LoadActivity {
+        case openingWeights
+        case writingExperts(Double?)
+    }
+
     nonisolated static let contextTokens = 4096
     nonisolated static let replyTokens = 512
 
@@ -68,6 +73,7 @@ final class ChatSession: ObservableObject {
     @Published private(set) var contextUsed = 0
     @Published var messages: [ChatMessage] = []
     @Published var phase: Phase = .idle
+    @Published private(set) var loadActivity: LoadActivity?
     @Published var status = ""
     /// The last load's note for the stats line (fast mode's expert source; empty in exact mode).
     private var engineNote = ""
@@ -178,6 +184,7 @@ final class ChatSession: ObservableObject {
 
         let effectiveCache = EngineMemory.effectiveCacheMB(for: family, requestedMB: cacheMB)
         cacheMB = effectiveCache
+        loadActivity = .openingWeights
         phase = .loading
         status = "loading \(family.shortName) · cache \(EngineMemory.formatMB(effectiveCache)) · limit \(EngineMemory.formatGiB(EngineMemory.availableBytes()))"
         print("TF before load [\(family.rawValue)]: \(status), footprint \(EngineMemory.formatGiB(EngineMemory.footprint().now)), thermal \(ProcessInfo.processInfo.thermalState.rawValue)")
@@ -191,10 +198,17 @@ final class ChatSession: ObservableObject {
         if fastMode, family == .qwen4, ProcessInfo.processInfo.environment["TF_QWEN4_EXPERT_Q2"] == nil,
            FastMode.experts(in: dir) == .writeTwoBitFile {
             let total = Double(FastMode.q2FileBytes) / 1e9
+            loadActivity = .writingExperts(nil)
             status = String(format: "Fast Mode, first use: preparing the 2-bit experts (%.1f GB, once)...", total)
             progressTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, self.phase == .loading, let f = FastMode.q2WriteProgress(in: dir) else { return }
+                    guard let self, self.phase == .loading else { return }
+                    if FileManager.default.fileExists(atPath: FastMode.q2URL(in: dir).path) {
+                        self.loadActivity = .openingWeights
+                        return
+                    }
+                    guard let f = FastMode.q2WriteProgress(in: dir) else { return }
+                    self.loadActivity = f < 1 ? .writingExperts(f) : .openingWeights
                     self.status = String(format: "Fast Mode, first use: preparing the 2-bit experts %.1f of %.1f GB (%d%%), once",
                                          f * total, total, Int(f * 100))
                 }
@@ -209,6 +223,7 @@ final class ChatSession: ObservableObject {
                     progressTimer?.invalidate()
                     self.engine = newEngine
                     self.contextUsed = 0
+                    self.loadActivity = nil
                     self.phase = .ready
                     self.engineNote = stats.note
                     self.status = String(
@@ -227,6 +242,7 @@ final class ChatSession: ObservableObject {
                 print("TF load failed [\(family.rawValue)]: \(msg), peak \(EngineMemory.formatGiB(fp.peak)), now \(EngineMemory.formatGiB(fp.now)), available \(EngineMemory.formatGiB(EngineMemory.availableBytes())), cache \(effectiveCache) MB")
                 DispatchQueue.main.async {
                     progressTimer?.invalidate()
+                    self.loadActivity = nil
                     self.phase = .failed(msg)
                 }
             }

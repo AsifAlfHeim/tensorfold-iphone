@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// What the conversation can be scrolled to.
 private enum TFScrollMark: Hashable {
@@ -25,7 +26,9 @@ struct TFConversationPane: View {
     let metrics: TFLayoutMetrics
     let isCompact: Bool
     @ObservedObject private var chat: ChatSession
-    @ObservedObject private var downloads: ModelDownloadCenter
+    @State private var hasMemoryWarning = false
+    @State private var thermalState = ProcessInfo.processInfo.thermalState
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var textSize
 
     init(model: AppModel, metrics: TFLayoutMetrics, isCompact: Bool) {
@@ -33,10 +36,10 @@ struct TFConversationPane: View {
         self.metrics = metrics
         self.isCompact = isCompact
         _chat = ObservedObject(wrappedValue: model.chat)
-        _downloads = ObservedObject(wrappedValue: model.downloads)
     }
 
     private var place: TFPlaceState { model.place }
+    private var isHot: Bool { thermalState == .serious || thermalState == .critical }
 
     private let starterPrompts = [
         "Explain why the sky is blue in 3 simple sentences.",
@@ -55,11 +58,18 @@ struct TFConversationPane: View {
                         .id(TFScrollMark.start)
                 }
                 .coordinateSpace(name: TFScrollMark.space)
+                .accessibilityIdentifier("tf.conversation")
                 .scrollDismissesKeyboard(.interactively)
                 .onPreferenceChange(TFScrollSampleKey.self) { sample in
                     MainActor.assumeIsolated { look(at: sample, proxy) }
                 }
                 .onChange(of: chat.messages.last?.text) { _, _ in
+                    if place.scroll.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
+                }
+                .onChange(of: chat.phase) { _, _ in
+                    if place.scroll.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
+                }
+                .onChange(of: [hasMemoryWarning, isHot]) { _, _ in
                     if place.scroll.isFollowing { proxy.scrollTo(TFScrollMark.end, anchor: .bottom) }
                 }
                 .onChange(of: chat.messages.count) { old, new in
@@ -71,6 +81,16 @@ struct TFConversationPane: View {
                 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            hasMemoryWarning = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
+            .receive(on: RunLoop.main)) { _ in
+            thermalState = ProcessInfo.processInfo.thermalState
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { thermalState = ProcessInfo.processInfo.thermalState }
+        }
     }
 
     /// A VStack and not a LazyVStack: a lazy stack only guesses the height of messages it has not shown, and a spot
@@ -78,16 +98,24 @@ struct TFConversationPane: View {
     private var conversation: some View {
         VStack(spacing: 0) {
             if chat.messages.isEmpty {
-                placeholder
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 20)
-                    .padding(.top, isCompact ? 14 : 24)
-                    .padding(.bottom, 16)
+                VStack(alignment: .leading, spacing: TFSpace.x3) {
+                    deviceNotices
+                    placeholder
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, CGFloat(metrics.horizontalPadding))
+                .padding(.vertical, isCompact ? TFSpace.x3 : TFSpace.x6)
             } else {
                 ForEach(chat.messages) { message in
                     row(message)
                 }
-                Color.clear.frame(height: 18).id(TFScrollMark.end)
+                VStack(spacing: TFSpace.x3) {
+                    modelState
+                    deviceNotices
+                }
+                .padding(.horizontal, CGFloat(metrics.horizontalPadding))
+                .padding(.top, TFSpace.x3)
+                Color.clear.frame(height: TFSpace.x3).id(TFScrollMark.end)
             }
         }
     }
@@ -164,150 +192,79 @@ struct TFConversationPane: View {
         return true
     }
 
-    // MARK: Empty conversation
+    // MARK: Conversation states
 
     @ViewBuilder private var placeholder: some View {
-        VStack(spacing: isCompact ? 12 : 16) {
-            ZStack {
-                Circle()
-                    .fill(TFTheme.magenta.opacity(0.14))
-                    .frame(width: isCompact ? 60 : 78, height: isCompact ? 60 : 78)
-                    .blur(radius: 10)
-                Circle()
-                    .fill(TFTheme.surface)
-                    .frame(width: isCompact ? 50 : 64, height: isCompact ? 50 : 64)
-                    .overlay(Circle().stroke(TFTheme.hotpink.opacity(0.35), lineWidth: 1))
-                TensorFoldLogoIcon(size: isCompact ? 36 : 46)
-            }
-            .accessibilityHidden(true)
-
-            VStack(spacing: 6) {
-                Text(chat.selectedModel.displayName)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-
-                HStack(spacing: 6) {
-                    TensorFoldLogoIcon(size: 15)
-                    Text("Powered by TensorFold, iPhone edition")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(TFTheme.lavender)
-                    ThinkOffHeartIcon(size: 12)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 5)
-                .background(TFTheme.surfaceRaised, in: Capsule())
-                .overlay(Capsule().stroke(TFTheme.hotpink.opacity(0.32), lineWidth: 1))
-
-                Text("\(chat.selectedModel.specSubtitle) · Cache \(EngineMemory.formatMB(chat.cacheMB))")
-                    .font(.caption)
-                    .foregroundStyle(TFTheme.textMuted)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 2)
-            }
-
-            // Quick model switcher pills
-            HStack(spacing: 8) {
-                ForEach(ModelFamily.offered) { family in
-                    let selected = family == chat.selectedModel
-                    Button {
-                        chat.switchModel(to: family)
-                    } label: {
-                        Text(family.displayName)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(selected ? .white : TFTheme.textMuted)
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background {
-                                if selected {
-                                    Capsule().fill(TFTheme.userBubbleGradient)
-                                } else {
-                                    Capsule().fill(TFTheme.surface)
-                                }
-                            }
-                            .overlay(Capsule().stroke(selected ? Color.white.opacity(0.2) : TFTheme.border, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(chat.phase == .loading || chat.phase == .generating)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-
-            switch chat.phase {
-            case .idle, .loading:
-                HStack(spacing: 10) {
-                    ProgressView().tint(TFTheme.hotpink)
-                    Text("Loading \(chat.selectedModel.shortName) weights...")
-                        .font(.subheadline)
+        if chat.phase == .ready {
+            VStack(alignment: .leading, spacing: TFSpace.x4) {
+                VStack(alignment: .leading, spacing: TFSpace.x1) {
+                    Text("Start a conversation")
+                        .font(TFType.display)
+                        .foregroundStyle(.white)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Type a message, use the microphone, or try a prompt below.")
+                        .font(TFType.body)
                         .foregroundStyle(TFTheme.textSoft)
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(TFTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(TFTheme.border, lineWidth: 1))
-                .accessibilityElement(children: .combine)
-
-            case .failed(let why):
-                VStack(spacing: 12) {
-                    Text(why)
-                        .font(.footnote)
-                        .foregroundStyle(TFTheme.textSoft)
-                        .multilineTextAlignment(.center)
-                    Button {
-                        chat.load()
-                    } label: {
-                        Text("Retry")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 22).padding(.vertical, 9)
-                            .background(TFTheme.userBubbleGradient, in: Capsule())
-                    }
-                    if model.offersDownload(chat.selectedModel) {
-                        Button {
-                            place.downloadFamily = chat.selectedModel
-                        } label: {
-                            Text(downloads.snapshot(chat.selectedModel).phase == .idle
-                                 ? "Download \(chat.selectedModel.shortName)"
-                                 : "\(chat.selectedModel.shortName): \(downloads.pickerNote(chat.selectedModel))")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(TFTheme.lavender)
-                        }
-                    }
-                }
-                .padding(16)
-                .background(TFTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.red.opacity(0.35), lineWidth: 1))
-
-            case .ready:
-                VStack(spacing: 8) {
+                VStack(spacing: TFSpace.x2) {
                     ForEach(starterPrompts, id: \.self) { prompt in
                         Button {
                             chat.send(prompt)
                         } label: {
-                            HStack(spacing: 10) {
+                            HStack(spacing: TFSpace.x3) {
                                 Text(prompt)
-                                    .font(.subheadline)
-                                    .foregroundStyle(TFTheme.textSoft)
                                     .multilineTextAlignment(.leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Image(systemName: "arrow.up.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(TFTheme.hotpink.opacity(0.85))
+                                    .font(TFType.label)
                                     .accessibilityHidden(true)
                             }
-                            .padding(.horizontal, 14).padding(.vertical, 11)
-                            .background(TFTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(TFTheme.border, lineWidth: 1))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Sends this question")
+                        .buttonStyle(TFButtonStyle(kind: .secondary))
+                        .accessibilityHint("Sends this message")
                     }
                 }
-                .padding(.top, 2)
+            }
+            .tfCard()
+        } else {
+            modelState
+        }
+    }
 
-            case .generating:
+    @ViewBuilder private var modelState: some View {
+        if chat.isModelMissing {
+            TFFirstRunCard(model: model)
+        } else {
+            switch chat.phase {
+            case .idle, .loading:
+                TFModelLoadingCard(family: chat.selectedModel, activity: chat.loadActivity, fastMode: chat.fastMode)
+            case .failed(let reason):
+                TFStateCard(tone: .critical, title: "Model unavailable", message: reason) {
+                    Button {
+                        chat.reload()
+                    } label: {
+                        Label("Try loading again", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(TFButtonStyle())
+                }
+            case .ready, .generating:
                 EmptyView()
             }
         }
     }
+
+    @ViewBuilder private var deviceNotices: some View {
+        if hasMemoryWarning {
+            TFNotice(tone: .warning, symbol: "memorychip", title: "Low memory",
+                     message: "If loading or replies fail, try a smaller expert cache in the More menu.",
+                     onDismiss: { hasMemoryWarning = false })
+        }
+        if isHot {
+            TFNotice(tone: thermalState == .critical ? .critical : .warning, symbol: "thermometer.high",
+                     title: "iPhone is hot", message: "iOS may slow replies until the phone cools.")
+        }
+    }
+
 }
 
 /// A message and an invisible mark at a share of its height, for `scrollTo` to find. `scrollTo` only knows whole
