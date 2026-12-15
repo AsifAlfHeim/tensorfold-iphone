@@ -6,30 +6,13 @@ struct TFCard<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: TFSpace.x2) {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(TFType.label)
                 .foregroundStyle(TFTheme.lavender)
             content
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(TFTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(TFTheme.border, lineWidth: 1))
-    }
-}
-
-private struct TFRow: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        HStack {
-            Text(label).foregroundStyle(TFTheme.textMuted)
-            Spacer()
-            Text(value).foregroundStyle(TFTheme.textSoft)
-        }
-        .font(.footnote)
+        .tfCard()
     }
 }
 
@@ -39,22 +22,8 @@ private struct TFBigButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background {
-                    if filled {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(TFTheme.userBubbleGradient)
-                    } else {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(TFTheme.surfaceRaised)
-                    }
-                }
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(TFTheme.border, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
+        Button(title, action: action)
+            .buttonStyle(TFButtonStyle(kind: filled ? .primary : .secondary))
     }
 }
 
@@ -65,19 +34,19 @@ struct ModelCreditsCard: View {
     var body: some View {
         TFCard(title: "Licence and credits") {
             Text(manifest.name)
-                .font(.subheadline.weight(.semibold))
+                .font(TFType.body.weight(.semibold))
                 .foregroundStyle(.white)
             Text("Licence: \(manifest.license.name)")
-                .font(.footnote)
+                .font(TFType.note)
                 .foregroundStyle(TFTheme.textSoft)
             if let url = URL(string: manifest.license.url) {
                 Link(manifest.license.url, destination: url)
-                    .font(.caption)
+                    .font(TFType.caption)
                     .tint(TFTheme.hotpink)
             }
             ForEach(manifest.attribution, id: \.self) { line in
                 Text(line)
-                    .font(.footnote)
+                    .font(TFType.note)
                     .foregroundStyle(TFTheme.textSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -95,21 +64,22 @@ struct ModelDownloadView: View {
     @State private var notice: String?
     @State private var confirmCancel = false
     @State private var confirmDelete = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
             TFTheme.bg.ignoresSafeArea()
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: TFSpace.x4) {
                     content
                     if let notice {
                         Text(notice)
-                            .font(.footnote)
+                            .font(TFType.note)
                             .foregroundStyle(TFTheme.hotpink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(16)
+                .padding(TFSpace.x4)
             }
         }
         .navigationTitle(family.displayName)
@@ -118,6 +88,10 @@ struct ModelDownloadView: View {
         .onAppear {
             space = downloads.space(family)
             allowCellular = downloads.snapshot(family).allowCellular
+        }
+        .onChange(of: downloads.snapshot(family).phase) { _, _ in space = downloads.space(family) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { space = downloads.space(family) }
         }
     }
 
@@ -131,12 +105,12 @@ struct ModelDownloadView: View {
             case .idle, .installed:
                 intro(manifest)
             case .downloading, .checking, .paused, .failed:
-                progress(manifest, snapshot)
+                progress(snapshot)
                 ModelCreditsCard(manifest: manifest)
             }
         } else {
             TFCard(title: "Not on this iPhone") {
-                Text(family.missingModelHint).font(.footnote).foregroundStyle(TFTheme.textSoft)
+                Text(family.missingModelHint).font(TFType.note).foregroundStyle(TFTheme.textSoft)
             }
         }
     }
@@ -146,31 +120,25 @@ struct ModelDownloadView: View {
     @ViewBuilder private func intro(_ manifest: ModelManifest) -> some View {
         TFCard(title: "What will be downloaded") {
             Text(manifest.name)
-                .font(.subheadline.weight(.semibold))
+                .font(TFType.body.weight(.semibold))
                 .foregroundStyle(.white)
-            TFRow(label: "Size", value: PlainFormat.bytes(manifest.totalBytes))
-            TFRow(label: "Files", value: "\(manifest.files.count)")
-            TFRow(label: "From", value: "huggingface.co/\(manifest.repo)")
+            TFFact(label: "Size", value: PlainFormat.bytes(manifest.totalBytes))
+            TFFact(label: "Files", value: "\(manifest.files.count)")
+            TFFact(label: "From", value: "huggingface.co/\(manifest.repo)")
         }
         TFCard(title: "Space on this iPhone") {
             switch space {
-            case .fits(let needed, let free):
-                TFRow(label: "Free now", value: PlainFormat.bytes(free))
-                TFRow(label: "Needed", value: PlainFormat.bytes(needed))
-            case .tooSmall(let needed, let free):
-                TFRow(label: "Free now", value: PlainFormat.bytes(free))
-                TFRow(label: "Needed", value: PlainFormat.bytes(needed))
-                Text("Not enough free space. Free up about \(PlainFormat.bytes(needed - free)) and come back.")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.red)
-                    .fixedSize(horizontal: false, vertical: true)
+            case .fits(let needed, let free), .tooSmall(let needed, let free):
+                TFFact(label: "Free now", value: PlainFormat.bytes(free))
+                TFFact(label: "Needed", value: PlainFormat.bytes(needed))
+                storageShortfall
             case .unknown(let needed):
-                TFRow(label: "Needed", value: PlainFormat.bytes(needed))
+                TFFact(label: "Needed", value: PlainFormat.bytes(needed))
             case nil:
                 EmptyView()
             }
             Text("Needed is the model plus 2 GB of working room.")
-                .font(.caption)
+                .font(TFType.caption)
                 .foregroundStyle(TFTheme.textMuted)
         }
         ModelCreditsCard(manifest: manifest)
@@ -179,7 +147,7 @@ struct ModelDownloadView: View {
             Text("It keeps going when you leave the app. If you swipe the app away, it waits until you open it again.")
             Text("Keep the iPhone on its charger if you can.")
         }
-        .font(.footnote)
+        .font(TFType.note)
         .foregroundStyle(TFTheme.textSoft)
         cellularSwitch
         if manifest.isPinned {
@@ -187,11 +155,11 @@ struct ModelDownloadView: View {
                 begin { downloads.start(family, allowCellular: allowCellular) }
             }
             .disabled(space?.allowsStart == false)
-            .opacity(space?.allowsStart == false ? 0.45 : 1)
+            storageRecheck
         } else {
             TFCard(title: "Not ready yet") {
                 Text("This model can not be downloaded inside the app yet. You can still copy the \(manifest.folder) folder into the app's Documents with a cable.")
-                    .font(.footnote)
+                    .font(TFType.note)
                     .foregroundStyle(TFTheme.textSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -201,12 +169,12 @@ struct ModelDownloadView: View {
     private var cellularSwitch: some View {
         TFCard(title: "Mobile data") {
             Toggle("Allow mobile data", isOn: $allowCellular)
-                .font(.footnote)
+                .font(TFType.note)
                 .foregroundStyle(TFTheme.textSoft)
                 .tint(TFTheme.hotpink)
                 .onChange(of: allowCellular) { _, allowed in downloads.setAllowCellular(family, allowed) }
             Text(allowCellular ? "On: the download may use a lot of your data plan." : "Off: the download waits for Wi-Fi.")
-                .font(.caption)
+                .font(TFType.caption)
                 .foregroundStyle(TFTheme.textMuted)
         }
     }
@@ -219,52 +187,63 @@ struct ModelDownloadView: View {
             notice = "This model can not be downloaded inside the app yet."
         case .notEnoughSpace(let needed, let free):
             space = .tooSmall(needed: needed, free: free)
-            notice = "Not enough free space. Free up about \(PlainFormat.bytes(needed - free)) and try again."
+            notice = nil
         case .failed(let why):
             notice = why
         }
     }
 
+    @ViewBuilder private var storageShortfall: some View {
+        if case .tooSmall(let needed, let free) = space {
+            Text("Free up at least \(TFFormat.shortfall(needed - free)). The download is \((needed - free).formatted()) bytes short.")
+                .font(TFType.note.weight(.semibold))
+                .foregroundStyle(TFTone.critical.color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var storageRecheck: some View {
+        if space?.allowsStart == false {
+            TFBigButton(title: "Check storage again", filled: false) { space = downloads.space(family) }
+        }
+    }
+
     // MARK: While it runs
 
-    @ViewBuilder private func progress(_ manifest: ModelManifest, _ s: ModelDownloader.Snapshot) -> some View {
+    @ViewBuilder private func progress(_ s: ModelDownloader.Snapshot) -> some View {
         TFCard(title: progressTitle(s.phase)) {
-            ProgressView(value: s.fraction)
-                .tint(TFTheme.hotpink)
-            HStack {
-                Text("\(PlainFormat.bytes(s.doneBytes)) of \(PlainFormat.bytes(s.totalBytes))")
-                Spacer()
-                Text("\(Int(s.fraction * 100)) %")
+            TFDownloadMeter(snapshot: s)
+            if let detail = progressLine(s) {
+                Text(detail)
+                    .font(TFType.note)
+                    .foregroundStyle(TFTheme.textSoft)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.white)
-            Text(progressLine(s))
-                .font(.footnote)
-                .foregroundStyle(TFTheme.textSoft)
-                .fixedSize(horizontal: false, vertical: true)
-            if let name = s.currentFile {
+            if s.phase == .downloading, let name = s.currentFile {
                 Text("File \(s.currentFileNumber) of \(s.fileCount): \(name)")
-                    .font(.caption)
+                    .font(TFType.caption)
                     .foregroundStyle(TFTheme.textMuted)
-                    .lineLimit(2)
                 Text("\(PlainFormat.bytes(s.currentFileBytes)) of \(PlainFormat.bytes(s.currentFileSize))")
-                    .font(.caption)
+                    .font(TFType.meta)
                     .foregroundStyle(TFTheme.textMuted)
             }
-            if s.phase == .downloading, s.secondsWithoutData > 20 {
+            if s.isStalled {
                 Text(s.allowCellular ? "No data is arriving. Check your connection." : "No data is arriving. The download waits for Wi-Fi.")
-                    .font(.caption.weight(.semibold))
+                    .font(TFType.label)
                     .foregroundStyle(TFTheme.hotpink)
             }
+            if !s.isBusy { storageShortfall }
         }
         switch s.phase {
-        case .downloading, .checking:
+        case .downloading:
             TFBigButton(title: "Pause") { downloads.pause(family) }
-        case .paused:
-            TFBigButton(title: "Resume") { begin { downloads.resume(family) } }
-        case .failed:
-            TFBigButton(title: "Try again") { begin { downloads.resume(family) } }
-        case .idle, .installed:
+        case .paused, .failed:
+            TFBigButton(title: s.phase == .paused ? "Resume" : "Try again") {
+                begin { downloads.resume(family) }
+            }
+            .disabled(space?.allowsStart == false)
+            storageRecheck
+        case .idle, .installed, .checking:
             EmptyView()
         }
         cellularSwitch
@@ -277,7 +256,7 @@ struct ModelDownloadView: View {
                 Button("Keep it", role: .cancel) {}
             }
         Text("You can leave the app, the download goes on. If you swipe the app away, it waits until you open it again.")
-            .font(.caption)
+            .font(TFType.caption)
             .foregroundStyle(TFTheme.textMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -292,13 +271,13 @@ struct ModelDownloadView: View {
         }
     }
 
-    private func progressLine(_ s: ModelDownloader.Snapshot) -> String {
+    private func progressLine(_ s: ModelDownloader.Snapshot) -> String? {
         switch s.phase {
-        case .downloading: return PlainFormat.timeLeft(s.secondsLeft)
+        case .downloading: return s.rateDescription
         case .checking: return "Every file is checked before the model is used. This can take a few minutes."
         case .paused: return "Nothing is downloaded while paused. What you have so far is kept."
         case .failed(let why): return why + " What you have so far is kept."
-        case .idle, .installed: return ""
+        case .idle, .installed: return nil
         }
     }
 
@@ -307,20 +286,19 @@ struct ModelDownloadView: View {
     @ViewBuilder private var installed: some View {
         TFCard(title: "On this iPhone") {
             Text("\(family.displayName) is ready to use.")
-                .font(.subheadline.weight(.semibold))
+                .font(TFType.body.weight(.semibold))
                 .foregroundStyle(.white)
             if let dir = ModelDiscovery.directory(for: family) {
-                TFRow(label: "Folder", value: dir.lastPathComponent)
+                TFFact(label: "Folder", value: dir.lastPathComponent)
             }
             if let manifest = downloads.manifest(family), downloads.snapshot(family).phase == .installed {
-                TFRow(label: "Size", value: PlainFormat.bytes(manifest.bytesOnDisk))
+                TFFact(label: "Size", value: PlainFormat.bytes(manifest.bytesOnDisk))
             }
         }
         if downloads.canDelete(family) {
             let busy = chat.phase == .generating || chat.phase == .loading
             TFBigButton(title: "Delete model", filled: false) { confirmDelete = true }
                 .disabled(busy)
-                .opacity(busy ? 0.45 : 1)
                 .confirmationDialog("Delete \(family.displayName) from this iPhone? You can download it again later.", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete model", role: .destructive) {
                         do {

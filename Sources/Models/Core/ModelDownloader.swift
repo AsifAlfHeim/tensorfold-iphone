@@ -677,7 +677,7 @@ public final class ModelDownloader: NSObject, URLSessionDownloadDelegate, @unche
         case .paused: s.phase = .paused
         case .failed(let why): s.phase = .failed(why)
         case .installed: s.phase = .installed
-        case .active: s.phase = flights.isEmpty && sessionReady ? .checking : .downloading
+        case .active: s.phase = flights.isEmpty && !verifying.isEmpty ? .checking : .downloading
         }
         if mode == .installed {
             s.doneBytes = s.totalBytes
