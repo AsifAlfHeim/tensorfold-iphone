@@ -27,6 +27,7 @@ enum TFType {
     static let display = Font.title2.weight(.bold)
     /// A card's title.
     static let title = Font.headline
+    static let message = Font.body
     /// Running text in cards.
     static let body = Font.subheadline
     /// Secondary lines: advice, explanations.
@@ -154,7 +155,6 @@ struct TFNotice<Actions: View>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(-TFSpace.x3)   // a full touch target without a taller notice
                 .accessibilityLabel("Dismiss")
             }
         }

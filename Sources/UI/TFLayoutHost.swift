@@ -14,25 +14,32 @@ import SwiftUI
 /// separate view trees would throw all of them away on every fold.
 struct TFLayoutHost: View {
     let model: AppModel
+    let windowBounds: CGRect
+    let postureOverride: TFHingePosture?
     @ObservedObject private var place: TFPlaceState
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(model: AppModel) {
+    init(model: AppModel, windowBounds: CGRect, postureOverride: TFHingePosture? = nil) {
         self.model = model
+        self.windowBounds = windowBounds
+        self.postureOverride = postureOverride
         _place = ObservedObject(wrappedValue: model.place)
     }
 
     var body: some View {
         GeometryReader { geo in
             let room = TFWindowSize(width: Double(geo.size.width), height: Double(geo.size.height))
-            let insets = TFInsets(top: Double(geo.safeAreaInsets.top),
-                                  leading: Double(geo.safeAreaInsets.leading),
-                                  bottom: Double(geo.safeAreaInsets.bottom),
-                                  trailing: Double(geo.safeAreaInsets.trailing))
-            let choice = choose(TFWindowSize(content: room, insets: insets))
+            let frame = geo.frame(in: .global)
+            let insets = TFInsets(top: Double(frame.minY - windowBounds.minY),
+                                  leading: Double(frame.minX - windowBounds.minX),
+                                  bottom: Double(windowBounds.maxY - frame.maxY),
+                                  trailing: Double(windowBounds.maxX - frame.maxX))
+            let posture = postureOverride ?? place.posture
+            let choice = choose(TFWindowSize(width: Double(windowBounds.width), height: Double(windowBounds.height)),
+                                posture: posture)
             let metrics = TFLayoutMetrics.forLayout(choice.kind)
             let input = TFLayoutPlan.Input(kind: choice.kind, room: room, insets: insets, window: choice.window,
-                                           posture: place.posture, largeText: textSize.isAccessibilitySize)
+                                           posture: posture, largeText: textSize.isAccessibilitySize)
 
             TFArrangement(input: input) {
                 TFConversationPane(model: model, metrics: metrics, isCompact: choice.kind == .compact)
@@ -42,9 +49,12 @@ struct TFLayoutHost: View {
                               showsMic: choice.kind != .tabletop)   // the flat half has a larger one
                     .accessibilitySortPriority(2)
                     .layoutValue(key: TFRegionKey.self, value: .composer)
-                surroundings(choice.kind)
+                surroundings(choice.kind, posture: posture)
             }
+            .overlay(alignment: .topLeading) { hingeReadout(posture) }
             .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("tf.layout")
+            .accessibilityValue(choice.kind.rawValue)
             .onChange(of: choice, initial: true) { _, new in place.layoutSettled(new) }
         }
         .background { TFBackdrop() }
@@ -55,37 +65,58 @@ struct TFLayoutHost: View {
         }
     }
 
-    private func choose(_ window: TFWindowSize) -> TFLayoutTracker.Choice {
-        var choice = place.layout.choose(window: window, posture: place.posture, isTyping: model.composer.isFocused)
+    private func choose(_ window: TFWindowSize, posture: TFHingePosture?) -> TFLayoutTracker.Choice {
+        var choice = place.layout.choose(window: window, posture: posture, isTyping: model.composer.isFocused)
         #if DEBUG
         if let forced = TFDebugLayout.kind { choice.kind = forced }
         #endif
         return choice
     }
 
+    @ViewBuilder
+    private func hingeReadout(_ posture: TFHingePosture?) -> some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-tfUITesting") {
+            Text("Hinge")
+                .foregroundStyle(.clear)
+                .frame(width: TFSpace.x1, height: TFSpace.x1)
+                .clipped()
+                .accessibilityIdentifier("tf.hinge")
+                .accessibilityValue(posture?.accessibilityCode ?? "none")
+                .allowsHitTesting(false)
+        }
+        #endif
+    }
+
     /// What each layout puts around the conversation and the composer.
     @ViewBuilder
-    private func surroundings(_ kind: TFLayoutKind) -> some View {
+    private func surroundings(_ kind: TFLayoutKind, posture: TFHingePosture?) -> some View {
         switch kind {
         case .compact:
             TFCompactHeader(chat: model.chat, downloads: model.downloads)
                 .givesWay()
                 .layoutValue(key: TFRegionKey.self, value: .status)
         case .portrait:
-            TFTelemetryBar(chat: model.chat, downloads: model.downloads)
-                .givesWay()
-                .layoutValue(key: TFRegionKey.self, value: .status)
+            if posture == .halfOpen {
+                rail
+            } else {
+                TFTelemetryBar(chat: model.chat, downloads: model.downloads)
+                    .givesWay()
+                    .layoutValue(key: TFRegionKey.self, value: .status)
+            }
         case .landscape:
-            TFRailDivider()
-                .layoutValue(key: TFRegionKey.self, value: .divider)
-            TFLandscapeRail(model: model)
-                .layoutValue(key: TFRegionKey.self, value: .side)
+            rail
         case .tabletop:
             TFFoldLine()
                 .layoutValue(key: TFRegionKey.self, value: .divider)
             TFTabletopDeck(model: model)
                 .layoutValue(key: TFRegionKey.self, value: .side)
         }
+    }
+
+    @ViewBuilder private var rail: some View {
+        TFRailDivider().layoutValue(key: TFRegionKey.self, value: .divider)
+        TFLandscapeRail(model: model).layoutValue(key: TFRegionKey.self, value: .side)
     }
 }
 
@@ -164,12 +195,12 @@ struct TFLandscapeRail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: TFSpace.x3) {
                 TFModelStatusCard(model: model)
                 TFVoiceCard(voice: model.voice, chat: model.chat)
                 TFQuickActions(chat: model.chat, place: model.place)
             }
-            .padding(14)
+            .padding(TFSpace.x4)
         }
         .background {
             TFTheme.surface.opacity(0.45).ignoresSafeArea(edges: [.trailing, .bottom])
@@ -180,15 +211,11 @@ struct TFLandscapeRail: View {
 /// Marks the fold between the upright and the flat half.
 struct TFFoldLine: View {
     var body: some View {
-        HStack(spacing: 6) {
-            Rectangle().fill(TFTheme.border).frame(height: 1)
-            Circle().fill(TFTheme.hotpink.opacity(0.55)).frame(width: 5, height: 5)
-            Circle().fill(TFTheme.hotpink.opacity(0.25)).frame(width: 3, height: 3)
-            Rectangle().fill(TFTheme.border).frame(height: 1)
-        }
-        .padding(.horizontal, 18)
-        .frame(maxHeight: .infinity)
-        .accessibilityHidden(true)
+        TFTheme.border
+            .frame(height: 1)
+            .padding(.horizontal, TFSpace.x4)
+            .frame(maxHeight: .infinity)
+            .accessibilityHidden(true)
     }
 }
 
@@ -199,14 +226,14 @@ struct TFTabletopDeck: View {
 
     var body: some View {
         let cards = textSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: TFSpace.x3))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: TFSpace.x3))
         ScrollView {
             cards {
                 TFVoiceCard(voice: model.voice, chat: model.chat, showsMic: true)
                 TFModelStatusCard(model: model)
             }
-            .padding(14)
+            .padding(TFSpace.x4)
         }
         .background {
             TFTheme.surface.opacity(0.55).ignoresSafeArea(edges: [.horizontal, .bottom])

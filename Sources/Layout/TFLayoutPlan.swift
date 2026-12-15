@@ -87,7 +87,8 @@ public struct TFLayoutPlan: Equatable, Sendable {
         let room = TFWindowSize(width: max(0, input.room.width), height: max(0, input.room.height))
         switch input.kind {
         case .compact: return column(room, statusOnTop: true, height)
-        case .portrait: return column(room, statusOnTop: false, height)
+        case .portrait:
+            return input.posture == .halfOpen ? landscape(input, room, height) : column(room, statusOnTop: false, height)
         case .landscape: return landscape(input, room, height)
         case .tabletop: return tabletop(input, room, height)
         }
@@ -118,7 +119,7 @@ public struct TFLayoutPlan: Equatable, Sendable {
 
         // Held like a book the fold runs top to bottom through the middle of the window: one page each side of it.
         let fold = (input.window.width / 2 - input.insets.leading).rounded()
-        if input.posture == .halfOpen, fold - foldGap / 2 > 0, fold + foldGap / 2 < room.width {
+        if input.kind == .portrait, fold - foldGap / 2 > 0, fold + foldGap / 2 < room.width {
             divider = TFRect(x: fold - foldGap / 2, y: 0, width: foldGap, height: room.height)
         }
 
@@ -170,12 +171,10 @@ public struct TFLayoutMetrics: Equatable, Sendable {
 
     public static func forLayout(_ kind: TFLayoutKind) -> TFLayoutMetrics {
         switch kind {
-        case .compact: return TFLayoutMetrics(contentMaxWidth: 560, horizontalPadding: 10, bubbleSpacing: 8)
-        // Portrait and tabletop are the same window with the phone bent. Sharing one rhythm means that half-folding
-        // it breaks no line differently, so the text stays exactly where it was.
+        case .compact: return TFLayoutMetrics(contentMaxWidth: 560, horizontalPadding: 12, bubbleSpacing: 8)
         case .portrait, .tabletop:
-            return TFLayoutMetrics(contentMaxWidth: 700, horizontalPadding: 14, bubbleSpacing: 12)
-        case .landscape: return TFLayoutMetrics(contentMaxWidth: 760, horizontalPadding: 14, bubbleSpacing: 12)
+            return TFLayoutMetrics(contentMaxWidth: 700, horizontalPadding: 16, bubbleSpacing: 12)
+        case .landscape: return TFLayoutMetrics(contentMaxWidth: 760, horizontalPadding: 16, bubbleSpacing: 12)
         }
     }
 }

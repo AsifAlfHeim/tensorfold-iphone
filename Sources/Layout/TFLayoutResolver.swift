@@ -61,6 +61,14 @@ public struct TFInsets: Equatable, Sendable {
 /// How far the phone is open. No value at all means there is no hinge, or nothing is known about it.
 public enum TFHingePosture: String, CaseIterable, Sendable {
     case closed, halfOpen, open
+
+    var accessibilityCode: String {
+        switch self {
+        case .closed: return "1@0"
+        case .halfOpen: return "2@1"
+        case .open: return "3@3"
+        }
+    }
 }
 
 /// The thresholds that decide a layout, in one place for the code, the tests and the design note.
@@ -81,11 +89,10 @@ public enum TFLayoutRules {
 /// Chooses one of the four layouts.
 ///
 /// 1. a small window, or a phone-sized one on a closed phone: compact;
-/// 2. taller than wide and half open: tabletop;
+/// 2. wider than tall and half open: tabletop;
 /// 3. otherwise the shape of the window: portrait or landscape.
 ///
-/// Half open with a wide window is the phone held like a book. The fold then runs top to bottom, so that stays
-/// landscape and `TFLayoutPlan` puts the divider on the fold.
+/// The tall, half-open book posture uses the portrait layout, with the controls alongside the conversation.
 public enum TFLayoutResolver {
     /// - Parameter previous: the layout on screen. It makes a window that hovers around a threshold, as one being
     ///   dragged or folded does, keep its layout instead of flickering. nil gives the plain thresholds.
@@ -94,8 +101,8 @@ public enum TFLayoutResolver {
         guard window.isUsable else { return previous ?? .portrait }
         if posture == .closed, window.minSide < TFLayoutRules.closedShortSide { return .compact }
         if isSmall(window, previous) { return .compact }
-        if isWide(window, previous) { return .landscape }
-        return posture == .halfOpen ? .tabletop : .portrait
+        if isWide(window, previous) { return posture == .halfOpen ? .tabletop : .landscape }
+        return .portrait
     }
 
     private static func isSmall(_ window: TFWindowSize, _ previous: TFLayoutKind?) -> Bool {
@@ -112,8 +119,8 @@ public enum TFLayoutResolver {
     private static func isWide(_ window: TFWindowSize, _ previous: TFLayoutKind?) -> Bool {
         let bias: Double
         switch previous {
-        case .landscape?: bias = 1 - TFLayoutRules.squareSlack
-        case .portrait?, .tabletop?: bias = 1 + TFLayoutRules.squareSlack
+        case .landscape?, .tabletop?: bias = 1 - TFLayoutRules.squareSlack
+        case .portrait?: bias = 1 + TFLayoutRules.squareSlack
         default: bias = 1
         }
         return window.width > window.height * bias

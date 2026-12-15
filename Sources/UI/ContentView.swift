@@ -11,32 +11,30 @@ struct Bubble: View {
         switch message.role {
         case .note:
             Text(message.text)
-                .font(.caption)
+                .font(TFType.caption)
                 .foregroundStyle(TFTheme.textMuted)
-                .padding(.horizontal, 12).padding(.vertical, 6)
+                .padding(.horizontal, TFSpace.x3).padding(.vertical, TFSpace.x2)
                 .background(TFTheme.surfaceRaised.opacity(0.85), in: Capsule())
                 .overlay(Capsule().stroke(TFTheme.border, lineWidth: 1))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
+                .padding(.vertical, TFSpace.x1)
         case .user:
-            HStack {
-                Spacer(minLength: 48)
+            HStack(spacing: 0) {
+                Spacer(minLength: TFSpace.x8)
                 Text(message.text)
-                    .font(.body)
+                    .font(TFType.message)
                     .foregroundStyle(.white)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(TFTheme.userBubbleGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 0.75))
-                    .shadow(color: TFTheme.deepMagenta.opacity(0.28), radius: 8, y: 3)
+                    .padding(.horizontal, TFSpace.x4).padding(.vertical, TFSpace.x3)
+                    .background(TFTheme.userBubbleGradient, in: RoundedRectangle(cornerRadius: TFRadius.card))
+                    .overlay(RoundedRectangle(cornerRadius: TFRadius.card).stroke(Color.white.opacity(0.14), lineWidth: 1))
             }
         case .assistant:
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        TensorFoldLogoIcon(size: 15)
+            HStack(alignment: .top, spacing: 0) {
+                VStack(alignment: .leading, spacing: TFSpace.x2) {
+                    HStack(spacing: TFSpace.x2) {
                         Text(modelName)
-                            .font(.caption2.weight(.semibold))
+                            .font(TFType.label)
                             .foregroundStyle(TFTheme.lavender.opacity(0.9))
                         if isStreaming {
                             ProgressView()
@@ -45,21 +43,21 @@ struct Bubble: View {
                         }
                     }
                     if message.text.isEmpty {
-                        Text("Thinking...")
-                            .font(.body)
+                        Text("Thinking…")
+                            .font(TFType.message)
                             .foregroundStyle(TFTheme.textMuted)
                             .italic()
                     } else {
                         Text(message.text)
-                            .font(.body)
-                            .lineSpacing(3)
+                            .font(TFType.message)
+                            .lineSpacing(TFSpace.x1)
                             .foregroundStyle(TFTheme.textSoft)
                             .textSelection(.enabled)
                     }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 11)
-                .background(TFTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(TFTheme.border, lineWidth: 1))
+                .padding(.horizontal, TFSpace.x4).padding(.vertical, TFSpace.x3)
+                .background(TFTheme.surface, in: RoundedRectangle(cornerRadius: TFRadius.card))
+                .overlay(RoundedRectangle(cornerRadius: TFRadius.card).stroke(TFTheme.border, lineWidth: 1))
                 .contextMenu {
                     if !message.text.isEmpty {
                         Button { UIPasteboard.general.string = message.text } label: {
@@ -67,7 +65,7 @@ struct Bubble: View {
                         }
                     }
                 }
-                Spacer(minLength: 28)
+                Spacer(minLength: TFSpace.x6)
             }
         }
     }
@@ -78,14 +76,14 @@ struct Bubble: View {
 /// The sheets hang here, outside the part that changes with the layout, so folding the phone leaves them open.
 struct ContentView: View {
     let model: AppModel
+    var previewPosture: TFHingePosture?
     @ObservedObject private var chat: ChatSession
     @ObservedObject private var voice: VoiceChat
     @ObservedObject private var place: TFPlaceState
     @ObservedObject private var downloads: ModelDownloadCenter
-    @Environment(\.dynamicTypeSize) private var textSize
-
-    init(model: AppModel) {
+    init(model: AppModel, previewPosture: TFHingePosture? = nil) {
         self.model = model
+        self.previewPosture = previewPosture
         _chat = ObservedObject(wrappedValue: model.chat)
         _voice = ObservedObject(wrappedValue: model.voice)
         _place = ObservedObject(wrappedValue: model.place)
@@ -93,8 +91,19 @@ struct ContentView: View {
     }
 
     var body: some View {
+        GeometryReader { geo in
+            let frame = geo.frame(in: .global)
+            let insets = geo.safeAreaInsets
+            let window = CGRect(x: frame.minX - insets.leading, y: frame.minY - insets.top,
+                                width: frame.width + insets.leading + insets.trailing,
+                                height: frame.height + insets.top + insets.bottom)
+            navigation(window: window)
+        }
+    }
+
+    private func navigation(window: CGRect) -> some View {
         NavigationStack {
-            TFLayoutHost(model: model)
+            TFLayoutHost(model: model, windowBounds: window, postureOverride: previewPosture)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(.visible, for: .navigationBar)
                 .toolbarBackground(TFTheme.bg.opacity(0.92), for: .navigationBar)
@@ -117,24 +126,17 @@ struct ContentView: View {
                                 }
                             }
                         } label: {
-                            VStack(spacing: 1) {
-                                HStack(spacing: 4) {
+                            HStack(spacing: TFSpace.x1) {
+                                ViewThatFits(in: .horizontal) {
                                     Text(chat.selectedModel.displayName)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.white)
-                                    Image(systemName: "chevron.down")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(TFTheme.lavender.opacity(0.8))
+                                    Text(chat.selectedModel.shortName)
                                 }
-                                if !textSize.isAccessibilitySize {   // the model's name needs the room then
-                                    HStack(spacing: 4) {
-                                        TensorFoldLogoIcon(size: 13)
-                                        Text("Powered by TensorFold · iPhone")
-                                            .font(.system(size: 10.5, weight: .medium))
-                                            .foregroundStyle(TFTheme.textMuted)
-                                        ThinkOffHeartIcon(size: 11)
-                                    }
-                                }
+                                .font(TFType.body.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                Image(systemName: "chevron.down")
+                                    .font(TFType.label)
+                                    .foregroundStyle(TFTheme.lavender)
                             }
                         }
                         .disabled(chat.phase == .generating || chat.phase == .loading)
@@ -145,7 +147,7 @@ struct ContentView: View {
                             chat.newChat()
                         } label: {
                             Image(systemName: "square.and.pencil")
-                                .font(.system(size: 15, weight: .medium))
+                                .font(TFType.body.weight(.medium))
                         }
                         .tint(TFTheme.lavender)
                         .disabled(chat.phase != .ready || chat.messages.isEmpty)
@@ -220,7 +222,7 @@ struct ContentView: View {
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle")
-                                .font(.system(size: 16, weight: .medium))
+                                .font(TFType.body.weight(.medium))
                                 .foregroundStyle(TFTheme.lavender)
                         }
                         .accessibilityLabel("More: sampling, voice, fast mode, cache, checks, models")
@@ -246,7 +248,9 @@ struct ContentView: View {
                 .onChange(of: downloads.changes) { _, _ in model.modelsChanged() }
         }
         .preferredColorScheme(.dark)
-        .onAppear { model.start() }
+        .onAppear {
+            if previewPosture == nil { model.start() }
+        }
     }
 }
 

@@ -12,6 +12,7 @@ struct TFComposerBar: View {
     @ObservedObject private var voice: VoiceChat
     @ObservedObject private var composer: TFComposerState
     @FocusState private var focused: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
 
     init(model: AppModel, isCompact: Bool, showsMic: Bool) {
@@ -24,37 +25,35 @@ struct TFComposerBar: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: isCompact ? 18 : 22, style: .continuous)
-        VStack(spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: TFRadius.card, style: .continuous)
+        VStack(spacing: TFSpace.x2) {
             TFAttachedDocumentChip(chat: chat, reading: composer.readingDocument, isCompact: isCompact)
-            HStack(alignment: .bottom, spacing: isCompact ? 6 : 10) {
+            HStack(alignment: .bottom, spacing: TFSpace.x1) {
                 Button { model.place.showFileImporter = true } label: {
                     Image(systemName: "paperclip")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(TFType.body.weight(.semibold))
                         .foregroundStyle(chat.attachedDocument != nil ? TFTheme.hotpink : TFTheme.lavender)
-                        .frame(width: 32, height: 44)
+                        .frame(width: TFSpace.touch, height: TFSpace.touch)
                         .contentShape(Rectangle())
                 }
                 .disabled(chat.phase == .generating || composer.readingDocument)
-                .padding(.leading, isCompact ? 4 : 6)
-                .padding(.trailing, isCompact ? -6 : -10)
                 .accessibilityLabel("Attach PDF")
 
                 TextField(placeholder, text: $composer.text, axis: .vertical)
-                    .lineLimit(1...5)
-                    .font(.body)
+                    .lineLimit(1...(textSize.isAccessibilitySize ? 3 : 5))
+                    .font(TFType.message)
                     .foregroundStyle(.white)
                     .tint(TFTheme.hotpink)
                     .focused($focused)
                     .disabled(chat.phase != .ready)
                     .onSubmit { model.sendDraft() }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, TFSpace.x2)
+                    .frame(minHeight: TFSpace.touch)
                     .accessibilityLabel("Message")
+                    .accessibilityIdentifier("tf.composer")
 
                 if showsMic {
                     VoiceMicButton(voice: voice, canListen: chat.phase == .ready)
-                        .padding(.vertical, -1)
-                        .padding(.trailing, -6)
                 }
 
                 if chat.phase == .generating {
@@ -65,7 +64,7 @@ struct TFComposerBar: View {
                             .foregroundStyle(.white)
                             .background(TFTheme.deepMagenta, in: Circle())
                             .shadow(color: TFTheme.magenta.opacity(0.4), radius: 6)
-                            .frame(minWidth: 44, minHeight: 44)
+                            .frame(minWidth: TFSpace.touch, minHeight: TFSpace.touch)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Stop generating")
@@ -83,7 +82,7 @@ struct TFComposerBar: View {
                                     Circle().fill(TFTheme.surfaceRaised)
                                 }
                             }
-                            .frame(minWidth: 44, minHeight: 44)
+                            .frame(minWidth: TFSpace.touch, minHeight: TFSpace.touch)
                             .contentShape(Rectangle())
                     }
                     .disabled(!canSend)
@@ -93,23 +92,22 @@ struct TFComposerBar: View {
             .background(TFTheme.surface, in: shape)
             .overlay(shape.stroke(focused ? TFTheme.hotpink.opacity(0.55) : TFTheme.border, lineWidth: 1))
         }
-        .padding(.horizontal, isCompact ? 8 : 12)
-        .padding(.top, 8)
-        .padding(.bottom, isCompact ? 8 : 10)
+        .padding(.horizontal, isCompact ? TFSpace.x3 : TFSpace.x4)
+        .padding(.vertical, TFSpace.x2)
         .background(TFTheme.bg.opacity(0.95))
         .onChange(of: focused) { _, isFocused in composer.isFocused = isFocused }
     }
 
     private var placeholder: String {
-        chat.attachedDocument != nil ? "Ask about it, or send to summarize..." : "Message \(chat.selectedModel.shortName)..."
+        chat.attachedDocument != nil ? "Ask about the PDF" : "Message"
     }
 
     /// The round buttons grow with the text, up to where they would crowd the field.
     private func glyph(_ name: String, size: CGFloat) -> some View {
-        let scale = min(max(textScale, 1), 1.5)
+        let scale = min(max(textScale, 1), 1.25)
         return Image(systemName: name)
             .font(.system(size: size * scale, weight: .bold))
-            .frame(width: 34 * scale, height: 34 * scale)
+            .frame(width: TFSpace.x8 * scale, height: TFSpace.x8 * scale)
     }
 }
 
