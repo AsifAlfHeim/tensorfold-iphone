@@ -45,11 +45,19 @@ final class AppModel: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        if TFUITesting.isOn {
+            // UI tests: no engine, no model, no permission prompt. A fixed conversation and a draft instead.
+            chat.messages = TFUITesting.demoMessages()
+            chat.status = TFUITesting.status
+            chat.phase = .ready
+            composer.text = TFUITesting.draft
+            return
+        }
         chat.load()
     }
 
     func sendDraft() {
-        guard chat.phase == .ready else { return }
+        guard chat.phase == .ready, !TFUITesting.isOn else { return }
         // Sending while the mic is still listening is a spoken question: let the voice layer send it, so the
         // microphone is released and the answer is read aloud like any other turn.
         if voice.mode == .listening {
@@ -86,6 +94,7 @@ final class AppModel: ObservableObject {
 
     /// A model folder appeared or went away: look again, and load or unload to match.
     func modelsChanged() {
+        guard !TFUITesting.isOn else { return }
         chat.availableModels = ModelDiscovery.availableFamilies()
         let present = chat.availableModels.contains(chat.selectedModel)
         if present, chat.phase == .idle || chat.phase.isFailure {

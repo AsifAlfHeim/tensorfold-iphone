@@ -51,6 +51,7 @@ struct TFLayoutHost: View {
                     .layoutValue(key: TFRegionKey.self, value: .composer)
                 surroundings(choice.kind)
             }
+            .overlay(alignment: .topLeading) { TFUITestReadouts(layout: choice.kind, posture: place.posture) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("tf.layout")
             .accessibilityValue(choice.kind.rawValue)

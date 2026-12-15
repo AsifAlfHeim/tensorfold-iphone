@@ -44,3 +44,38 @@ targets:
       - sdk: Speech.framework
       - sdk: NaturalLanguage.framework
       - sdk: PDFKit.framework
+  # UI tests in the Simulator, model-free: they launch the app with -tfUITesting (see UITests/README.md).
+  TensorFoldUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+        excludes:
+          - "*.md"
+    dependencies:
+      - target: TensorFold
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: TensorFold
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.tensorfold.uitests
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+schemes:
+  TensorFold:
+    build:
+      targets:
+        TensorFold: all
+        TensorFoldUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - TensorFoldUITests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

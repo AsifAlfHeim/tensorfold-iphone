@@ -114,6 +114,7 @@ final class VoiceChat: NSObject, ObservableObject {
 
     /// The single mic button action: stop speech (barge-in), finish listening, or start listening.
     func micTapped() {
+        guard !TFUITesting.isOn else { return }   // UI tests: never ask for the microphone or speech recognition
         switch mode {
         case .speaking: EventLog.add("voice: speech stopped by tap"); stopSpeaking(); listenAgainIfHandsFree()
         case .listening: finishListening(send: true, why: "tap")
