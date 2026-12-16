@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
     let composer = TFComposerState()
     let downloads = ModelDownloadCenter.shared
     let memory: MemoryLibrary
+    let duoLink: DuoLinkCoordinator
 
     private var started = false
     private var subscriptions: Set<AnyCancellable> = []
@@ -24,6 +25,7 @@ final class AppModel: ObservableObject {
             : FileMemoryStore(url: URL.applicationSupportDirectory
                 .appendingPathComponent("TensorFoldMemory", isDirectory: true)
                 .appendingPathComponent("memory.json"))))
+        duoLink = DuoLinkCoordinator(chat: chat, voice: voice, avatarSpeech: avatarSpeech)
         voice.attach(chat)
         voice.onUnsent = { [weak self] words in self?.composer.draft.keepUnsent(words) }
 

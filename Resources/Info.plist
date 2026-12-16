@@ -26,6 +26,13 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>TF Duo uses your local network to pair with a nearby iPad and send reply text for speech and captions.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_tfduo._tcp</string>
+		<string>_tfduo._udp</string>
+	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>TensorFold listens to your voice so you can talk to the model. Audio is transcribed on this device and never leaves it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

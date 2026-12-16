@@ -54,6 +54,7 @@ targets:
       - sdk: Speech.framework
       - sdk: NaturalLanguage.framework
       - sdk: PDFKit.framework
+      - sdk: MultipeerConnectivity.framework
   # UI tests in the Simulator, model-free: they launch the app with -tfUITesting (see UITests/README.md).
   TensorFoldUITests:
     type: bundle.ui-testing
