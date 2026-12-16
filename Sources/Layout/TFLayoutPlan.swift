@@ -167,8 +167,11 @@ public struct TFLayoutPlan: Equatable, Sendable {
         let share = input.largeText ? 0.42 : 0.34
         let widest = input.largeText ? 480.0 : 400.0
         let preferredRail = (min(max(room.width * share, 264), widest) / 4).rounded() * 4
-        let rail = min(preferredRail, (room.width * 0.45 / 4).rounded(.down) * 4)
         let dividerWidth = min(1, room.width)
+        // Keep the portrait transcript width through rotation while leaving a usable rail in resized windows.
+        let workspaceRailLimit = max(240, room.width - dividerWidth - TFLayoutMetrics.workspaceContentMaxWidth)
+        let rail = min(preferredRail, (room.width * 0.45 / 4).rounded(.down) * 4,
+                       input.isWorkspace ? workspaceRailLimit : room.width)
         var divider = TFRect(x: room.width - rail - dividerWidth, y: 0, width: dividerWidth, height: room.height)
 
         // Held like a book the fold runs top to bottom through the middle of the window: one page each side of it.
@@ -216,6 +219,8 @@ public struct TFLayoutPlan: Equatable, Sendable {
 
 /// The rhythm of the conversation in each layout.
 public struct TFLayoutMetrics: Equatable, Sendable {
+    static let workspaceContentMaxWidth: Double = 720
+
     /// Keeps lines readable in a wide window.
     public var contentMaxWidth: Double
     public var horizontalPadding: Double
@@ -227,9 +232,8 @@ public struct TFLayoutMetrics: Equatable, Sendable {
     }
 
     public static func forLayout(_ kind: TFLayoutKind, workspace: Bool = false) -> TFLayoutMetrics {
-        // Identical line breaks on a full-size iPad in either orientation also keep the exact reading offset.
         if workspace {
-            return TFLayoutMetrics(contentMaxWidth: 720, horizontalPadding: 20, bubbleSpacing: 12)
+            return TFLayoutMetrics(contentMaxWidth: workspaceContentMaxWidth, horizontalPadding: 20, bubbleSpacing: 12)
         }
         switch kind {
         case .compact: return TFLayoutMetrics(contentMaxWidth: 560, horizontalPadding: 12, bubbleSpacing: 8)

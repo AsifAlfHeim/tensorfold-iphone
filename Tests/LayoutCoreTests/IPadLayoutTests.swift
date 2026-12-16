@@ -4,11 +4,39 @@ import XCTest
 final class IPadLayoutTests: XCTestCase {
     private let portraits = [TFWindowSize(width: 1032, height: 1376), TFWindowSize(width: 1024, height: 1366)]
 
-    private func input(_ window: TFWindowSize, bottom: Double = 20, largeText: Bool = false) -> TFLayoutPlan.Input {
-        let insets = TFInsets(top: 88, bottom: bottom)
+    private func input(_ window: TFWindowSize, bottom: Double = 20, horizontalInset: Double = 0,
+                       largeText: Bool = false) -> TFLayoutPlan.Input {
+        let insets = TFInsets(top: 88, leading: horizontalInset, bottom: bottom, trailing: horizontalInset)
         return .init(kind: TFLayoutResolver.resolve(window: window),
-                     room: .init(width: window.width, height: window.height - insets.top - insets.bottom),
+                     room: .init(width: window.width - insets.leading - insets.trailing,
+                                 height: window.height - insets.top - insets.bottom),
                      insets: insets, window: window, largeText: largeText)
+    }
+
+    func testSmallerIPadsKeepTheirTranscriptWidthInLandscape() {
+        let sizes = [TFWindowSize(width: 768, height: 1024), .init(width: 810, height: 1080),
+                     .init(width: 820, height: 1180), .init(width: 834, height: 1112),
+                     .init(width: 834, height: 1194), .init(width: 834, height: 1210)]
+        for size in sizes {
+            for largeText in [false, true] {
+                let tall = input(size, largeText: largeText)
+                let wide = input(.init(width: size.height, height: size.width), horizontalInset: 24,
+                                 largeText: largeText)
+                XCTAssertTrue(tall.isWorkspace)
+                XCTAssertTrue(wide.isWorkspace)
+                let tallMetrics = TFLayoutMetrics.forLayout(tall.kind, workspace: tall.isWorkspace)
+                let wideMetrics = TFLayoutMetrics.forLayout(wide.kind, workspace: wide.isWorkspace)
+                XCTAssertEqual(tallMetrics, wideMetrics)
+                for make in [TFLayoutPlan.make, TFLayoutPlan.assistant] {
+                    let portrait = make(tall) { _, _ in 64 }
+                    let landscape = make(wide) { _, _ in 64 }
+                    XCTAssertEqual(tallMetrics.textWidth(in: portrait.conversation.width),
+                                   wideMetrics.textWidth(in: landscape.conversation.width),
+                                   "\(size.width) × \(size.height), accessibility text: \(largeText)")
+                    XCTAssertGreaterThanOrEqual(landscape.side.width, 240)
+                }
+            }
+        }
     }
 
     func testBothThirteenInchSizesUsePortraitShelfAndLandscapeRail() {

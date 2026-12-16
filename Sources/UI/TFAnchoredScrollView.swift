@@ -3,17 +3,27 @@ import SwiftUI
 @MainActor
 final class TFReadingPosition {
     var keeper = TFScrollKeeper(startsAtTop: true)
+    private var viewport: Namespace.ID?
+    private var restoreTask: Task<Void, Never>?
 
-    func record(_ sample: TFScrollSample, proxy: ScrollViewProxy) {
-        switch keeper.update(sample) {
+    func record(_ sample: TFScrollSample, viewport: Namespace.ID, proxy: ScrollViewProxy) {
+        guard let content = sample.content, content.viewportHeight > 0, content.flow.width > 0 else { return }
+        let replacingViewport = self.viewport != viewport
+        if replacingViewport {
+            restoreTask?.cancel()
+            self.viewport = viewport
+        }
+        switch keeper.update(sample, replacingViewport: replacingViewport) {
         case .none: break
         case .follow: proxy.scrollTo(TFScrollMark.end, anchor: .bottom)
         case .restore:
+            restoreTask?.cancel()
             guard restoreStep(proxy) else { return }
-            Task { @MainActor in
-                repeat {
+            restoreTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(80))
-                } while restoreStep(proxy)
+                    guard !Task.isCancelled, self?.restoreStep(proxy) == true else { return }
+                }
             }
         }
     }
@@ -92,7 +102,7 @@ struct TFAnchoredScrollView<Content: View>: View {
                 .accessibilityIdentifier(identifier)
                 .scrollDismissesKeyboard(.interactively)
                 .onPreferenceChange(TFScrollSampleKey.self) { sample in
-                    MainActor.assumeIsolated { position.record(sample, proxy: proxy) }
+                    MainActor.assumeIsolated { position.record(sample, viewport: space, proxy: proxy) }
                 }
             }
         }

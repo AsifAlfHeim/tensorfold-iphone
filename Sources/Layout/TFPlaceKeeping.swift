@@ -139,27 +139,30 @@ public struct TFScrollKeeper: Equatable, Sendable {
 
     public var isRestoring: Bool { passesLeft > 0 }
 
-    public mutating func update(_ sample: TFScrollSample) -> Action {
+    /// A replacement viewport has its own scroll offset, even when its geometry matches the previous one.
+    public mutating func update(_ sample: TFScrollSample, replacingViewport: Bool = false) -> Action {
         guard let now = sample.content else { return .none }
         let before = last ?? now
         last = now
         lastRow = sample.row
 
+        if replacingViewport {
+            passesLeft = isAtPlace ? 0 : Self.restorePasses
+            return isRestoring ? .restore : .none
+        }
+        // Use the latest geometry on the next pass without extending the restore while resizing continues.
+        if isRestoring { return .none }
         if before.flow != now.flow || before.viewportHeight != now.viewportHeight {
             // What is at the top now is an accident of the new line breaks, not a place anybody chose.
             // A taller iPad window can clamp a reading offset near the end, even at identical text width.
             // Restore on height changes too, so shrinking it again returns to the original place.
-            let alreadyRunning = isRestoring
             passesLeft = Self.restorePasses
-            return alreadyRunning ? .none : .restore
+            return .restore
         }
-        if isRestoring { return .none }
 
         // Above zero: the content moves down the screen, the reader goes back to older messages.
         let moved = now.top - before.top
-        // A viewport that changes height in the same breath is the keyboard, and the system may move the content
-        // along with it. That is not the reader either.
-        if abs(moved) > 0.5, before.viewportHeight == now.viewportHeight {
+        if abs(moved) > 0.5 {
             record(now, sample.row, backwards: moved > 0)
         }
         return isFollowing && moved <= 0.5 && !isAtEnd(now, slack: 1) ? .follow : .none

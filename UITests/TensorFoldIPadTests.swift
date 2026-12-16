@@ -89,6 +89,27 @@ final class TensorFoldIPadTests: XCTestCase {
         XCTAssertEqual(composer.value as? String, testDraft)
     }
 
+    @MainActor
+    func testMemoryReadingOffsetSurvivesClosingAndReopeningAssistant() throws {
+        let app = try launchIPad()
+        let assistant = app.buttons["tf.assistant.open"]
+        assistant.tap()
+        let memory = element("tf.memory", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Memory 10 ·")).firstMatch
+        XCTAssertTrue(waitUntilHittable(memory))
+        XCTAssertTrue(row.waitForExistence(timeout: TFUI.patience))
+        bringNearTop(row, in: memory)
+        XCTAssertTrue(waitUntilHittable(row))
+        let offset = row.frame.minY - memory.frame.minY
+        XCTAssertEqual(offset, 28, accuracy: 20)
+
+        assistant.tap()
+        XCTAssertFalse(memory.exists)
+        assistant.tap()
+        XCTAssertTrue(waitUntilHittable(row))
+        XCTAssertEqual(row.frame.minY - memory.frame.minY, offset, accuracy: 2)
+    }
+
     private let testDraft = "Draft from the UI test"
 
     @MainActor

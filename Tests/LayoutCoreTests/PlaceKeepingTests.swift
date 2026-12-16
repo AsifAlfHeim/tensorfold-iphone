@@ -447,6 +447,56 @@ final class ScrollKeeperTests: XCTestCase {
         XCTAssertEqual(reader.keeper, TFScrollKeeper())
     }
 
+    func testReopeningMemoryAtTheSameSizeRestoresBeforeRecordingMovement() {
+        var keeper = TFScrollKeeper(startsAtTop: true)
+        let id = UUID()
+        func sample(top: Double) -> TFScrollSample {
+            TFScrollSample(row: .init(id: id, top: top, height: 800, length: 300),
+                           content: .init(top: top, bottom: top + 1200, viewportHeight: 300,
+                                          flow: .init(width: 600, textSize: 0)))
+        }
+
+        XCTAssertEqual(keeper.update(sample(top: 0)), .none)
+        XCTAssertEqual(keeper.update(sample(top: -200)), .none)
+        let place = TFScrollPlace.message(.init(messageID: id, fraction: 0.25, length: 300))
+        XCTAssertEqual(keeper.place, place)
+
+        XCTAssertEqual(keeper.update(sample(top: 0), replacingViewport: true), .restore)
+        XCTAssertEqual(keeper.nextRestoreStep(), .scroll(place))
+        XCTAssertEqual(keeper.update(sample(top: -200)), .none)
+        for _ in 2..<TFScrollKeeper.restorePasses {
+            XCTAssertEqual(keeper.nextRestoreStep(), .look)
+        }
+        XCTAssertEqual(keeper.nextRestoreStep(), .done)
+        XCTAssertEqual(keeper.place, place)
+        XCTAssertFalse(keeper.isRestoring)
+
+        XCTAssertEqual(keeper.update(sample(top: -100)), .none)
+        XCTAssertEqual(keeper.place, .message(.init(messageID: id, fraction: 0.125, length: 300)))
+    }
+
+    func testViewportHeightChangesUseTheRemainingRestorePasses() {
+        var keeper = TFScrollKeeper(startsAtTop: true)
+        let id = UUID()
+        func sample(top: Double, viewport: Double) -> TFScrollSample {
+            TFScrollSample(row: .init(id: id, top: top, height: 800, length: 300),
+                           content: .init(top: top, bottom: top + 1200, viewportHeight: viewport,
+                                          flow: .init(width: 600, textSize: 0)))
+        }
+
+        _ = keeper.update(sample(top: 0, viewport: 300))
+        _ = keeper.update(sample(top: -200, viewport: 300))
+        let place = keeper.place
+        XCTAssertEqual(keeper.update(sample(top: -180, viewport: 320)), .restore)
+        for pass in 1..<TFScrollKeeper.restorePasses {
+            XCTAssertEqual(keeper.nextRestoreStep(), .scroll(place))
+            XCTAssertEqual(keeper.update(sample(top: -180, viewport: 320 + Double(pass))), .none)
+        }
+        XCTAssertEqual(keeper.nextRestoreStep(), .done)
+        XCTAssertEqual(keeper.place, place)
+        XCTAssertFalse(keeper.isRestoring)
+    }
+
     func testARestoreEndsEvenIfThePlaceCannotBeReached() {
         var keeper = TFScrollKeeper()
         let flow = TFScrollSample.Flow(width: 600, textSize: 0)
