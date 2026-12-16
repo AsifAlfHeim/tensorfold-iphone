@@ -294,6 +294,27 @@ final class ScrollKeeperTests: XCTestCase {
         XCTAssertEqual(reader.chat.offset, offset, accuracy: 1.6)
     }
 
+    /// Closed to tabletop arrives in steps: the inner display first shows its old landscape window, and tabletop only
+    /// follows once the hinge has settled. That can be after the last scrolling pass of the restore for the first step.
+    func testAReflowAfterTheLastScrollingPassIsStillRestored() {
+        var reader = reader(.compact)
+        reader.drag(to: reader.chat.tops[3] + 900)
+        let before = reader.chat.characterAtTop
+        let place = reader.keeper.place
+        var passes = 0
+        reader.turn(.landscape, during: { chat in
+            passes += 1
+            guard passes == TFScrollKeeper.restorePasses - 1 else { return }
+            chat.width = Window.tabletop.width
+            chat.viewport = Window.tabletop.viewport
+            chat.clamp()
+        })
+        XCTAssertFalse(reader.keeper.isRestoring)
+        XCTAssertEqual(reader.keeper.place, place)
+        XCTAssertEqual(reader.chat.characterAtTop.message, before.message)
+        XCTAssertEqual(reader.chat.characterAtTop.character, before.character, accuracy: 2 * reader.chat.charactersPerLine)
+    }
+
     // MARK: Streaming
 
     func testFollowsAReplyThatGrowsByManyLinesAtOnce() {

@@ -150,8 +150,13 @@ public struct TFScrollKeeper: Equatable, Sendable {
             passesLeft = isAtPlace ? 0 : Self.restorePasses
             return isRestoring ? .restore : .none
         }
-        // Use the latest geometry on the next pass without extending the restore while resizing continues.
-        if isRestoring { return .none }
+        if isRestoring {
+            // A new height is picked up by the remaining passes, without extending the restore while resizing
+            // continues. New line breaks move every message and may arrive after the last pass that scrolls, as when
+            // the hinge settles into tabletop, so they start the restore over.
+            if before.flow != now.flow { passesLeft = Self.restorePasses }
+            return .none
+        }
         if before.flow != now.flow || before.viewportHeight != now.viewportHeight {
             // What is at the top now is an accident of the new line breaks, not a place anybody chose.
             // A taller iPad window can clamp a reading offset near the end, even at identical text width.
