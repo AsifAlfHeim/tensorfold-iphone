@@ -18,6 +18,7 @@ struct TFComposerBar: View {
     @ObservedObject private var composer: TFComposerState
     @FocusState private var focused: Bool
     @Environment(\.dynamicTypeSize) private var textSize
+    @ScaledMetric(relativeTo: .body) private var glyphSide: CGFloat = TFSpace.x8
 
     init(model: AppModel, isCompact: Bool, showsMic: Bool, assistant: Bool, isVisible: Bool,
          contentMaxWidth: CGFloat = .infinity) {
@@ -133,11 +134,13 @@ struct TFComposerBar: View {
         return chat.attachedDocument != nil ? "Ask about the PDF" : "Message"
     }
 
+    /// Grows with text size up to the 44-point touch target the button already occupies.
     private func glyph(_ name: String) -> some View {
-        Image(systemName: name)
+        let side = min(glyphSide, TFSpace.touch)
+        return Image(systemName: name)
             .font(TFType.body.weight(.bold))
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .frame(width: TFSpace.x8, height: TFSpace.x8)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .frame(width: side, height: side)
     }
 }
 
@@ -147,15 +150,16 @@ struct TFAttachedDocumentChip: View {
     @ObservedObject var chat: ChatSession
     let reading: Bool
     let isCompact: Bool
+    @ScaledMetric(relativeTo: .body) private var iconSide: CGFloat = TFSpace.x8
 
     var body: some View {
         if let doc = chat.attachedDocument, let fit = chat.attachedDocumentFit {
             HStack(spacing: TFSpace.x3) {
                 Image(systemName: "doc.text.fill")
                     .font(TFType.title)
-                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(TFTheme.hotpink)
-                    .frame(width: TFSpace.x8, height: TFSpace.x8)
+                    .frame(width: min(iconSide, TFSpace.touch), height: min(iconSide, TFSpace.touch))
                     .background(TFTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: TFSpace.x2, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: TFSpace.x1) {
@@ -176,7 +180,7 @@ struct TFAttachedDocumentChip: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(TFType.title)
-                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                         .foregroundStyle(TFTheme.textMuted, TFTheme.surfaceRaised)
                         .frame(minWidth: TFSpace.touch, minHeight: TFSpace.touch)
                         .contentShape(Rectangle())
