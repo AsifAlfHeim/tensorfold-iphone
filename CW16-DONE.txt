@@ -2,7 +2,7 @@ TFDD tf2/dual-device done 2026-12-16 13:08:30 EST by Codex (ADM-199)
 # ADM-199 · TensorFold iPad Batch 5
 
 - Branch `tf2/dual-device` in `AsifAlfHeim/tensorfold-iphone`
-- Head `a6053830a0a761034666a7d372bbb7ddab2bca41`
+- Head `0f07c8d1c5a98ef419a216b9eea8d928d6593eb8`
 - Push succeeded with `git push -u origin tf2/dual-device`
 - Base `359ea0b`, TestFlight build `202612152314`
 
