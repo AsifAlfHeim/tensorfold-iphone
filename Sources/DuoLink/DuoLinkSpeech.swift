@@ -45,8 +45,15 @@ final class DuoLinkSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
 
     func refreshPolicy() {
         let environment = policy()
-        guard active, let environment, reason != environment else { return }
-        useCaptions(environment)
+        if active, let environment, reason != environment {
+            useCaptions(environment)
+        } else if !active {
+            if environment == .thermal || environment == .lowPower {
+                reason = environment
+            } else if reason == .thermal || reason == .lowPower {
+                reason = nil
+            }
+        }
     }
 
     func push(_ text: String, formatted: Bool) {

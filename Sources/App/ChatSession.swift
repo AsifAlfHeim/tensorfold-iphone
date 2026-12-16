@@ -17,6 +17,19 @@ final class StopFlag: @unchecked Sendable {
         get { lock.lock(); defer { lock.unlock() }; return value }
         set { lock.lock(); value = newValue; lock.unlock() }
     }
+
+    var isLinkPaused: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return linkPaused
+    }
+
+    func pauseForLink() {
+        lock.lock()
+        defer { lock.unlock() }
+        linkPaused = true
+        value = true
+    }
 }
 
 /// Small on-device event log, so a problem seen on the phone can be read back over the cable afterwards.

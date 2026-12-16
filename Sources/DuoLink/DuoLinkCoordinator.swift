@@ -160,6 +160,7 @@ final class DuoLinkCoordinator: ObservableObject {
 
     private func connected() {
         cancelLocalReply()
+        if link.role == .speaker { speech.refreshPolicy() }
         guard isDemo, link.role == .speaker else { return }
         // Wait until both ends of the loopback hello have completed.
         Task { @MainActor [weak self] in self?.demoReply() }
