@@ -16,7 +16,12 @@ final class DownloadTests: XCTestCase {
     static var source: URL!
     static var manifest: ModelManifest!
     static var repo: URL { URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }
-    static var python: String { ProcessInfo.processInfo.environment["TF_TEST_PYTHON"] ?? "/opt/homebrew/bin/python3.13" }
+    static let python: (executable: String, arguments: [String]) = {
+        if let path = ProcessInfo.processInfo.environment["TF_TEST_PYTHON"] {
+            return (path, ["-I"])
+        }
+        return ("/usr/bin/env", ["python3", "-I"])
+    }()
 
     override class func setUp() {
         super.setUp()
@@ -47,13 +52,14 @@ final class DownloadTests: XCTestCase {
             try out.close()
 
             let manifestURL = root.appendingPathComponent("demo.manifest.json")
-            let made = try run(python, ["-I", repo.appendingPathComponent("scripts/make_manifest.py").path,
-                                        "--model-dir", source.path, "--out", manifestURL.path,
-                                        "--family", "demo", "--name", "Demo model", "--folder", "Demo-Model",
-                                        "--repo", "test-owner/test-model", "--revision", revision,
-                                        "--license-name", "Apache License 2.0", "--license-url", "https://www.apache.org/licenses/LICENSE-2.0",
-                                        "--attribution", "Random bytes made for a test.",
-                                        "--include", "*.json", "--include", "*.txt", "--include", "weights/*", "--include", "tokenizer-compat/*"])
+            let arguments = [repo.appendingPathComponent("scripts/make_manifest.py").path,
+                             "--model-dir", source.path, "--out", manifestURL.path,
+                             "--family", "demo", "--name", "Demo model", "--folder", "Demo-Model",
+                             "--repo", "test-owner/test-model", "--revision", revision,
+                             "--license-name", "Apache License 2.0", "--license-url", "https://www.apache.org/licenses/LICENSE-2.0",
+                             "--attribution", "Random bytes made for a test.",
+                             "--include", "*.json", "--include", "*.txt", "--include", "weights/*", "--include", "tokenizer-compat/*"]
+            let made = try run(python.executable, python.arguments + arguments)
             guard made.status == 0 else { fatalError("make_manifest failed: \(made.output)") }
             manifest = try ModelManifest.load(from: manifestURL)
         } catch {
@@ -95,10 +101,12 @@ final class DownloadTests: XCTestCase {
 
         init(root: URL, log: URL, _ flags: [String] = [], port: Int = 0) throws {
             logURL = log
-            process.executableURL = URL(fileURLWithPath: DownloadTests.python)
-            process.arguments = ["-I", DownloadTests.repo.appendingPathComponent("scripts/dev_range_server.py").path,
-                                 "--root", root.path, "--log", log.path, "--port", String(port), "--die-with-parent",
-                                 "--revision", DownloadTests.revision] + flags
+            let python = DownloadTests.python
+            let arguments = [DownloadTests.repo.appendingPathComponent("scripts/dev_range_server.py").path,
+                             "--root", root.path, "--log", log.path, "--port", String(port), "--die-with-parent",
+                             "--revision", DownloadTests.revision] + flags
+            process.executableURL = URL(fileURLWithPath: python.executable)
+            process.arguments = python.arguments + arguments
             let pipe = Pipe()
             process.standardOutput = pipe
             try process.run()
@@ -218,6 +226,13 @@ final class DownloadTests: XCTestCase {
     }
 
     // MARK: The cases asked for
+
+    func testFixturePythonRunsInIsolatedMode() throws {
+        let python = Self.python
+        let output = try Self.run(python.executable, python.arguments + ["-c", "import sys; print(sys.flags.isolated)"])
+        XCTAssertEqual(output.status, 0, output.output)
+        XCTAssertEqual(output.output.trimmingCharacters(in: .whitespacesAndNewlines), "1")
+    }
 
     func testManifestScriptDescribesTheTestModel() {
         let m = Self.manifest!

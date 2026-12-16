@@ -5,6 +5,8 @@ device, or network access; UI tests launch with `-tfUITesting`.
 
 ## 1. Host unit tests
 
+The downloader tests use `python3` on `PATH` for their local fixtures. Set `TF_TEST_PYTHON` to an absolute path to use a different interpreter.
+
 ```sh
 swift test
 ```
