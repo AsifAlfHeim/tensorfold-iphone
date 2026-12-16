@@ -42,11 +42,12 @@ struct TFLayoutHost: View {
                                            posture: posture, largeText: textSize.isAccessibilitySize)
             let metrics = TFLayoutMetrics.forLayout(choice.kind, workspace: input.isWorkspace)
             let assistant = place.showAssistant
+            let avatar = assistant && place.avatarEnabled
             let isTabbed = input.assistantUsesTabs
             let showsChat = !assistant || !isTabbed || place.assistantPane == .chat
             let showsMemory = !isTabbed || place.assistantPane == .memory
 
-            TFArrangement(input: input, assistant: assistant) {
+            TFArrangement(input: input, assistant: assistant, avatar: avatar) {
                 TFConversationPane(model: model, metrics: metrics, isCompact: choice.kind == .compact, assistant: assistant)
                     .paneVisible(showsChat)
                     .accessibilitySortPriority(3)
@@ -58,6 +59,9 @@ struct TFLayoutHost: View {
                     .paneVisible(showsChat)
                     .accessibilitySortPriority(2)
                     .layoutValue(key: TFRegionKey.self, value: .composer)
+                TFAvatarStage(model: model, kind: choice.kind, active: avatar && showsChat)
+                    .paneVisible(avatar && showsChat)
+                    .layoutValue(key: TFRegionKey.self, value: .avatar)
                 if assistant {
                     if isTabbed {
                         TFAssistantTabs(selection: $place.assistantPane)
@@ -170,6 +174,7 @@ struct TFRegionKey: LayoutValueKey {
 struct TFArrangement: Layout {
     var input: TFLayoutPlan.Input
     var assistant = false
+    var avatar = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions(by: CGSize(width: input.room.width, height: input.room.height))
@@ -180,7 +185,8 @@ struct TFArrangement: Layout {
             guard let part = subviews.first(where: { $0[TFRegionKey.self] == region }) else { return 0 }
             return Double(part.sizeThatFits(ProposedViewSize(width: CGFloat(width), height: nil)).height)
         }
-        let plan = assistant ? TFLayoutPlan.assistant(input, height: measure) : TFLayoutPlan.make(input, height: measure)
+        let plan = avatar ? TFLayoutPlan.avatar(input, height: measure)
+            : assistant ? TFLayoutPlan.assistant(input, height: measure) : TFLayoutPlan.make(input, height: measure)
         for part in subviews {
             let frame = plan[part[TFRegionKey.self]]
             part.place(at: CGPoint(x: bounds.minX + CGFloat(frame.x), y: bounds.minY + CGFloat(frame.y)),

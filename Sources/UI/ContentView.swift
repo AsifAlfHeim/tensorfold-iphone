@@ -177,6 +177,19 @@ struct ContentView: View {
                         .accessibilityIdentifier("tf.assistant.open")
                         .keyboardShortcut("j", modifiers: .command)
                     }
+                    if place.showAssistant {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                model.setAvatarEnabled(!place.avatarEnabled)
+                            } label: {
+                                Image(systemName: place.avatarEnabled ? "text.bubble" : "face.smiling")
+                            }
+                            .tint(TFTheme.lavender)
+                            .accessibilityLabel(place.avatarEnabled ? "Use text Assistant" : "Enter avatar mode")
+                            .accessibilityValue(place.avatarEnabled ? "Avatar on" : "Avatar off")
+                            .accessibilityIdentifier("tf.avatar.toggle")
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Toggle("Sampling (T 0.7)", isOn: $chat.sampling)

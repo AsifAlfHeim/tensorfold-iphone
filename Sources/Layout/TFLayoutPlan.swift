@@ -26,6 +26,7 @@ public struct TFRect: Equatable, Sendable {
 /// them and never builds new ones. That is what keeps the keyboard, the caret and a text selection alive in a fold.
 public enum TFRegion: String, CaseIterable, Sendable {
     case conversation
+    case avatar
     case composer
     /// The one-line header in compact, the telemetry strip in portrait.
     case status
@@ -37,6 +38,7 @@ public enum TFRegion: String, CaseIterable, Sendable {
 
 /// Where every part goes. A part that is not shown has an empty rectangle.
 public struct TFLayoutPlan: Equatable, Sendable {
+    public var avatar = TFRect.zero
     public var conversation = TFRect.zero
     public var composer = TFRect.zero
     public var status = TFRect.zero
@@ -45,6 +47,7 @@ public struct TFLayoutPlan: Equatable, Sendable {
 
     public subscript(region: TFRegion) -> TFRect {
         switch region {
+        case .avatar: return avatar
         case .conversation: return conversation
         case .composer: return composer
         case .status: return status
@@ -124,6 +127,36 @@ public struct TFLayoutPlan: Equatable, Sendable {
         plan.side = TFRect(x: 0, y: paneTop, width: room.width, height: paneHeight)
         plan.conversation = TFRect(x: 0, y: paneTop, width: room.width, height: paneHeight - composer)
         plan.composer = TFRect(x: 0, y: plan.conversation.maxY, width: room.width, height: composer)
+        return plan
+    }
+
+    /// Avatar is an additional region; the transcript, composer, and Memory keep their view identities.
+    /// It yields to the composer and reading room when a keyboard leaves little space.
+    public static func avatar(_ input: Input, height: (TFRegion, Double) -> Double) -> TFLayoutPlan {
+        var plan = assistant(input, height: height)
+        switch input.kind {
+        case .compact, .portrait:
+            let preferred = input.kind == .compact ? 100.0 : (input.isWorkspace ? 240.0 : 176.0)
+            let available = max(0, plan.conversation.height - leastConversation)
+            let stage = min(preferred, available)
+            plan.avatar = TFRect(x: plan.conversation.x, y: plan.conversation.y,
+                                 width: plan.conversation.width, height: stage)
+            plan.conversation.y += stage
+            plan.conversation.height -= stage
+        case .landscape:
+            // The character shares the companion rail with Memory, leaving the reading width unchanged.
+            let stage = min(320, plan.side.height * 0.45)
+            plan.avatar = TFRect(x: plan.side.x, y: plan.side.y, width: plan.side.width, height: stage)
+            plan.side.y += stage
+            plan.side.height -= stage
+        case .tabletop:
+            // Character and transcript stay above the physical fold. Input and Memory stay on the deck.
+            let stage = min(300, plan.conversation.width * 0.30)
+            plan.avatar = TFRect(x: plan.conversation.x, y: plan.conversation.y,
+                                 width: stage, height: plan.conversation.height)
+            plan.conversation.x += stage
+            plan.conversation.width -= stage
+        }
         return plan
     }
 
