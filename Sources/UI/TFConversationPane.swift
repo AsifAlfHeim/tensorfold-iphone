@@ -12,7 +12,11 @@ struct TFConversationPane: View {
 
     private static let placeholderID = UUID()
     @ObservedObject private var chat: ChatSession
+    @ObservedObject private var voice: VoiceChat
     @State private var hasMemoryWarning = false
+    /// Closing the heat banner hides it until the thermal state changes.
+    @State private var heatDismissed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var thermalState = ProcessInfo.processInfo.thermalState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.tfUsesDenseCards) private var usesDenseCards
@@ -23,10 +27,12 @@ struct TFConversationPane: View {
         self.isCompact = isCompact
         self.assistant = assistant
         _chat = ObservedObject(wrappedValue: model.chat)
+        _voice = ObservedObject(wrappedValue: model.voice)
     }
 
     private var place: TFPlaceState { model.place }
     private var isHot: Bool { thermalState == .serious || thermalState == .critical }
+    private var showsHeat: Bool { isHot && !heatDismissed }
 
     private let starterPrompts = [
         "Explain why the sky is blue in 3 simple sentences.",
@@ -35,24 +41,37 @@ struct TFConversationPane: View {
     ]
 
     var body: some View {
-        GeometryReader { room in
-            VStack(spacing: 0) {
-                if hasMemoryWarning || isHot {
-                    ViewThatFits(in: .vertical) {
-                        deviceNotices
-                        ScrollView { deviceNotices }
+        // Banners are overlays: the transcript keeps its frame, and so its reading place, as they come and go.
+        transcript
+            .overlay {
+                GeometryReader { room in
+                    let cap = room.size.height / (voice.notices.isEmpty || !(showsHeat || hasMemoryWarning) ? 1 : 2)
+                    ZStack {
+                        banners(edge: .top, shown: showsHeat || hasMemoryWarning, cap: cap) { deviceNotices }
+                        banners(edge: .bottom, shown: !voice.notices.isEmpty, cap: cap) { voiceNotices }
                     }
-                    .frame(maxHeight: max(room.size.height - CGFloat(TFLayoutPlan.leastConversation), room.size.height / 2))
+                    .frame(width: room.size.width, height: room.size.height)
                 }
-                transcript
             }
-        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             hasMemoryWarning = true
         }
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
             .receive(on: RunLoop.main)) { _ in
             thermalState = ProcessInfo.processInfo.thermalState
+        }
+        .onChange(of: thermalState) { _, _ in heatDismissed = false }
+        .onChange(of: showsHeat) { _, shown in
+            if shown { announce("Device is hot. Replies may slow while it cools.") }
+        }
+        .onChange(of: hasMemoryWarning) { _, shown in
+            if shown { announce("Low memory. Try a smaller expert cache in More.") }
+        }
+        .onChange(of: voice.notices) { old, new in
+            for notice in new where !old.contains(notice) { announce("\(notice.title). \(notice.message)") }
+        }
+        .onChange(of: chat.messages.isEmpty) { _, empty in
+            if empty { voice.clearNotices() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { thermalState = ProcessInfo.processInfo.thermalState }
@@ -193,21 +212,60 @@ struct TFConversationPane: View {
         }
     }
 
+    private func announce(_ text: String) {
+        AccessibilityNotification.Announcement(text).post()
+    }
+
+    private func banners<Content: View>(edge: Edge, shown: Bool, cap: CGFloat,
+                                        @ViewBuilder content: () -> Content) -> some View {
+        let alignment: Alignment = edge == .top ? .top : .bottom
+        let stack = content()
+        return Color.clear
+            .allowsHitTesting(false)
+            .overlay(alignment: alignment) {
+                if shown {
+                    // Scrolls only when large text or a short pane leaves too little room.
+                    ViewThatFits(in: .vertical) {
+                        stack
+                        ScrollView { stack }
+                    }
+                    .frame(maxHeight: cap, alignment: alignment)
+                    .transition(reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity))
+                }
+            }
+            .clipped()
+            .animation(.easeOut(duration: 0.22), value: shown)
+    }
+
+    private func bannerStack<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: TFSpace.x2, content: content)
+            .frame(maxWidth: min(CGFloat(metrics.contentMaxWidth), 520))
+            .padding(.horizontal, CGFloat(metrics.horizontalPadding))
+            .padding(.vertical, TFSpace.x2)
+    }
+
     private var deviceNotices: some View {
-        VStack(spacing: TFSpace.x2) {
-            if isHot {
+        bannerStack {
+            if showsHeat {
                 TFNotice(tone: thermalState == .critical ? .critical : .warning, symbol: "thermometer.high",
-                         title: "Device is hot", message: "Replies may slow until your device cools.")
+                         title: "Device is hot", message: "Replies may slow while it cools.",
+                         onDismiss: { heatDismissed = true })
             }
             if hasMemoryWarning {
                 TFNotice(tone: .warning, symbol: "memorychip", title: "Low memory",
-                         message: "If loading or replies fail, try a smaller expert cache in the More menu.",
+                         message: "Try a smaller expert cache in More.",
                          onDismiss: { hasMemoryWarning = false })
             }
         }
-        .frame(maxWidth: CGFloat(metrics.contentMaxWidth))
-        .padding(.horizontal, CGFloat(metrics.horizontalPadding))
-        .padding(.vertical, TFSpace.x2)
+    }
+
+    private var voiceNotices: some View {
+        bannerStack {
+            ForEach(voice.notices) { notice in
+                TFNotice(tone: .warning, symbol: notice.symbol, title: notice.title, message: notice.message,
+                         onDismiss: { voice.dismissNotice(notice.id) })
+            }
+        }
     }
 
 }

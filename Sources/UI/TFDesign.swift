@@ -130,52 +130,50 @@ extension TFStateCard where Detail == EmptyView, Actions == EmptyView {
     }
 }
 
-/// A one-line notice over the conversation (heat, memory, a failed load mid-chat). Same tones as the cards.
-struct TFNotice<Actions: View>: View {
+/// A compact banner that floats over the conversation (heat, memory, voice). Same tones as the cards.
+/// It is only ever shown in an overlay, so it takes no room from the transcript.
+struct TFNotice: View {
     var tone: TFTone
     var symbol: String?
     var title: String
     var message: String
-    var onDismiss: (() -> Void)?
-    @ViewBuilder var actions: Actions
+    var onDismiss: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: TFSpace.x3) {
-            Image(systemName: symbol ?? tone.symbol)
-                .font(TFType.body.weight(.semibold))
-                .foregroundStyle(tone.color)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: TFSpace.x1) {
-                Text(title).font(TFType.body.weight(.semibold)).foregroundStyle(.white)
-                Text(message).font(TFType.note).foregroundStyle(TFTheme.textSoft)
-                actions
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            if let onDismiss {
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark")
-                        .font(TFType.label)
-                        .foregroundStyle(TFTheme.textMuted)
-                        .frame(width: TFSpace.touch, height: TFSpace.touch)
-                        .contentShape(Rectangle())
+        let shape = RoundedRectangle(cornerRadius: TFRadius.card, style: .continuous)
+        HStack(spacing: TFSpace.x2) {
+            HStack(spacing: TFSpace.x3) {
+                Image(systemName: symbol ?? tone.symbol)
+                    .font(TFType.body.weight(.semibold))
+                    .foregroundStyle(tone.color)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).font(TFType.note.weight(.semibold)).foregroundStyle(.white)
+                    Text(message).font(TFType.caption).foregroundStyle(TFTheme.textSoft)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Dismiss")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.vertical, TFSpace.x2)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title). \(message)")
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(TFType.label)
+                    .foregroundStyle(TFTheme.textMuted)
+                    .frame(width: TFSpace.touch, height: TFSpace.touch)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+            .accessibilityHint(title)
         }
-        .padding(.horizontal, TFSpace.x4)
-        .padding(.vertical, TFSpace.x3)
-        .background(TFTheme.surfaceRaised.opacity(0.96), in: RoundedRectangle(cornerRadius: TFRadius.control, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: TFRadius.control, style: .continuous).stroke(tone.color.opacity(0.4), lineWidth: 1))
+        .padding(.leading, TFSpace.x4)
+        .background(TFTheme.surfaceRaised.opacity(0.72), in: shape)
+        .background(.ultraThinMaterial, in: shape)
+        .overlay(shape.stroke(tone.color.opacity(0.4), lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
         .accessibilityElement(children: .contain)
-    }
-}
-
-extension TFNotice where Actions == EmptyView {
-    init(tone: TFTone, symbol: String? = nil, title: String, message: String, onDismiss: (() -> Void)? = nil) {
-        self.init(tone: tone, symbol: symbol, title: title, message: message, onDismiss: onDismiss, actions: { EmptyView() })
     }
 }
 

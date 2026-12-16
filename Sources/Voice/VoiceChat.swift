@@ -17,6 +17,14 @@ final class VoiceChat: NSObject, ObservableObject {
     enum Mode { case idle, listening, speaking }
 
     @Published private(set) var mode: Mode = .idle
+    /// Voice status for the banners over the chat. Not messages: they take no room in the transcript.
+    struct Notice: Identifiable, Equatable {
+        let id = UUID()
+        var symbol: String
+        var title: String
+        var message: String
+    }
+    @Published private(set) var notices: [Notice] = []
     /// Live transcript while listening (mirrored into the composer field).
     @Published private(set) var transcript = ""
     /// When on, every answer is read aloud, whether the question was spoken or typed.
@@ -142,17 +150,18 @@ final class VoiceChat: NSObject, ObservableObject {
 
         guard let recognizer = SpeechCapture.onDeviceRecognizer() else {
             let language = Locale.current.localizedString(forIdentifier: Locale.current.identifier) ?? Locale.current.identifier
-            note("Voice input is unavailable: on-device speech recognition is not installed for \(language). "
-                 + "TensorFold never sends audio to a server. Add the language under Settings > General > Keyboard > Dictation.")
+            note("Voice input is unavailable", "On-device speech recognition is not installed for \(language). "
+                 + "TensorFold never sends audio to a server. Add the language under Settings > General > Keyboard > Dictation.",
+                 symbol: "mic.slash")
             return
         }
         if let problem = await SpeechCapture.requestPermissions() {
-            note(problem)
+            note("Voice input is unavailable", problem, symbol: "mic.slash")
             return
         }
         guard !assistantActive, mode == .idle, chat?.phase == .ready else { return }
         guard recognizer.isAvailable else {
-            note("Voice input is unavailable right now: the on-device speech recognizer is busy or disabled.")
+            note("Voice input is unavailable", "The on-device recognizer is busy or disabled.", symbol: "mic.slash")
             return
         }
 
@@ -172,7 +181,7 @@ final class VoiceChat: NSObject, ObservableObject {
         } catch {
             capture.stop()
             deactivateSessionIfIdle()
-            note("Voice input failed to start: \(error.localizedDescription)")
+            note("Voice input failed to start", error.localizedDescription, symbol: "mic.slash")
             EventLog.add("voice: listening failed to start: \(error.localizedDescription)")
             return
         }
@@ -202,7 +211,7 @@ final class VoiceChat: NSObject, ObservableObject {
         let heardNothing = transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         finishListening(send: true, why: "recognizer ended\(error.map { ": \($0.localizedDescription)" } ?? "")")
         if heardNothing, let error {
-            note("Voice input stopped: \(error.localizedDescription)")
+            note("Voice input stopped", error.localizedDescription, symbol: "mic.slash")
         }
     }
 
@@ -283,7 +292,7 @@ final class VoiceChat: NSObject, ObservableObject {
                 EventLog.add("voice: audio session failed: \(error.localizedDescription)")
                 if !notedSpeakFailure {
                     notedSpeakFailure = true
-                    note("The answer could not be read aloud: \(error.localizedDescription)")
+                    note("Could not read the answer aloud", error.localizedDescription)
                 }
                 return
             }
@@ -312,7 +321,7 @@ final class VoiceChat: NSObject, ObservableObject {
         let session = AVAudioSession.sharedInstance()
         if session.outputVolume < 0.05, !notedVolume {
             notedVolume = true
-            note("The answer is being read aloud, but the volume is at zero. Raise it with the side buttons.")
+            note("Volume is at zero", "Raise it with the side buttons.")
         }
         let turn = turnID
         Task { [weak self] in
@@ -320,7 +329,7 @@ final class VoiceChat: NSObject, ObservableObject {
             guard let self, turn == self.turnID, self.startedCount == 0, !self.bargedIn, self.speakAnswers else { return }
             let route = session.currentRoute.outputs.map(\.portName).joined(separator: ", ")
             EventLog.add("voice: did not start within 5 s")
-            self.note("The voice did not start. Output: \(route.isEmpty ? "none" : route), volume \(Int(session.outputVolume * 100))%, voice \(voiceName).")
+            self.note("The voice did not start", "Output: \(route.isEmpty ? "none" : route), volume \(Int(session.outputVolume * 100))%, voice \(voiceName).")
         }
     }
 
@@ -390,12 +399,21 @@ final class VoiceChat: NSObject, ObservableObject {
         notedFallback = usedCode
         let usedName = own.localizedString(forLanguageCode: usedCode) ?? usedCode
         let ownName = own.localizedString(forLanguageCode: ownCode) ?? ownCode
-        note("Voice input is listening in \(usedName): on-device speech recognition is not installed for \(ownName). "
-             + "Add the language under Settings > General > Keyboard > Dictation.")
+        note("Listening in \(usedName)", "On-device speech recognition is not installed for \(ownName). "
+             + "Add the language under Settings > General > Keyboard > Dictation.", symbol: "globe")
     }
 
-    private func note(_ text: String) {
-        chat?.messages.append(ChatMessage(role: .note, text: text))
+    private func note(_ title: String, _ message: String, symbol: String = "speaker.slash") {
+        notices.removeAll { $0.title == title }
+        notices.append(Notice(symbol: symbol, title: title, message: message))
+    }
+
+    func dismissNotice(_ id: Notice.ID) {
+        notices.removeAll { $0.id == id }
+    }
+
+    func clearNotices() {
+        notices = []
     }
 }
 
