@@ -10,7 +10,7 @@ final class TensorFoldIPadTests: XCTestCase {
     func testThirteenInchPortraitAndLandscapeShowNativeWorkspace() throws {
         let app = try launchIPad()
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft, .portraitUpsideDown, .landscapeRight] {
-            rotate(orientation, app: app)
+            try rotate(orientation, app: app)
             let conversation = element("tf.conversation", in: app)
             let composer = element("tf.composer", in: app)
             XCTAssertTrue(waitUntilHittable(composer))
@@ -43,7 +43,7 @@ final class TensorFoldIPadTests: XCTestCase {
         XCTAssertTrue(draft.hasSuffix(" kept on iPad"))
         let offset = message.frame.minY - conversation.frame.minY
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
-            rotate(orientation, app: app)
+            try rotate(orientation, app: app)
             XCTAssertTrue(waitUntilHittable(message))
             XCTAssertEqual(composer.value as? String, draft)
             // Both full-size orientations use the same line width, so no reflow tolerance is needed.
@@ -61,10 +61,12 @@ final class TensorFoldIPadTests: XCTestCase {
         let memory = element("tf.memory", in: app)
         let composer = element("tf.composer", in: app)
         try requireHittable(memory, "Memory list")
-        XCTAssertTrue(waitUntilHittable(composer))
-        XCTAssertFalse(app.buttons["tf.assistant.memoryTab"].exists)
+        try requireHittable(composer, "composer")
+        guard !app.buttons["tf.assistant.memoryTab"].exists else {
+            throw TFUIFailure("memory tab shown on a workspace iPad")
+        }
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Memory 10 ·")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: TFUI.patience))
+        guard row.waitForExistence(timeout: TFUI.patience) else { throw TFUIFailure("memory 10 row did not appear") }
         bringNearTop(row, in: memory)
         try requireHittable(row, "memory 10")
         let offset = row.frame.minY - memory.frame.minY
@@ -73,15 +75,15 @@ final class TensorFoldIPadTests: XCTestCase {
         try tapWhenReady(editor, "memory editor")
         editor.typeText(" — edited on iPad")
         let text = try requireText(of: editor, "memory editor")
-        rotate(.landscapeLeft, app: app)
-        XCTAssertTrue(waitUntilHittable(editor))
-        XCTAssertEqual(editor.value as? String, text)
+        try rotate(.landscapeLeft, app: app)
+        try requireHittable(editor, "memory editor after rotation")
+        guard editor.value as? String == text else { throw TFUIFailure("memory editor text changed on rotation") }
         try tapWhenReady(app.buttons["Cancel"], "editor Cancel")
         try requireHittable(row, "memory 10 after the editor closed")
         XCTAssertTrue(row.isSelected)
         let conversation = element("tf.conversation", in: app)
         XCTAssertLessThanOrEqual(conversation.frame.maxX, memory.frame.minX)
-        rotate(.portrait, app: app)
+        try rotate(.portrait, app: app)
         try requireHittable(row, "memory 10 back in portrait")
         XCTAssertTrue(row.isSelected)
         XCTAssertEqual(row.frame.minY - memory.frame.minY, offset, accuracy: 2)
@@ -125,19 +127,21 @@ final class TensorFoldIPadTests: XCTestCase {
               [1366.0, 1376.0].contains(Double(max(size.width, size.height))) else {
             throw XCTSkip("Requires a full-size 13-inch iPad window; got \(size).")
         }
-        assertReadout("tf.workspace", in: app, is: "expanded", "iPad")
+        try requireReadout("tf.workspace", in: app, is: "expanded", "iPad")
         return app
         #endif
     }
 
     @MainActor
-    private func rotate(_ orientation: UIDeviceOrientation, app: XCUIApplication) {
+    private func rotate(_ orientation: UIDeviceOrientation, app: XCUIApplication) throws {
         XCUIDevice.shared.orientation = orientation
         Thread.sleep(forTimeInterval: TFUI.settle)
-        assertReadout("tf.layout", in: app, is: orientation.isLandscape ? "landscape" : "portrait", "iPad rotation")
-        assertReadout("tf.workspace", in: app, is: "expanded", "iPad rotation")
-        let size = app.windows.firstMatch.frame.size
-        XCTAssertEqual(size.width > size.height, orientation.isLandscape, "iPad rotation: window is \(size)")
+        try requireReadout("tf.layout", in: app, is: orientation.isLandscape ? "landscape" : "portrait", "iPad rotation")
+        try requireReadout("tf.workspace", in: app, is: "expanded", "iPad rotation")
+        let sizes = app.windows.allElementsBoundByIndex.map(\.frame.size)
+        guard sizes.contains(where: { ($0.width > $0.height) == orientation.isLandscape }) else {
+            throw TFUIFailure("iPad rotation: no window matches \(orientation.rawValue), windows \(sizes)")
+        }
     }
 
     @MainActor

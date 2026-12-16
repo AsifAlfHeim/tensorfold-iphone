@@ -35,7 +35,7 @@ struct DuoPosture {
 struct TFUIFailure: Error, CustomStringConvertible {
     let description: String
 
-    init(_ message: String, file: StaticString, line: UInt) {
+    init(_ message: String, file: StaticString = #filePath, line: UInt = #line) {
         description = "\(message) (\(file):\(line))"
     }
 }
@@ -171,6 +171,27 @@ extension XCTestCase {
         let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: readout)
         _ = XCTWaiter().wait(for: [shows], timeout: TFUI.patience)
         XCTAssertEqual(readout.value as? String, expected, "\(context): \(identifier)", file: file, line: line)
+    }
+
+    /// Throwing counterpart of `assertReadout` for tests with `continueAfterFailure = false`.
+    @MainActor
+    @discardableResult
+    func requireReadout(_ identifier: String, in app: XCUIApplication, is expected: String, _ context: String,
+                        file: StaticString = #filePath, line: UInt = #line) throws -> XCUIElement {
+        let matches = app.descendants(matching: .any).matching(identifier: identifier)
+        let readout = matches.firstMatch
+        guard readout.waitForExistence(timeout: TFUI.patience) else {
+            throw TFUIFailure("\(context): \(identifier) not found", file: file, line: line)
+        }
+        let shows = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: readout)
+        _ = XCTWaiter().wait(for: [shows], timeout: TFUI.patience)
+        guard matches.count == 1 else {
+            throw TFUIFailure("\(context): \(matches.count) matches for \(identifier)", file: file, line: line)
+        }
+        guard readout.value as? String == expected else {
+            throw TFUIFailure("\(context): \(identifier) is \(String(describing: readout.value)), expected \(expected)", file: file, line: line)
+        }
+        return readout
     }
 
     /// Whether the element can take a touch now. A missing element or one without a frame is answered from a
