@@ -319,10 +319,7 @@ final class VoiceChat: NSObject, ObservableObject {
     /// synthesizer accepted a sentence and never began it.
     private func checkAudible(voiceName: String) {
         let session = AVAudioSession.sharedInstance()
-        if session.outputVolume < 0.05, !notedVolume {
-            notedVolume = true
-            note("Volume is at zero", "Raise it with the side buttons.")
-        }
+        if session.outputVolume < 0.05 { noteZeroVolume() }
         let turn = turnID
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(5))
@@ -331,6 +328,12 @@ final class VoiceChat: NSObject, ObservableObject {
             EventLog.add("voice: did not start within 5 s")
             self.note("The voice did not start", "Output: \(route.isEmpty ? "none" : route), volume \(Int(session.outputVolume * 100))%, voice \(voiceName).")
         }
+    }
+
+    func noteZeroVolume() {
+        guard !notedVolume else { return }
+        notedVolume = true
+        note("Volume is at zero", "Raise it with the side buttons.")
     }
 
     /// Barge-in / mute: cuts speech immediately and skips the rest of the current answer.

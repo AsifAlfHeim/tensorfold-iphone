@@ -26,6 +26,7 @@ so the launch argument does nothing there.
   `none` without a hinge). SwiftUI's `DeviceHinge` gives the status only, so `tf.hinge` is derived from the posture
   the app settled on (`TFPlaceState.posture`, half open after its 0.6 s hold): it shows what the layout used.
 - Always there: `tf.conversation` (the conversation's scroll view) and `tf.composer` (the text field).
+- Add `-tfUIDemoBanners` to seed the heat, low-memory, and zero-volume notices without changing system settings.
 
 ## Engine library in the Simulator
 
@@ -50,17 +51,24 @@ the hinge angle, `tf.hinge`, `tf.layout`, and a screenshot. Never simctl fold/ro
 |---|---|---|---|---|---|
 | closed-portrait | 0 | portrait | 466 x 678 | 1@0 | compact |
 | closed-landscape | 0 | landscapeLeft | 678 x 466 | 1@0 | compact |
-| tabletop | pi/2 | landscapeLeft | 669 x 951 | 2@1 | tabletop |
-| book | pi/2 | portrait | 951 x 669 | 2@1 | landscape |
+| tabletop | pi/2 | portrait | 951 x 669 | 2@1 | landscape |
+| book | pi/2 | landscapeLeft | 669 x 951 | 2@1 | tabletop |
 | open-landscape | pi | portrait | 951 x 669 | 3@3 | landscape |
 | open-portrait | pi | landscapeLeft | 669 x 951 | 3@3 | portrait |
 
 The inner display's fold crosses the long side of the window. The wide half-open window has a vertical fold and uses the
 landscape arrangement with a book split. The tall half-open window has a horizontal fold and uses tabletop.
-`testBothHalfOpenPostures` visits both in one launch and attaches `halfopen-book-951x669` and `halfopen-tabletop-669x951`.
+The test and attachment names use the locked posture labels above.
+`testBothHalfOpenPostures` visits both in one launch and attaches `halfopen-tabletop-951x669` and `halfopen-book-669x951`.
 
 Hinge API use is behind `#available(iOS 27.3, *)` (XCUIHinge is new in Xcode 27.3). Without a hinge
 (`XCUIDevice.shared.hinge == nil`) or before iOS 27.3 the tests throw `XCTSkip`.
+
+## Floating banners (`TensorFoldBannerTests`)
+
+One test per row of the locked Duo matrix. Each checks the window and hinge readouts, captures all three banners in
+`banners-<posture>`, and taps each close button. The transcript frame must match before and after every dismissal,
+and dismissing one banner must keep the others visible.
 
 ## Place (`TensorFoldPlaceTests`)
 

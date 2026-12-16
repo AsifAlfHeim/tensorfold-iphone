@@ -20,8 +20,11 @@ final class TensorFoldAvatarTests: XCTestCase {
         app.buttons["tf.assistant.memoryTab"].tap()
         XCTAssertTrue(waitUntilHittable(element("tf.memory", in: app)))
         app.buttons["tf.assistant.chatTab"].tap()
-        for posture in [DuoPosture.openPortrait, .openLandscape, .tabletop, .closedPortrait] {
+        for posture in [DuoPosture.openPortrait, .openLandscape, .book, .closedPortrait] {
             go(to: posture)
+            assertWindow(app, is: posture)
+            try assertHingeAngle(posture)
+            assertReadout("tf.hinge", in: app, is: posture.hinge, posture.name)
             assertReadout("tf.layout", in: app, is: posture.layout, "Avatar layout")
             XCTAssertEqual(toggle.value as? String, "Avatar on")
             XCTAssertTrue(element("tf.conversation", in: app).exists)

@@ -13,11 +13,12 @@ struct TFConversationPane: View {
     private static let placeholderID = UUID()
     @ObservedObject private var chat: ChatSession
     @ObservedObject private var voice: VoiceChat
-    @State private var hasMemoryWarning = false
+    @State private var hasMemoryWarning = TFUITesting.showsBanners
     /// Closing the heat banner hides it until the thermal state changes.
     @State private var heatDismissed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var thermalState = ProcessInfo.processInfo.thermalState
+    @State private var thermalState: ProcessInfo.ThermalState = TFUITesting.showsBanners ? .serious
+        : TFUITesting.isOn ? .nominal : ProcessInfo.processInfo.thermalState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.tfUsesDenseCards) private var usesDenseCards
 
@@ -54,11 +55,11 @@ struct TFConversationPane: View {
                 }
             }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-            hasMemoryWarning = true
+            if !TFUITesting.isOn { hasMemoryWarning = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)
             .receive(on: RunLoop.main)) { _ in
-            thermalState = ProcessInfo.processInfo.thermalState
+            if !TFUITesting.isOn { thermalState = ProcessInfo.processInfo.thermalState }
         }
         .onChange(of: thermalState) { _, _ in heatDismissed = false }
         .onChange(of: showsHeat) { _, shown in
@@ -74,7 +75,7 @@ struct TFConversationPane: View {
             if empty { voice.clearNotices() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { thermalState = ProcessInfo.processInfo.thermalState }
+            if !TFUITesting.isOn, phase == .active { thermalState = ProcessInfo.processInfo.thermalState }
         }
         .onChange(of: chat.phase) { _, phase in
             if phase == .loading { hasMemoryWarning = false }

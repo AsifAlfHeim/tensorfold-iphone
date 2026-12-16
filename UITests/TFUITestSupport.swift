@@ -16,12 +16,10 @@ struct DuoPosture {
                                            window: CGSize(width: 466, height: 678), hinge: "1@0", layout: "compact")
     static let closedLandscape = DuoPosture(name: "closed-landscape", angle: 0, orientation: .landscapeLeft,
                                             window: CGSize(width: 678, height: 466), hinge: "1@0", layout: "compact")
-    /// Half open with the fold left to right.
-    static let tabletop = DuoPosture(name: "tabletop", angle: Double.pi / 2, orientation: .landscapeLeft,
-                                     window: CGSize(width: 669, height: 951), hinge: "2@1", layout: "tabletop")
-    /// Half open with the fold top to bottom.
-    static let book = DuoPosture(name: "book", angle: Double.pi / 2, orientation: .portrait,
-                                 window: CGSize(width: 951, height: 669), hinge: "2@1", layout: "landscape")
+    static let tabletop = DuoPosture(name: "tabletop", angle: Double.pi / 2, orientation: .portrait,
+                                     window: CGSize(width: 951, height: 669), hinge: "2@1", layout: "landscape")
+    static let book = DuoPosture(name: "book", angle: Double.pi / 2, orientation: .landscapeLeft,
+                                 window: CGSize(width: 669, height: 951), hinge: "2@1", layout: "tabletop")
     static let openLandscape = DuoPosture(name: "open-landscape", angle: Double.pi, orientation: .portrait,
                                           window: CGSize(width: 951, height: 669), hinge: "3@3", layout: "landscape")
     static let openPortrait = DuoPosture(name: "open-portrait", angle: Double.pi, orientation: .landscapeLeft,
@@ -42,9 +40,9 @@ enum TFUI {
 
 extension XCTestCase {
     @MainActor
-    func launchDemoApp() -> XCUIApplication {
+    func launchDemoApp(arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments.append(TFUI.launchArgument)
+        app.launchArguments += [TFUI.launchArgument] + arguments
         app.launch()
         return app
     }

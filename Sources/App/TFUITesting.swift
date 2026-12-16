@@ -8,12 +8,15 @@ import SwiftUI
 /// release build `isOn` is always false, whatever the launch arguments say.
 enum TFUITesting {
     static let argument = "-tfUITesting"
+    static let bannersArgument = "-tfUIDemoBanners"
 
     #if DEBUG
     static let isOn = ProcessInfo.processInfo.arguments.contains(argument)
     #else
     static let isOn = false
     #endif
+
+    static let showsBanners = isOn && ProcessInfo.processInfo.arguments.contains(bannersArgument)
 
     static let messageCount = 40
     static let draft = "Draft from the UI test"

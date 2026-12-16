@@ -165,8 +165,7 @@ struct TFNotice: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss")
-            .accessibilityHint(title)
+            .accessibilityLabel("Dismiss \(title)")
         }
         .padding(.leading, TFSpace.x4)
         .background(TFTheme.surfaceRaised.opacity(0.72), in: shape)

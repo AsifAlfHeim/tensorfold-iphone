@@ -67,6 +67,7 @@ final class AppModel: ObservableObject {
             chat.status = TFUITesting.status
             chat.phase = .ready
             composer.text = TFUITesting.draft
+            if TFUITesting.showsBanners { voice.noteZeroVolume() }
             return
         }
         chat.load()

@@ -21,7 +21,7 @@ final class TensorFoldPostureTests: XCTestCase {
         let app = launchDemoApp()
         defer { restoreClosedPortrait() }
 
-        let visits: [(DuoPosture, String)] = [(.book, "halfopen-book-951x669"), (.tabletop, "halfopen-tabletop-669x951")]
+        let visits: [(DuoPosture, String)] = [(.tabletop, "halfopen-tabletop-951x669"), (.book, "halfopen-book-669x951")]
         for (posture, screenshot) in visits {
             go(to: posture)
             assertWindow(app, is: posture)
