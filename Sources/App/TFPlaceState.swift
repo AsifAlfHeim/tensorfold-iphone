@@ -78,7 +78,7 @@ final class TFComposerState: ObservableObject {
 
     /// Once, when editing begins after such a change. Every other caret is the user's and stays where it is.
     func editingBegan(in field: UIResponder & UITextInput) {
-        guard caretBelongsAtEnd, field.isFirstResponder,
+        guard isFocused, caretBelongsAtEnd, field.isFirstResponder,
               let all = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument),
               field.text(in: all) == text else { return }
         caretBelongsAtEnd = false

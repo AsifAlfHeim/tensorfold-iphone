@@ -7,7 +7,16 @@ final class TFReadingPosition {
     private var restoreTask: Task<Void, Never>?
 
     func record(_ sample: TFScrollSample, viewport: Namespace.ID, proxy: ScrollViewProxy) {
-        guard let content = sample.content, content.viewportHeight > 0, content.flow.width > 0 else { return }
+        guard let content = sample.content else { return }
+        guard content.viewportHeight > 0, content.flow.width > 0 else {
+            // A pane can disappear behind the keyboard, then come back with the same dimensions.
+            // Its scroll view may have clamped to a new offset while it had no visible room.
+            if self.viewport == viewport {
+                restoreTask?.cancel()
+                self.viewport = nil
+            }
+            return
+        }
         let replacingViewport = self.viewport != viewport
         if replacingViewport {
             restoreTask?.cancel()

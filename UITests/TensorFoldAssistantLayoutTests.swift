@@ -14,6 +14,7 @@ final class TensorFoldAssistantLayoutTests: XCTestCase {
 
         assertWindow(app, is: .closedPortrait)
         try assertHingeAngle(.closedPortrait)
+        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "Assistant cover")
         assertReadout("tf.layout", in: app, is: "compact", "Assistant cover")
         app.buttons["tf.assistant.open"].tap()
 
@@ -47,6 +48,7 @@ final class TensorFoldAssistantLayoutTests: XCTestCase {
         defer { restoreClosedPortrait() }
 
         assertWindow(app, is: .closedPortrait)
+        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "Assistant cover")
         app.buttons["tf.assistant.open"].tap()
         let composer = element("tf.composer", in: app)
         XCTAssertTrue(waitUntilHittable(composer))
@@ -72,6 +74,7 @@ final class TensorFoldAssistantLayoutTests: XCTestCase {
         go(to: .openLandscape)
         assertWindow(app, is: .openLandscape)
         try assertHingeAngle(.openLandscape)
+        assertReadout("tf.hinge", in: app, is: DuoPosture.openLandscape.hinge, "Assistant inner display")
         assertReadout("tf.layout", in: app, is: "landscape", "Assistant inner display")
         XCTAssertTrue(waitUntilHittable(memory))
         XCTAssertTrue(waitUntilHittable(composer))
@@ -85,6 +88,7 @@ final class TensorFoldAssistantLayoutTests: XCTestCase {
         go(to: .closedPortrait)
         assertWindow(app, is: .closedPortrait)
         try assertHingeAngle(.closedPortrait)
+        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "Assistant cover")
         XCTAssertTrue(waitUntilHittable(row))
         XCTAssertTrue(row.isSelected)
         XCTAssertEqual(row.frame.minY - memory.frame.minY, coverOffset, accuracy: 8)
@@ -92,6 +96,50 @@ final class TensorFoldAssistantLayoutTests: XCTestCase {
         app.buttons["tf.assistant.chatTab"].tap()
         XCTAssertTrue(waitUntilHittable(composer))
         XCTAssertEqual(composer.value as? String, draft)
+    }
+
+    @MainActor
+    func testOpenMemoryEditorAndSelectionSurviveFolding() throws {
+        try requireHinge()
+        restoreClosedPortrait()
+        let app = launchDemoApp()
+        defer { restoreClosedPortrait() }
+        app.buttons["tf.assistant.open"].tap()
+        app.buttons["tf.assistant.memoryTab"].tap()
+
+        let memory = element("tf.memory", in: app)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Memory 10 ·")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: TFUI.patience))
+        bringNearTop(row, in: memory)
+        XCTAssertTrue(waitUntilHittable(row))
+        let offset = row.frame.minY - memory.frame.minY
+        let original = row.label
+        row.tap()
+
+        let editor = app.textViews["tf.memory.text"]
+        XCTAssertTrue(waitUntilHittable(editor))
+        editor.tap()
+        editor.typeText(" unsaved through folding")
+        let draft = try XCTUnwrap(editor.value as? String)
+        XCTAssertTrue(draft.contains("unsaved through folding"))
+
+        let visits: [DuoPosture] = [.closedPortrait, .openLandscape, .tabletop, .book, .closedPortrait]
+        for (index, posture) in visits.enumerated() {
+            go(to: posture)
+            assertWindow(app, is: posture)
+            try assertHingeAngle(posture)
+            assertReadout("tf.editor.hinge", in: app, is: posture.hinge, posture.name)
+            XCTAssertTrue(waitUntilHittable(editor))
+            XCTAssertEqual(editor.value as? String, draft)
+            attachScreenshot("memory-editor-\(index + 1)-\(posture.name)")
+        }
+
+        app.buttons["Cancel"].tap()
+        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "After closing the editor")
+        XCTAssertTrue(waitUntilHittable(row))
+        XCTAssertTrue(row.isSelected)
+        XCTAssertEqual(row.label, original)
+        XCTAssertEqual(row.frame.minY - memory.frame.minY, offset, accuracy: 8)
     }
 
     @MainActor

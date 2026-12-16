@@ -122,7 +122,7 @@ struct TFComposerBar: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)
             .merge(with: NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification))) { note in
-            guard let field = note.object as? (UIResponder & UITextInput) else { return }
+            guard isVisible, let field = note.object as? (UIResponder & UITextInput) else { return }
             // After UIKit and SwiftUI have both finished placing the caret for this focus change.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [composer] in composer.editingBegan(in: field) }
         }

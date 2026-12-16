@@ -282,8 +282,8 @@ struct ContentView: View {
                 .sheet(isPresented: $place.showAbout) {
                     AboutView(downloads: downloads)
                 }
-                .sheet(item: $memory.editor) { item in
-                    TFMemoryEditor(memory: memory, item: item)
+                .sheet(item: $memory.editor) { editor in
+                    TFMemoryEditor(memory: memory, editor: editor, place: place)
                 }
                 .alert("Memory", isPresented: memoryAlert) {
                     Button("OK") { memory.alert = nil }

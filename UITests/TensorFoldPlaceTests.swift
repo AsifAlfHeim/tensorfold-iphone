@@ -1,7 +1,6 @@
 import XCTest
 
-/// Type and scroll on the folded cover screen, then go through open landscape, folded portrait and tabletop.
-/// The draft and reading position must survive the display handoffs.
+/// Type, select text and scroll on the cover screen, then visit both displays and both half-open orientations.
 final class TensorFoldPlaceTests: XCTestCase {
     /// A message in the middle of the 40-message demo conversation.
     private let middle = 20
@@ -19,6 +18,8 @@ final class TensorFoldPlaceTests: XCTestCase {
         let app = launchDemoApp()
         defer { restoreClosedPortrait() }
         assertWindow(app, is: .closedPortrait)
+        try assertHingeAngle(.closedPortrait)
+        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "start")
         assertReadout("tf.layout", in: app, is: DuoPosture.closedPortrait.layout, "start")
 
         // Scroll with the whole cover display available, then type while the reading position is visible.
@@ -34,13 +35,19 @@ final class TensorFoldPlaceTests: XCTestCase {
         composer.tap()
         composer.typeText(" kept across folds")
         let draft = composer.value as? String ?? ""
-        XCTAssertTrue(draft.contains("kept across folds"), "typing did not reach the draft: \(draft)")
+        XCTAssertTrue(draft.hasSuffix("kept across folds"), "typing did not reach the draft: \(draft)")
+        for _ in "folds" {
+            composer.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: .shift)
+        }
         XCTAssertTrue(waitUntilHittable(message), "the keyboard covered demo message \(middle)")
         attachScreenshot("place-start")
 
         continueAfterFailure = true
+        let coverOffset = message.frame.minY - conversation.frame.minY
         var landscapeOffset: CGFloat?
-        for (index, posture) in [DuoPosture.openLandscape, .closedPortrait, .tabletop, .openLandscape].enumerated() {
+        let visits: [DuoPosture] = [.openLandscape, .tabletop, .book, .openPortrait, .closedLandscape,
+                                    .closedPortrait, .openLandscape, .closedPortrait]
+        for (index, posture) in visits.enumerated() {
             go(to: posture)
             assertWindow(app, is: posture)
             try assertHingeAngle(posture)
@@ -48,6 +55,10 @@ final class TensorFoldPlaceTests: XCTestCase {
             assertReadout("tf.layout", in: app, is: posture.layout, posture.name)
             XCTAssertTrue(waitUntilHittable(message), "\(posture.name): demo message \(middle) is no longer on screen")
             XCTAssertEqual(composer.value as? String, draft, "\(posture.name): the draft changed")
+            if posture.name == DuoPosture.closedPortrait.name {
+                XCTAssertEqual(message.frame.minY - conversation.frame.minY, coverOffset, accuracy: 8,
+                               "Reading position changed after returning to the cover")
+            }
             if posture.name == DuoPosture.openLandscape.name {
                 let offset = message.frame.minY - conversation.frame.minY
                 if let landscapeOffset {
@@ -58,6 +69,9 @@ final class TensorFoldPlaceTests: XCTestCase {
             }
             attachScreenshot("place-\(index + 1)-\(posture.name)")
         }
+        // Replacing only the selected word verifies the same caret and selection after both display handoffs.
+        composer.typeText("layouts")
+        XCTAssertEqual(composer.value as? String, String(draft.dropLast("folds".count)) + "layouts")
     }
 
     /// Positions the message near the top so it still fits when the keyboard appears. Short drags prevent a fling.

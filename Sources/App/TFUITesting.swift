@@ -53,20 +53,28 @@ struct TFUITestReadouts: View {
     var body: some View {
         if TFUITesting.isOn {
             VStack(spacing: 0) {
-                readout("tf.layout", layout.rawValue)
-                readout("tf.hinge", posture?.accessibilityCode ?? "none")
-                readout("tf.workspace", workspace ? "expanded" : "standard")
+                TFUITestReadout(id: "tf.layout", value: layout.rawValue)
+                TFUITestReadout(id: "tf.hinge", value: posture?.accessibilityCode ?? "none")
+                TFUITestReadout(id: "tf.workspace", value: workspace ? "expanded" : "standard")
             }
             .allowsHitTesting(false)
         }
     }
+}
 
-    private func readout(_ id: String, _ value: String) -> some View {
-        Color.clear
-            .frame(width: 4, height: 4)
-            .accessibilityElement()
-            .accessibilityIdentifier(id)
-            .accessibilityLabel(id)
-            .accessibilityValue(value)
+struct TFUITestReadout: View {
+    let id: String
+    let value: String
+
+    var body: some View {
+        if TFUITesting.isOn {
+            Color.clear
+                .frame(width: TFSpace.x1, height: TFSpace.x1)
+                .accessibilityElement()
+                .accessibilityIdentifier(id)
+                .accessibilityLabel(id)
+                .accessibilityValue(value)
+                .allowsHitTesting(false)
+        }
     }
 }

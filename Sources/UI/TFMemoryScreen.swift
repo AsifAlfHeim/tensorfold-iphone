@@ -199,41 +199,33 @@ struct TFMemoryScreen: View {
 
 struct TFMemoryEditor: View {
     @ObservedObject var memory: MemoryLibrary
-    @State private var draft: MemoryItem
-    private let original: MemoryItem
-    private let isExisting: Bool
-
-    init(memory: MemoryLibrary, item: MemoryItem) {
-        self.memory = memory
-        self.original = item
-        self.isExisting = memory.items.contains(where: { $0.id == item.id })
-        _draft = State(initialValue: item)
-    }
+    @ObservedObject var editor: MemoryLibrary.Editor
+    @ObservedObject var place: TFPlaceState
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Memory text") {
-                    TextEditor(text: $draft.text)
+                    TextEditor(text: $editor.draft.text)
                         .frame(minHeight: 132)
                         .accessibilityLabel("Memory text")
                         .accessibilityIdentifier("tf.memory.text")
-                    if draft.text.count > MemoryItem.maximumTextLength {
+                    if editor.draft.text.count > MemoryItem.maximumTextLength {
                         Text("Use at most \(MemoryItem.maximumTextLength) characters.")
                             .foregroundStyle(TFTheme.textSoft)
                     }
                 }
-                Picker("Kind", selection: $draft.kind) {
+                Picker("Kind", selection: $editor.draft.kind) {
                     ForEach(MemoryItem.Kind.allCases) { kind in
                         Label(kind.displayName, systemImage: kind.icon).tag(kind)
                     }
                 }
-                Toggle("Pinned", isOn: $draft.pinned)
+                Toggle("Pinned", isOn: $editor.draft.pinned)
                 if let alert = memory.alert {
                     Text(alert).foregroundStyle(.red)
                 }
             }
-            .navigationTitle(isExisting ? "Edit Memory" : "Add Memory")
+            .navigationTitle(editor.isExisting ? "Edit Memory" : "Add Memory")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -243,12 +235,15 @@ struct TFMemoryEditor: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { memory.save(draft) }
-                        .disabled(!draft.canSave)
+                    Button("Save") { memory.save(editor.draft) }
+                        .disabled(!editor.draft.canSave)
                 }
             }
         }
-        .interactiveDismissDisabled(draft != original)
+        .overlay(alignment: .topLeading) {
+            TFUITestReadout(id: "tf.editor.hinge", value: place.posture?.accessibilityCode ?? "none")
+        }
+        .interactiveDismissDisabled(editor.draft != editor.original)
     }
 }
 

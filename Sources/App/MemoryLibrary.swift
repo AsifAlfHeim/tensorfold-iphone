@@ -3,9 +3,24 @@ import Foundation
 
 @MainActor
 final class MemoryLibrary: ObservableObject {
+    @MainActor
+    final class Editor: ObservableObject, Identifiable {
+        let id: UUID
+        let original: MemoryItem
+        let isExisting: Bool
+        @Published var draft: MemoryItem
+
+        init(_ item: MemoryItem, isExisting: Bool) {
+            id = item.id
+            original = item
+            draft = item
+            self.isExisting = isExisting
+        }
+    }
+
     @Published private(set) var items: [MemoryItem] = []
     @Published private(set) var hasLoaded = false
-    @Published var editor: MemoryItem?
+    @Published var editor: Editor?
     @Published private(set) var selectedID: UUID?
     @Published var alert: String?
 
@@ -28,12 +43,12 @@ final class MemoryLibrary: ObservableObject {
     }
 
     func add(text: String = "", kind: MemoryItem.Kind = .note) {
-        editor = MemoryItem(text: text, kind: kind)
+        editor = Editor(MemoryItem(text: text, kind: kind), isExisting: false)
     }
 
     func edit(_ item: MemoryItem) {
         selectedID = item.id
-        editor = item
+        editor = Editor(item, isExisting: true)
     }
 
     func save(_ item: MemoryItem) {
