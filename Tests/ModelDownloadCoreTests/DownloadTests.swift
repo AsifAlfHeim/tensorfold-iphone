@@ -5,7 +5,7 @@ import XCTest
 /// an empty one, and one of 200 MB of random bytes. The manifest is written by scripts/make_manifest.py, so that
 /// script is tested here too. Nothing leaves this machine.
 ///
-/// Set TF_TEST_SCRATCH to choose where the files go, TF_TEST_PYTHON for another interpreter.
+/// Set TF_TEST_SCRATCH to choose where the files go, TF_PYTHON to choose a Python 3 executable.
 final class DownloadTests: XCTestCase {
     static let revision = "0123456789abcdef0123456789abcdef01234567"
     static let bigName = "weights/big-00001.bin"
@@ -16,10 +16,35 @@ final class DownloadTests: XCTestCase {
     static var source: URL!
     static var manifest: ModelManifest!
     static var repo: URL { URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent() }
-    static var python: String { ProcessInfo.processInfo.environment["TF_TEST_PYTHON"] ?? "/opt/homebrew/bin/python3.13" }
+    private static var fixtureError: Error?
+    private static let python = Python.find()
+
+    private struct Python {
+        let executable: String
+        var prefix: [String] = []
+
+        static func find() -> Self? {
+            var candidates: [Self] = []
+            let environment = ProcessInfo.processInfo.environment
+            if let override = environment["TF_PYTHON"], !override.isEmpty {
+                candidates.append(override.contains("/")
+                    ? Self(executable: override)
+                    : Self(executable: "/usr/bin/env", prefix: [override]))
+            }
+            candidates.append(Self(executable: "/usr/bin/env", prefix: ["python3"]))
+            candidates.append(Self(executable: "/usr/bin/xcrun", prefix: ["python3"]))
+            return candidates.first { candidate in
+                let probe = ["-I", "-c", "import sys; sys.exit(sys.version_info.major != 3)"]
+                return (try? DownloadTests.run(candidate.executable, candidate.prefix + probe).status) == 0
+            }
+        }
+
+        func arguments(_ args: [String]) -> [String] { prefix + ["-I"] + args }
+    }
 
     override class func setUp() {
         super.setUp()
+        guard let python else { return }
         do {
             let base = ProcessInfo.processInfo.environment["TF_TEST_SCRATCH"].map { URL(fileURLWithPath: $0) }
                 ?? FileManager.default.temporaryDirectory
@@ -47,22 +72,25 @@ final class DownloadTests: XCTestCase {
             try out.close()
 
             let manifestURL = root.appendingPathComponent("demo.manifest.json")
-            let made = try run(python, ["-I", repo.appendingPathComponent("scripts/make_manifest.py").path,
+            let made = try run(python.executable, python.arguments([repo.appendingPathComponent("scripts/make_manifest.py").path,
                                         "--model-dir", source.path, "--out", manifestURL.path,
                                         "--family", "demo", "--name", "Demo model", "--folder", "Demo-Model",
                                         "--repo", "test-owner/test-model", "--revision", revision,
                                         "--license-name", "Apache License 2.0", "--license-url", "https://www.apache.org/licenses/LICENSE-2.0",
                                         "--attribution", "Random bytes made for a test.",
-                                        "--include", "*.json", "--include", "*.txt", "--include", "weights/*", "--include", "tokenizer-compat/*"])
-            guard made.status == 0 else { fatalError("make_manifest failed: \(made.output)") }
+                                        "--include", "*.json", "--include", "*.txt", "--include", "weights/*", "--include", "tokenizer-compat/*"]))
+            guard made.status == 0 else {
+                throw NSError(domain: "make_manifest.py", code: Int(made.status),
+                              userInfo: [NSLocalizedDescriptionKey: made.output])
+            }
             manifest = try ModelManifest.load(from: manifestURL)
         } catch {
-            fatalError("could not build the test model: \(error)")
+            fixtureError = error
         }
     }
 
     override class func tearDown() {
-        try? FileManager.default.removeItem(at: root)
+        if let root { try? FileManager.default.removeItem(at: root) }
         super.tearDown()
     }
 
@@ -95,10 +123,11 @@ final class DownloadTests: XCTestCase {
 
         init(root: URL, log: URL, _ flags: [String] = [], port: Int = 0) throws {
             logURL = log
-            process.executableURL = URL(fileURLWithPath: DownloadTests.python)
-            process.arguments = ["-I", DownloadTests.repo.appendingPathComponent("scripts/dev_range_server.py").path,
+            let python = try XCTUnwrap(DownloadTests.python)
+            process.executableURL = URL(fileURLWithPath: python.executable)
+            process.arguments = python.arguments([DownloadTests.repo.appendingPathComponent("scripts/dev_range_server.py").path,
                                  "--root", root.path, "--log", log.path, "--port", String(port), "--die-with-parent",
-                                 "--revision", DownloadTests.revision] + flags
+                                 "--revision", DownloadTests.revision] + flags)
             let pipe = Pipe()
             process.standardOutput = pipe
             try process.run()
@@ -109,7 +138,8 @@ final class DownloadTests: XCTestCase {
                 line += String(decoding: data, as: UTF8.self)
             }
             guard let n = Int(line.trimmingCharacters(in: .whitespacesAndNewlines).dropFirst(5)) else {
-                process.terminate()
+                if process.isRunning { process.terminate() }
+                process.waitUntilExit()
                 throw NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "server did not start: \(line)"])
             }
             self.port = n
@@ -146,19 +176,23 @@ final class DownloadTests: XCTestCase {
     var downloaders: [ModelDownloader] = []
     var dir: URL!
 
-    override func setUp() {
-        super.setUp()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
         continueAfterFailure = false
+        guard Self.python != nil else {
+            throw XCTSkip("Download integration tests need Python 3 (TF_PYTHON, /usr/bin/env python3, or xcrun python3).")
+        }
+        if let error = Self.fixtureError { throw error }
         dir = Self.root.appendingPathComponent(name.filter { $0.isLetter || $0.isNumber })
         try? FileManager.default.removeItem(at: dir)
-        try! FileManager.default.createDirectory(at: dir.appendingPathComponent("Documents"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Documents"), withIntermediateDirectories: true)
     }
 
     override func tearDown() {
         downloaders.forEach { $0.shutdown() }
         servers.forEach { $0.stop() }
         XCTAssertTrue(servers.allSatisfy { !$0.process.isRunning }, "every test server is stopped")
-        try? FileManager.default.removeItem(at: dir)
+        if let dir { try? FileManager.default.removeItem(at: dir) }
         super.tearDown()
     }
 
