@@ -108,6 +108,13 @@ final class VoiceChat: NSObject, ObservableObject {
         }
     }
 
+    /// Release the microphone and any local speech before a paired reply takes over audio.
+    func yieldToDuoLink() {
+        handsFree = false
+        finishListening(send: false, why: "paired reply")
+        if mode == .speaking || !pending.isEmpty { stopSpeaking() }
+    }
+
     /// A new answer is about to stream: drop what is left of the previous one and start clean.
     private func turnStarted() {
         if synthesizer.isSpeaking || !pending.isEmpty { stopSpeaking() }

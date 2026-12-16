@@ -12,9 +12,23 @@ struct ChatMessage: Identifiable {
 final class StopFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
+    private var linkPaused = false
     var isStopped: Bool {
         get { lock.lock(); defer { lock.unlock() }; return value }
         set { lock.lock(); value = newValue; lock.unlock() }
+    }
+
+    var isLinkPaused: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return linkPaused
+    }
+
+    func pauseForLink() {
+        lock.lock()
+        defer { lock.unlock() }
+        linkPaused = true
+        value = true
     }
 }
 
@@ -95,6 +109,9 @@ final class ChatSession: ObservableObject, AssistantEngine {
     var voiceBusy: (() -> Bool)?
     static let voiceTest = ProcessInfo.processInfo.environment["TF_VOICE_TEST"] != nil
     var onAssistantDone: (() -> Void)?
+    var onDuoLinkTurnStart: (() -> Bool)?
+    var onDuoLinkPiece: ((String) -> Void)?
+    var onDuoLinkTurnEnd: ((DuoLinkEnvelope.State) -> Void)?
 
     init() {
         let env = ProcessInfo.processInfo.environment
@@ -339,7 +356,8 @@ final class ChatSession: ObservableObject, AssistantEngine {
         turnStartedAt = Date()
         EventLog.add("turn start, prompt \(text.count) chars, message \(index)")
         let isAutochat = !isAssistant && autochatPrompt() != nil
-        if !isAssistant, !isAutochat || Self.voiceTest { onTurnStart?() }
+        let relayed = !isAutochat && onDuoLinkTurnStart?() == true
+        if !relayed, !isAssistant, !isAutochat || Self.voiceTest { onTurnStart?() }
 
         let flag = StopFlag()
         self.stopFlag = flag
@@ -354,17 +372,19 @@ final class ChatSession: ObservableObject, AssistantEngine {
                         }
                         self.messages[index].text += piece
                     }
-                    if !isAssistant { self.onAssistantPiece?(piece) }
+                    if relayed { self.onDuoLinkPiece?(piece) }
+                    else if !isAssistant { self.onAssistantPiece?(piece) }
                 }
                 return flag.isStopped
             }
             // While the answer is still being read out: what the next turn starts with, whatever is said.
-            if !isAutochat { self.primeLater(eng) }
+            if !isAutochat, !flag.isLinkPaused { self.primeLater(eng) }
             DispatchQueue.main.async {
                 let stopped = flag.isStopped
                 self.stopFlag = nil
                 self.phase = .ready
-                if !isAssistant { self.onAssistantDone?() }
+                if relayed { self.onDuoLinkTurnEnd?(stopped ? .cancelled : stats.rc == 0 ? .finished : .failed) }
+                else if !isAssistant { self.onAssistantDone?() }
                 EventLog.add("turn end, rc \(stats.rc) \(stats.errorName), prefill \(stats.promptTokens) tok" + String(format: " %.2f s, decode ", stats.prefillSeconds) + "\(stats.generatedTokens) tok" + String(format: " %.1f tok/s, stopped ", stats.decodeTokPerSec) + "\(stopped)")
                 // A stopped answer says so: a turn that ends after a word or two must not look like a hang.
                 if stopped, stats.rc == 0 { self.messages.append(ChatMessage(role: .note, text: "Stopped.")) }
@@ -410,6 +430,9 @@ final class ChatSession: ObservableObject, AssistantEngine {
             }
         }
     }
+
+    /// A foreground link stops at the next token boundary, keeping the resident engine and partial reply.
+    func pauseDuoLinkTurn() { stopFlag?.pauseForLink() }
 
     /// Stops the running answer. Returns false when the tap was ignored: the Stop button takes the place of the
     /// send arrow the moment a turn starts, so the second tap of a double tap would otherwise cut the answer off

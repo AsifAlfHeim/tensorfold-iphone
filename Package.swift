@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "LayoutCore", targets: ["LayoutCore"]),
         .library(name: "VoiceCore", targets: ["VoiceCore"]),
         .library(name: "MemoryCore", targets: ["MemoryCore"]),
+        .library(name: "DuoLinkCore", targets: ["DuoLinkCore"]),
         .executable(name: "tfdl", targets: ["tfdl"]),
     ],
     targets: [
@@ -17,6 +18,8 @@ let package = Package(
         .target(name: "LayoutCore", path: "Sources/Layout"),
         .target(name: "VoiceCore", path: "Sources/Voice/Core"),
         .target(name: "MemoryCore", path: "Sources/Memory"),
+        .target(name: "DuoLinkCore", path: "Sources/DuoLink/Core"),
+        .testTarget(name: "DuoLinkCoreTests", dependencies: ["DuoLinkCore"], path: "Tests/DuoLinkCoreTests"),
         .executableTarget(name: "tfdl", dependencies: ["ModelDownloadCore"], path: "Tools/tfdl"),
         .testTarget(name: "ModelDownloadCoreTests", dependencies: ["ModelDownloadCore", "tfdl"], path: "Tests/ModelDownloadCoreTests"),
         .testTarget(name: "LayoutCoreTests", dependencies: ["LayoutCore"], path: "Tests/LayoutCoreTests"),
