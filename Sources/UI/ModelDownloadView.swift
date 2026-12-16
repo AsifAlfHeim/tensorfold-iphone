@@ -8,8 +8,9 @@ struct TFCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpace.x2) {
             Text(title)
-                .font(TFType.label)
+                .font(TFType.title)
                 .foregroundStyle(TFTheme.lavender)
+                .accessibilityAddTraits(.isHeader)
             content
         }
         .tfCard()
@@ -80,6 +81,8 @@ struct ModelDownloadView: View {
                     }
                 }
                 .padding(TFSpace.x4)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
         }
         .navigationTitle(family.displayName)
@@ -109,7 +112,7 @@ struct ModelDownloadView: View {
                 ModelCreditsCard(manifest: manifest)
             }
         } else {
-            TFCard(title: "Not on this iPhone") {
+            TFCard(title: "Model needed") {
                 Text(family.missingModelHint).font(TFType.note).foregroundStyle(TFTheme.textSoft)
             }
         }
@@ -126,7 +129,7 @@ struct ModelDownloadView: View {
             TFFact(label: "Files", value: "\(manifest.files.count)")
             TFFact(label: "From", value: "huggingface.co/\(manifest.repo)")
         }
-        TFCard(title: "Space on this iPhone") {
+        TFCard(title: "Available storage") {
             switch space {
             case .fits(let needed, let free), .tooSmall(let needed, let free):
                 TFFact(label: "Free now", value: PlainFormat.bytes(free))
@@ -145,7 +148,7 @@ struct ModelDownloadView: View {
         TFCard(title: "Before you start") {
             Text("The download needs Wi-Fi and can take a long time, up to several hours on a slow line.")
             Text("It keeps going when you leave the app. If you swipe the app away, it waits until you open it again.")
-            Text("Keep the iPhone on its charger if you can.")
+            Text("Keep this device plugged in if you can.")
         }
         .font(TFType.note)
         .foregroundStyle(TFTheme.textSoft)
@@ -211,14 +214,8 @@ struct ModelDownloadView: View {
     // MARK: While it runs
 
     @ViewBuilder private func progress(_ s: ModelDownloader.Snapshot) -> some View {
-        TFCard(title: progressTitle(s.phase)) {
-            TFDownloadMeter(snapshot: s)
-            if let detail = progressLine(s) {
-                Text(detail)
-                    .font(TFType.note)
-                    .foregroundStyle(TFTheme.textSoft)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        TFCard(title: progressTitle(s)) {
+            TFDownloadActivity(snapshot: s)
             if s.phase == .downloading, let name = s.currentFile {
                 Text("File \(s.currentFileNumber) of \(s.fileCount): \(name)")
                     .font(TFType.caption)
@@ -226,11 +223,6 @@ struct ModelDownloadView: View {
                 Text("\(PlainFormat.bytes(s.currentFileBytes)) of \(PlainFormat.bytes(s.currentFileSize))")
                     .font(TFType.meta)
                     .foregroundStyle(TFTheme.textMuted)
-            }
-            if s.isStalled {
-                Text(s.allowCellular ? "No data is arriving. Check your connection." : "No data is arriving. The download waits for Wi-Fi.")
-                    .font(TFType.label)
-                    .foregroundStyle(TFTheme.hotpink)
             }
             if !s.isBusy { storageShortfall }
         }
@@ -261,9 +253,9 @@ struct ModelDownloadView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func progressTitle(_ phase: ModelDownloader.Phase) -> String {
-        switch phase {
-        case .downloading: return "Downloading"
+    private func progressTitle(_ snapshot: ModelDownloader.Snapshot) -> String {
+        switch snapshot.phase {
+        case .downloading: return snapshot.isStalled ? "Waiting for data" : "Downloading"
         case .checking: return "Checking the downloaded files"
         case .paused: return "Paused"
         case .failed: return "Stopped"
@@ -271,20 +263,10 @@ struct ModelDownloadView: View {
         }
     }
 
-    private func progressLine(_ s: ModelDownloader.Snapshot) -> String? {
-        switch s.phase {
-        case .downloading: return s.rateDescription
-        case .checking: return "Every file is checked before the model is used. This can take a few minutes."
-        case .paused: return "Nothing is downloaded while paused. What you have so far is kept."
-        case .failed(let why): return why + " What you have so far is kept."
-        case .idle, .installed: return nil
-        }
-    }
-
     // MARK: When it is there
 
     @ViewBuilder private var installed: some View {
-        TFCard(title: "On this iPhone") {
+        TFCard(title: "Installed on this device") {
             Text("\(family.displayName) is installed.")
                 .font(TFType.body.weight(.semibold))
                 .foregroundStyle(.white)
@@ -299,7 +281,7 @@ struct ModelDownloadView: View {
             let busy = chat.phase == .generating || chat.phase == .loading
             TFBigButton(title: "Delete model", filled: false) { confirmDelete = true }
                 .disabled(busy)
-                .confirmationDialog("Delete \(family.displayName) from this iPhone? You can download it again later.", isPresented: $confirmDelete, titleVisibility: .visible) {
+                .confirmationDialog("Delete \(family.displayName) from this device? You can download it again later.", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete model", role: .destructive) {
                         do {
                             try downloads.deleteModel(family)
@@ -326,28 +308,29 @@ struct ModelsSheet: View {
             ZStack {
                 TFTheme.bg.ignoresSafeArea()
                 ScrollView {
-                    VStack(spacing: 12) {
+                    VStack(spacing: TFSpace.x3) {
                         ForEach(ModelFamily.offered) { family in
                             NavigationLink {
                                 ModelDownloadView(family: family, chat: chat, downloads: downloads)
                             } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: TFSpace.x3) {
+                                    VStack(alignment: .leading, spacing: TFSpace.x1) {
                                         Text(family.displayName)
-                                            .font(.subheadline.weight(.semibold))
+                                            .font(TFType.title)
                                             .foregroundStyle(.white)
-                                        Text(chat.availableModels.contains(family) ? "On this iPhone" : "Not on this iPhone: \(downloads.pickerNote(family))")
-                                            .font(.caption)
+                                        Text(chat.availableModels.contains(family) ? "Installed" : downloads.pickerNote(family))
+                                            .font(TFType.note)
                                             .foregroundStyle(TFTheme.textMuted)
                                     }
-                                    Spacer()
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
+                                        .font(TFType.label)
                                         .foregroundStyle(TFTheme.textDim)
+                                        .accessibilityHidden(true)
                                 }
-                                .padding(14)
-                                .background(TFTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(TFTheme.border, lineWidth: 1))
+                                .tfCard()
+                                .contentShape(Rectangle())
+                                .accessibilityElement(children: .combine)
                             }
                             .buttonStyle(.plain)
                         }
@@ -356,7 +339,9 @@ struct ModelsSheet: View {
                             .foregroundStyle(TFTheme.textMuted)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(16)
+                    .padding(TFSpace.x4)
+                    .frame(maxWidth: 640)
+                    .frame(maxWidth: .infinity)
                 }
             }
             .navigationTitle("Models")

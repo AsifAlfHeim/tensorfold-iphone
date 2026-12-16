@@ -152,7 +152,7 @@ struct TFConversationPane: View {
                         .font(TFType.display)
                         .foregroundStyle(.white)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Type a message, use the microphone, or try a prompt below.")
+                    Text("Write a message or try one of these prompts.")
                         .font(TFType.body)
                         .foregroundStyle(TFTheme.textSoft)
                 }

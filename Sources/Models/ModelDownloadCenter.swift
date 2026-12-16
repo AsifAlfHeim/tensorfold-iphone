@@ -12,6 +12,7 @@ final class ModelDownloadCenter: ObservableObject {
     /// Goes up whenever a model folder appeared or went away, so the chat can look again.
     @Published private(set) var changes = 0
 
+    private var bundledManifests: [ModelFamily: ModelManifest] = [:]
     private var downloaders: [ModelFamily: ModelDownloader] = [:]
     private let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
 
@@ -37,6 +38,11 @@ final class ModelDownloadCenter: ObservableObject {
         for family in ModelFamily.offered {
             guard let url = Bundle.main.url(forResource: family.rawValue + ".manifest", withExtension: "json"),
                   let manifest = try? ModelManifest.load(from: url), manifest.family == family.rawValue else { continue }
+            bundledManifests[family] = manifest
+            if TFUITesting.isOn {
+                snapshots[family] = TFUITesting.downloadSnapshot(for: manifest)
+                continue
+            }
             var options = ModelDownloader.Options()
             options.baseURL = Self.baseURL
             options.continueOnRestore = !headless
@@ -68,9 +74,9 @@ final class ModelDownloadCenter: ObservableObject {
 
     // MARK: For the screens
 
-    var manifests: [ModelManifest] { ModelFamily.offered.compactMap { downloaders[$0]?.manifest } }
+    var manifests: [ModelManifest] { ModelFamily.offered.compactMap { bundledManifests[$0] } }
 
-    func manifest(_ family: ModelFamily) -> ModelManifest? { downloaders[family]?.manifest }
+    func manifest(_ family: ModelFamily) -> ModelManifest? { bundledManifests[family] }
 
     func snapshot(_ family: ModelFamily) -> ModelDownloader.Snapshot { snapshots[family] ?? ModelDownloader.Snapshot() }
 
@@ -78,13 +84,16 @@ final class ModelDownloadCenter: ObservableObject {
 
     /// The words after the model's name in the model picker when it is not on the phone.
     func pickerNote(_ family: ModelFamily) -> String {
-        guard downloaders[family] != nil else { return "not in Documents" }
+        guard manifest(family) != nil else { return "Not in Documents" }
         let snapshot = snapshot(family)
+        if snapshot.isStalled { return "Waiting for data" }
         switch snapshot.phase {
-        case .downloading, .checking: return "downloading, \(Int(snapshot.fraction * 100)) %"
-        case .paused: return "download paused"
-        case .failed: return "download stopped"
-        case .idle, .installed: return "download"
+        case .downloading: return "Downloading, \(TFFormat.percent(snapshot.fraction))"
+        case .checking: return "Checking download"
+        case .paused: return "Download paused"
+        case .failed: return "Download stopped"
+        case .idle: return "Download available"
+        case .installed: return "Download complete"
         }
     }
 
@@ -104,7 +113,7 @@ final class ModelDownloadCenter: ObservableObject {
 
     /// A model folder can be deleted from here unless its files sit loose at the top of Documents.
     func canDelete(_ family: ModelFamily) -> Bool {
-        guard let dir = ModelDiscovery.directory(for: family) else { return false }
+        guard !TFUITesting.isOn, let dir = ModelDiscovery.directory(for: family) else { return false }
         return dir.standardizedFileURL.path != documents.standardizedFileURL.path
     }
 

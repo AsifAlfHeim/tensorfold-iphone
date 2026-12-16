@@ -161,7 +161,7 @@ final class ChatSession: ObservableObject, AssistantEngine {
     }
 
     func reload() {
-        guard phase != .generating, phase != .loading else { return }
+        guard !TFUITesting.isOn, phase != .generating, phase != .loading else { return }
         let old = engine
         engine = nil
         phase = .idle
@@ -442,7 +442,7 @@ final class ChatSession: ObservableObject, AssistantEngine {
     }
 
     func greedyCheck() {
-        guard phase == .ready || phase.isFailure || phase == .idle else { return }
+        guard !TFUITesting.isOn, phase == .ready || phase.isFailure || phase == .idle else { return }
         let family = selectedModel
         guard let dir = ModelDiscovery.directory(for: family) else { return }
         checking = true

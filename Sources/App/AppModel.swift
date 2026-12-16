@@ -62,11 +62,13 @@ final class AppModel: ObservableObject {
         guard !started else { return }
         started = true
         if TFUITesting.isOn {
-            // UI tests: no engine, no model, no permission prompt. A fixed conversation and a draft instead.
-            chat.messages = TFUITesting.demoMessages()
+            chat.availableModels = []
             chat.status = TFUITesting.status
-            chat.phase = .ready
-            composer.text = TFUITesting.draft
+            chat.phase = TFUITesting.screen.showsDownload ? .idle : .ready
+            if TFUITesting.screen == .conversation {
+                chat.messages = TFUITesting.demoMessages()
+                composer.text = TFUITesting.draft
+            }
             if TFUITesting.showsBanners { voice.noteZeroVolume() }
             return
         }

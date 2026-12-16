@@ -18,6 +18,37 @@ enum TFUITesting {
 
     static let showsBanners = isOn && ProcessInfo.processInfo.arguments.contains(bannersArgument)
 
+    enum Screen: String {
+        case conversation, empty, downloading, stalled
+
+        var showsDownload: Bool { self == .downloading || self == .stalled }
+    }
+
+    static let screen: Screen = {
+        let args = ProcessInfo.processInfo.arguments
+        guard isOn, let flag = args.firstIndex(of: "-tfUIDemoScreen"), flag + 1 < args.count else {
+            return .conversation
+        }
+        return Screen(rawValue: args[flag + 1]) ?? .conversation
+    }()
+
+    static func downloadSnapshot(for manifest: ModelManifest) -> ModelDownloader.Snapshot {
+        var snapshot = ModelDownloader.Snapshot()
+        snapshot.totalBytes = manifest.totalBytes
+        snapshot.fileCount = manifest.files.count
+        if screen.showsDownload {
+            snapshot.phase = .downloading
+            snapshot.doneBytes = (snapshot.totalBytes * 38 + 99) / 100
+            if screen == .stalled {
+                snapshot.secondsWithoutData = 48
+            } else {
+                snapshot.bytesPerSecond = 8_000_000
+                snapshot.secondsLeft = Double(snapshot.totalBytes - snapshot.doneBytes) / 8_000_000
+            }
+        }
+        return snapshot
+    }
+
     static let messageCount = 40
     static let draft = "Draft from the UI test"
     static let status = "UI test demo · no model loaded"

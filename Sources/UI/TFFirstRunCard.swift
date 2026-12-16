@@ -12,8 +12,7 @@ extension EnvironmentValues {
     }
 }
 
-/// First run: the model is not on this iPhone. The empty conversation offers it, with everything needed to decide
-/// (size, room, time) and to follow the download, so the first screen is an offer and not an error.
+/// Offers the local model from an empty conversation and shows its progress after downloading starts.
 ///
 /// The sheet (`ModelDownloadSheet`) keeps the rest: mobile data, licence and credits, cancel and delete.
 struct TFFirstRunCard: View {
@@ -37,7 +36,7 @@ struct TFFirstRunCard: View {
         let family = chat.selectedModel
         let manifest = downloads.manifest(family)
         let snapshot = downloads.snapshot(family)
-        let tone = tone(snapshot.phase)
+        let tone = tone(snapshot)
         Group {
             if isDense {
                 dense(family, manifest, snapshot, tone)
@@ -68,7 +67,7 @@ struct TFFirstRunCard: View {
     private func column(_ family: ModelFamily, _ manifest: ModelManifest?, _ snapshot: ModelDownloader.Snapshot,
                         _ tone: TFTone) -> some View {
         VStack(alignment: .leading, spacing: TFSpace.x4) {
-            header(family, snapshot.phase, tone, canDownload: manifest?.isPinned == true)
+            header(family, snapshot, tone, canDownload: manifest?.isPinned == true)
             if let manifest {
                 switch snapshot.phase {
                 case .idle:
@@ -99,7 +98,7 @@ struct TFFirstRunCard: View {
                        _ tone: TFTone) -> some View {
         HStack(alignment: .top, spacing: TFSpace.x4) {
             VStack(alignment: .leading, spacing: TFSpace.x3) {
-                header(family, snapshot.phase, tone, canDownload: manifest?.isPinned == true)
+                header(family, snapshot, tone, canDownload: manifest?.isPinned == true)
                 if let manifest {
                     switch snapshot.phase {
                     case .idle:
@@ -108,7 +107,7 @@ struct TFFirstRunCard: View {
                     case .installed:
                         EmptyView()
                     case .downloading, .checking, .paused:
-                        progressStatus(snapshot)
+                        TFDownloadActivity(snapshot: snapshot)
                         if snapshot.phase == .paused, space?.allowsStart == false { spaceCheck }
                     case .failed(let why):
                         failureStatus(snapshot, why)
@@ -166,19 +165,18 @@ struct TFFirstRunCard: View {
 
     // MARK: Parts
 
-    private func header(_ family: ModelFamily, _ phase: ModelDownloader.Phase, _ tone: TFTone,
+    private func header(_ family: ModelFamily, _ snapshot: ModelDownloader.Snapshot, _ tone: TFTone,
                         canDownload: Bool) -> some View {
         VStack(alignment: .leading, spacing: TFSpace.x1) {
-            Text(eyebrow(phase))
+            Text(statusTitle(snapshot))
                 .font(TFType.label)
-                .textCase(.uppercase)
                 .foregroundStyle(tone.color)
             Text(family.displayName)
-                .font(TFType.title)
+                .font(TFType.display)
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
-            if canDownload, phase == .idle {
-                Text("Download once to chat offline on this iPhone.")
+            if canDownload, snapshot.phase == .idle {
+                Text("Download once to chat offline on this device.")
                     .font(TFType.note)
                     .foregroundStyle(TFTheme.textSoft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -227,7 +225,7 @@ struct TFFirstRunCard: View {
             VStack(alignment: .leading, spacing: TFSpace.x1) {
                 line(.critical, "Free up at least \(TFFormat.shortfall(needed - free)).", bold: true)
                 Text("The download is \((needed - free).formatted()) bytes short. "
-                     + "You can manage space in Settings › General › iPhone Storage.")
+                     + "Manage storage under General in Settings.")
                     .font(TFType.note)
                     .foregroundStyle(TFTheme.textMuted)
                     .padding(.leading, iconWidth + TFSpace.x2)
@@ -241,24 +239,10 @@ struct TFFirstRunCard: View {
     }
 
     @ViewBuilder private func progress(_ family: ModelFamily, _ s: ModelDownloader.Snapshot) -> some View {
-        progressStatus(s)
+        TFDownloadActivity(snapshot: s)
         VStack(spacing: TFSpace.x2) {
             if s.phase == .paused, space?.allowsStart == false { spaceCheck }
             progressActions(family, s)
-        }
-    }
-
-    @ViewBuilder private func progressStatus(_ s: ModelDownloader.Snapshot) -> some View {
-        TFDownloadMeter(snapshot: s)
-        if let detail = progressLine(s) {
-            Text(detail)
-                .font(TFType.note)
-                .foregroundStyle(TFTheme.textSoft)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        if s.isStalled {
-            line(.warning, "No data for \(TFFormat.elapsed(s.secondsWithoutData)). "
-                 + (s.allowCellular ? "Check the connection." : "Check your Wi-Fi connection."))
         }
     }
 
@@ -347,7 +331,7 @@ struct TFFirstRunCard: View {
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
                 VStack(alignment: .leading, spacing: TFSpace.x2) {
-                    step(1, "Connect this iPhone to a Mac with a cable and select it in Finder. On Windows, use the Apple Devices app.")
+                    step(1, "Connect this device to a Mac with a cable and select it in Finder. On Windows, use the Apple Devices app.")
                     step(2, "Open Files and choose \(Self.appName).")
                     step(3, "Drag \(folder) in, with config.json inside it, and wait for the copy to finish.")
                 }
@@ -432,8 +416,9 @@ struct TFFirstRunCard: View {
         }
     }
 
-    private func tone(_ phase: ModelDownloader.Phase) -> TFTone {
-        switch phase {
+    private func tone(_ snapshot: ModelDownloader.Snapshot) -> TFTone {
+        if snapshot.isStalled { return .warning }
+        switch snapshot.phase {
         case .downloading, .checking: return .progress
         case .failed: return .critical
         case .paused: return .warning
@@ -442,23 +427,15 @@ struct TFFirstRunCard: View {
         }
     }
 
-    private func eyebrow(_ phase: ModelDownloader.Phase) -> String {
-        switch phase {
+    private func statusTitle(_ snapshot: ModelDownloader.Snapshot) -> String {
+        if snapshot.isStalled { return "Waiting for data" }
+        switch snapshot.phase {
         case .downloading: return "Downloading"
         case .checking: return "Checking the files"
         case .paused: return "Paused"
         case .failed: return "Download stopped"
-        case .idle: return "Not on this iPhone yet"
+        case .idle: return "Local model required"
         case .installed: return "Download complete"
-        }
-    }
-
-    private func progressLine(_ s: ModelDownloader.Snapshot) -> String? {
-        switch s.phase {
-        case .downloading: return s.rateDescription
-        case .checking: return "Every file is checked before first use. This can take a few minutes."
-        case .paused: return "Nothing downloads while paused. What is here so far is kept."
-        case .failed, .idle, .installed: return nil
         }
     }
 
@@ -466,6 +443,45 @@ struct TFFirstRunCard: View {
     static var appName: String {
         let info = Bundle.main.infoDictionary
         return (info?["CFBundleDisplayName"] as? String) ?? (info?["CFBundleName"] as? String) ?? "this app"
+    }
+}
+
+/// Transfer status shared by the conversation card and Download Options.
+struct TFDownloadActivity: View {
+    let snapshot: ModelDownloader.Snapshot
+
+    var body: some View {
+        TFDownloadMeter(snapshot: snapshot)
+        if let detail {
+            HStack(alignment: .firstTextBaseline, spacing: TFSpace.x2) {
+                if snapshot.isStalled {
+                    Image(systemName: "wifi.exclamationmark").accessibilityHidden(true)
+                }
+                Text(detail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(TFType.note)
+            .foregroundStyle(snapshot.isStalled ? TFTone.warning.color : TFTheme.textSoft)
+        }
+    }
+
+    private var detail: String? {
+        switch snapshot.phase {
+        case .downloading where snapshot.isStalled:
+            let elapsed = TFFormat.elapsed(snapshot.secondsWithoutData)
+            let advice = snapshot.allowCellular ? "Check your connection." : "Check your Wi-Fi connection."
+            return "No data for \(elapsed). \(advice)"
+        case .downloading:
+            return snapshot.rateDescription ?? (snapshot.doneBytes == 0 ? "Connecting…" : "Estimating time remaining…")
+        case .checking:
+            return "Every file is checked before first use. This can take a few minutes."
+        case .paused:
+            return "Your progress is saved. Resume when you’re ready."
+        case .failed(let reason):
+            return "\(reason) Your progress is saved."
+        case .idle, .installed:
+            return nil
+        }
     }
 }
 
@@ -499,7 +515,10 @@ struct TFDownloadMeter: View {
                     .accessibilityHidden(true)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(snapshot.phase == .checking ? "File verification" : "Download progress")
+        .accessibilityValue(summary)
+        .accessibilityIdentifier("tf.download.progress")
     }
 
     private var percent: some View {
@@ -513,6 +532,14 @@ struct TFDownloadMeter: View {
             .font(TFType.meta)
             .foregroundStyle(TFTheme.textSoft)
     }
+
+    private var summary: String {
+        if snapshot.phase == .checking {
+            return "\(snapshot.filesDone) of \(snapshot.fileCount) files checked"
+        }
+        return "\(Int((snapshot.fraction * 100).rounded(.down))) percent. "
+            + "\(PlainFormat.bytes(snapshot.doneBytes)) of \(PlainFormat.bytes(snapshot.totalBytes)) downloaded."
+    }
 }
 
 extension ModelDownloader.Snapshot {
@@ -520,8 +547,9 @@ extension ModelDownloader.Snapshot {
 
     var rateDescription: String? {
         guard !isStalled else { return nil }
-        return [PlainFormat.timeLeft(secondsLeft), TFFormat.speed(bytesPerSecond)]
+        let estimates = [secondsLeft.flatMap { $0.isFinite ? PlainFormat.timeLeft($0) : nil },
+                         TFFormat.speed(bytesPerSecond)]
             .compactMap { $0 }
-            .joined(separator: " · ")
+        return estimates.isEmpty ? nil : estimates.joined(separator: " · ")
     }
 }
