@@ -1,0 +1,41 @@
+TFDD tf2/dual-device done 2026-12-16 13:08:30 EST by Codex (ADM-199)
+# ADM-199 · TensorFold iPad Batch 5
+
+- Branch `tf2/dual-device` in `AsifAlfHeim/tensorfold-iphone`
+- Head `a6053830a0a761034666a7d372bbb7ddab2bca41`
+- Push succeeded with `git push -u origin tf2/dual-device`
+- Base `359ea0b`, TestFlight build `202612152314`
+
+## TestFlight notes
+
+- Pair a nearby iPad from the Duo, accept on both devices, and see the connected peer by name.
+- Run the existing brain on the Duo while the iPad speaks replies, animates the TensorFold avatar, and shows live captions.
+- Keep captions with voice muted, Low Power Mode, serious thermal pressure, or an unavailable local voice.
+- Pause the link in the background, reconnect the approved peer in the foreground, and return unfinished iPad playback to the Duo if the link drops.
+- Keep the pairing card, selected peer, and chat draft across Duo posture changes.
+- Tap **Test link** to see local round-trip latency.
+
+## Implementation notes
+
+- MultipeerConnectivity uses an encrypted, local foreground session. The app sends generated reply text and link-control messages. Chat prompts and attachments stay on the Duo. Consent follows the Multipeer peer identity within each app process and clears on explicit disconnect. [Multipeer Connectivity](https://developer.apple.com/documentation/multipeerconnectivity)
+- The versioned JSON envelope has per-direction sequence numbers, a bounded reorder window, duplicate dropping, version checks, a 2 KiB UTF-8 token-chunk limit and a 16 KiB packet limit. Reconnect creates a fresh session ID.
+- The speaker animates the existing lantern using AVSpeechSynthesizer word ranges mapped to visemes. Ambient audio follows system Silent Mode. The app’s mute switch and resource checks control the captions-only pose directly. [AVAudioSession](https://developer.apple.com/documentation/AVFAudio/AVAudioSession)
+- When the Duo backgrounds during a relayed turn, generation stops at the next engine callback and retains the partial chat and resident engine state. A paused iPad keeps captions and can answer a new local text question if Apple’s on-device Foundation Models model is already available. [LanguageModelSession](https://developer.apple.com/documentation/FoundationModels/LanguageModelSession)
+- If the link drops mid-playback, the Duo can replay text already heard on the iPad. It stops tracking a reply for fallback once the iPad acknowledges that playback or caption delivery has finished.
+
+## Mode B seam
+
+`Transport` carries bytes. `DuoLinkEnvelope` and `DuoLinkInbox` own validation and ordering, independent of the engine and playback. `DuoLinkSession` owns the Mode A role rules and turns. Its reserved `verdict` packet already has a turn ID. A later slice can negotiate a draft-and-verify capability during hello, extend verdict payloads, and route a provisional draft and its reply-level decision into the speech and caption coordinator. Mode A leaves verdict packets inert.
+
+## Checks
+
+Xcode 27.3 (27C47), iOS 27.3 simulators. Commands ran from the clone. The final run was wrapped with `~/Developer/pfv2/simlock.sh bash -c 'bash .dd/check-duolink-retest.sh'`. The shell script records the initial boot state and shuts down the simulators it started.
+
+```bash
+xcodegen generate --quiet
+xcodebuild build-for-testing -project TensorFold.xcodeproj -scheme TensorFold -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ./.dd/compile-check CODE_SIGNING_ALLOWED=NO
+
+duo=ED6CFD3B-532A-483B-BED5-99DA03EEF8DA
+ipad=A56E689D-3CAE-4A2D-99A4-BD819ADE56C1
+max=D09D162E-61EE-4551-B102-751997D425E3
+options=(-project TensorFold.xcodeproj -scheme TensorFold -configuration Debug -derivedDataPath ./.dd CODE_SIGNING_ALLOWED=NO)
