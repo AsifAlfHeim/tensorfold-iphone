@@ -5,12 +5,15 @@ import UIKit
 /// Explicit playback only. No capture, permissions, downloads, language initializer, or default-voice fallback.
 @MainActor
 final class TFAvatarSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
-    @Published private(set) var isSpeaking = false
-    @Published private(set) var isPending = false
-    @Published private(set) var notice: String?
+    @Published private var status = TFSpeechStatus()
+    var isSpeaking: Bool { status.isSpeaking }
+    var isPending: Bool { status.isPending }
+    var notice: String? { status.notice }
+
     private var synthesizer: AVSpeechSynthesizer?
-    private var current: ObjectIdentifier?
+    private var lease = TFAudioSessionLease()
     private var timeout: Task<Void, Never>?
+    private var releasing: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -30,15 +33,21 @@ final class TFAvatarSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDeleg
                 && !$0.voiceTraits.contains(.isNoveltyVoice)
                 && SpokenLanguage.base($0.language) == SpokenLanguage.base(language)
         }) else {
-            notice = "No local voice is available for this reply. You can keep reading here."
+            status.fail("No local voice is available for this reply. You can keep reading here.")
             return
         }
+        // A retry left over from the previous read must not deactivate the session under this one.
+        releasing?.cancel()
+        releasing = nil
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try session.setActive(true)
+            try lease.acquire {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                try session.setActive(true)
+            }
         } catch {
-            notice = "Audio is unavailable. You can keep reading here."
+            releaseSession()
+            status.fail("Audio is unavailable. You can keep reading here.")
             return
         }
         let synth = synthesizer ?? AVSpeechSynthesizer()
@@ -46,42 +55,61 @@ final class TFAvatarSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDeleg
         synth.delegate = self
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
-        current = ObjectIdentifier(utterance)
-        isPending = true
-        notice = nil
+        let id = ObjectIdentifier(utterance)
+        status.queued(id)
         synth.speak(utterance)
         timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled, let self, self.isPending, !self.isSpeaking else { return }
+            guard !Task.isCancelled, let self, self.status.isPending, self.status.current == id else { return }
             self.stop()
-            self.notice = "The local voice did not start. You can keep reading here."
+            self.status.fail("The local voice did not start. You can keep reading here.")
         }
     }
 
+    /// Ends playback, clears any notice and gives the audio session back.
     func stop() {
         timeout?.cancel()
         timeout = nil
-        let hadPlayback = current != nil
-        current = nil
-        isSpeaking = false
-        isPending = false
+        if status != TFSpeechStatus() { status.stop() }
         synthesizer?.stopSpeaking(at: .immediate)
-        if hadPlayback {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        releaseSession()
+    }
+
+    private func releaseSession() {
+        releasing?.cancel()
+        releasing = nil
+        guard tryRelease() == .retry else { return }
+        releasing = Task { [weak self] in
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled, let self else { return }
+                if self.tryRelease() == .done { return }
+            }
+        }
+    }
+
+    private func tryRelease() -> TFAudioSessionLease.Release {
+        let session = AVAudioSession.sharedInstance()
+        return lease.release(stillOurs: session.category == .playback && session.mode == .spokenAudio) {
+            try session.setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 
     @objc private nonisolated func interrupted(_ notification: Notification) {
+        if notification.name == AVAudioSession.interruptionNotification,
+           let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+           AVAudioSession.InterruptionType(rawValue: raw) != .began {
+            return
+        }
         Task { @MainActor in self.stop() }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
         let id = ObjectIdentifier(utterance)
         Task { @MainActor in
-            guard self.current == id else { return }
+            guard self.status.current == id else { return }
             self.timeout?.cancel()
-            self.isPending = false
-            self.isSpeaking = true
+            self.status.started(id)
         }
     }
 
@@ -95,8 +123,12 @@ final class TFAvatarSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDeleg
 
     private nonisolated func ended(_ id: ObjectIdentifier) {
         Task { @MainActor in
-            guard self.current == id else { return }
-            self.stop()
+            if self.status.current == id {
+                self.stop()
+            } else if self.status.current == nil {
+                // The callback of an utterance we stopped ourselves. Audio has wound down now; keep any notice.
+                self.releaseSession()
+            }
         }
     }
 }

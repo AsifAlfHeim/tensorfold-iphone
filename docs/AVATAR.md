@@ -13,18 +13,22 @@ instructions and does not change the user's visible message or save anything aut
 
 ## Automatic layouts
 
-| Live window / posture | Avatar arrangement |
-| --- | --- |
-| Compact | Small horizontal character strip above the transcript; Assistant/Memory tabs remain. |
-| Portrait | Larger stage above the transcript; full iPad windows retain the lower Memory shelf. |
-| Landscape | Character at the top of the companion rail, with Memory below; transcript width is unchanged. |
-| Tabletop | Character and transcript side by side above the physical fold; composer and Memory on the deck. |
+| Live window / posture | Presentation | Avatar arrangement |
+| --- | --- | --- |
+| Compact | Strip | One row above the transcript: small character, state, icon-only speech button. Assistant/Memory tabs remain. |
+| Portrait | Stage | Centered character, state and labeled speech button above the transcript; up to 208 pt and at most 30% of the reading area. |
+| Portrait workspace (both sides at least 760 pt) | Card | Character shares the lower shelf, to the left of Memory. The transcript frame is identical to text Assistant. |
+| Landscape | Card | Character at the top of the companion rail, with Memory below; transcript width is unchanged. |
+| Tabletop | Standing | Tall figure standing on the fold, beside the transcript on the upright half; composer and Memory on the deck. |
 
-The existing window/hinge resolver selects the layout; there is no layout menu. A flat iPad uses compact, portrait,
-or landscape according to its window. Tabletop still requires a half-open hinge. The stage yields to the composer
-and reading room if the keyboard leaves too little height. Conversation and composer remain the first two children
-of one Layout; the avatar is a stable third child. Avatar mode does not replace or recreate the transcript.
-The pre-existing Duo layouts remain unchanged when avatar mode is off.
+Any layout whose stage is shorter than 188 pt uses the strip. A stage under 56 pt is not shown and takes no room.
+
+The existing window/hinge resolver selects the layout and `TFAvatarPresentation` selects the presentation from the
+space that results; there is no layout menu. A flat iPad uses compact, portrait, or landscape according to its window.
+Tabletop still requires a half-open hinge, and shows the avatar only if the upright half is at least 480 pt wide. That
+is decided by width alone, so opening the keyboard does not change the transcript's line breaks. Conversation and
+composer remain the first two children of one Layout; the avatar is a stable third child. Avatar mode does not replace
+or recreate the transcript. The pre-existing Duo layouts remain unchanged when avatar mode is off.
 
 The existing scroll keeper restores a message ID and a length-adjusted fraction within its row. At unchanged text
 width it restores the same offset; narrow-window reflow is still a fractional row anchor, not a character-level text
@@ -48,10 +52,17 @@ An utterance identity prevents late callbacks from restarting animation after ca
 new generation/chat, exiting avatar/Assistant, backgrounding, and audio interruption stop playback. Resize and
 rotation do not recreate the app-owned speech controller. Existing regular-chat voice behavior is unchanged.
 
+A failure notice belongs to the read that failed: stopping, a new read, a new generation or chat, leaving avatar mode
+or Assistant, and backgrounding all clear it. The controller deactivates only an audio session it activated. If
+deactivation fails because audio is still winding down, it retries (on the synthesizer's callback and on a short
+timer), and it backs off if voice chat has reconfigured the session in the meantime.
+
 ## Verification
 
 Host tests exercise all four avatar geometries through tiny windows, keyboard room, large drafts, and accessibility
-metrics; they also check personality composition preserves the original user text and retrieved memory IDs.
+metrics, the workspace threshold, presentation selection, and the scroll keeper's reading place across avatar layout
+changes. They cover speech notice transitions and audio-session release/retry logic with fakes. They also check that
+personality composition preserves the original user text and retrieved memory IDs.
 The existing layout/place, Memory, voice, and synthetic downloader regression suites remain applicable.
 
 Avatar UI tests cover iPad rotation, reading offset, focused drafts, mode retention, and the Duo posture/Memory

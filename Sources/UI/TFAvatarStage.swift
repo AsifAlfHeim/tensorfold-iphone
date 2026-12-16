@@ -4,15 +4,17 @@ import SwiftUI
 struct TFAvatarStage: View {
     let model: AppModel
     let kind: TFLayoutKind
+    let workspace: Bool
     let active: Bool
     @ObservedObject private var speech: TFAvatarSpeech
     @ObservedObject private var chat: ChatSession
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
-    init(model: AppModel, kind: TFLayoutKind, active: Bool) {
+    init(model: AppModel, kind: TFLayoutKind, workspace: Bool, active: Bool) {
         self.model = model
         self.kind = kind
+        self.workspace = workspace
         self.active = active
         _speech = ObservedObject(wrappedValue: model.avatarSpeech)
         _chat = ObservedObject(wrappedValue: model.chat)
@@ -34,46 +36,42 @@ struct TFAvatarStage: View {
     var body: some View {
         GeometryReader { room in
             let visible = active && room.size.height >= 44 && room.size.width >= 44
-            let horizontal = kind == .compact || (kind == .portrait && room.size.width > 500)
-                || room.size.height < 170
-            let arrangement = horizontal
-                ? AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-                : AnyLayout(VStackLayout(spacing: 8))
+            let presentation = TFAvatarPresentation.choose(kind: kind, workspace: workspace,
+                                                           height: Double(room.size.height))
+            let strip = presentation == .strip
+            let character = characterSize(presentation, in: room.size)
+            // One set of children in every presentation: a new window moves them and rebuilds none.
+            let arrangement = strip
+                ? AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+                : AnyLayout(VStackLayout(spacing: 6))
             arrangement {
                 TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !visible || reduceMotion || scenePhase != .active)) { timeline in
                     let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
                     TFLanternCharacter(time: time, speaking: speech.isSpeaking, still: reduceMotion)
                 }
-                .frame(width: horizontal ? min(140, room.size.width * 0.25) : min(180, room.size.width * 0.65),
-                       height: horizontal ? max(0, min(140, room.size.height - 16)) : max(0, min(180, room.size.height * 0.48)))
+                .frame(width: character.width, height: character.height)
                 .accessibilityHidden(true)
                 ScrollView {
-                    VStack(alignment: horizontal ? .leading : .center, spacing: 6) {
+                    VStack(alignment: strip ? .leading : .center, spacing: strip ? 2 : 4) {
                         Text("TensorFold")
-                            .font(.headline)
+                            .font(strip ? .subheadline.weight(.semibold) : .headline)
                             .foregroundStyle(TFTheme.lavender)
                         Text(speech.notice ?? state)
                             .font(.caption)
                             .foregroundStyle(TFTheme.textSoft)
-                            .multilineTextAlignment(horizontal ? .leading : .center)
-                        Button {
-                            if speech.isSpeaking || speech.isPending { speech.stop() }
-                            else if let reply { speech.read(reply) }
-                        } label: {
-                            Label(speech.isSpeaking || speech.isPending ? "Stop speech" : "Read reply",
-                                  systemImage: speech.isSpeaking || speech.isPending ? "stop.fill" : "speaker.wave.2")
-                                .font(.subheadline)
-                                .frame(minHeight: 44)
-                        }
-                        .disabled(reply == nil && !speech.isSpeaking && !speech.isPending)
-                        .accessibilityIdentifier("tf.avatar.speech")
                     }
-                    .frame(maxWidth: .infinity, alignment: horizontal ? .leading : .center)
+                    .multilineTextAlignment(strip ? .leading : .center)
+                    .frame(maxWidth: .infinity, alignment: strip ? .leading : .center)
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: strip ? 56 : 52)
+                speechButton(iconOnly: strip)
             }
-            .padding(8)
+            .padding(strip ? 6 : 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: presentation == .standing ? .bottom : .center)
+            .background { backdrop(presentation) }
             .frame(width: room.size.width, height: room.size.height)
-            .background(TFTheme.surface.opacity(0.5))
             .clipped()
             .accessibilityElement(children: .contain)
             .accessibilityLabel("TensorFold avatar")
@@ -81,6 +79,61 @@ struct TFAvatarStage: View {
             .accessibilityIdentifier("tf.avatar")
             .accessibilityHidden(!visible)
             .allowsHitTesting(visible)
+        }
+    }
+
+    private func characterSize(_ presentation: TFAvatarPresentation, in room: CGSize) -> CGSize {
+        if presentation == .strip {
+            let side = max(0, min(72, room.width * 0.22, room.height - 12))
+            return CGSize(width: side, height: side)
+        }
+        // 124 points stay free for the state, the button, the spacing and the padding.
+        let cap: CGFloat = presentation == .standing ? 220 : 180
+        let side = max(0, min(cap, room.width - 16, room.height - 124))
+        return CGSize(width: side, height: side)
+    }
+
+    private func speechButton(iconOnly: Bool) -> some View {
+        let busy = speech.isSpeaking || speech.isPending
+        let title = busy ? "Stop speech" : "Read reply"
+        return Button {
+            if busy { speech.stop() } else if let reply { speech.read(reply) }
+        } label: {
+            Group {
+                if iconOnly {
+                    Image(systemName: busy ? "stop.fill" : "speaker.wave.2")
+                        .frame(width: 44, height: 44)
+                } else {
+                    Label(title, systemImage: busy ? "stop.fill" : "speaker.wave.2")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(minHeight: 44)
+                }
+            }
+            .font(.subheadline)
+            .contentShape(Rectangle())
+        }
+        .disabled(reply == nil && !busy)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("tf.avatar.speech")
+    }
+
+    @ViewBuilder
+    private func backdrop(_ presentation: TFAvatarPresentation) -> some View {
+        switch presentation {
+        case .strip:
+            TFTheme.surface.opacity(0.5)
+        case .stage:
+            RadialGradient(colors: [TFTheme.magenta.opacity(0.14), .clear],
+                           center: UnitPoint(x: 0.5, y: 0.35), startRadius: 4, endRadius: 190)
+        case .card:
+            RoundedRectangle(cornerRadius: 16)
+                .fill(TFTheme.surface.opacity(0.6))
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(TFTheme.border) }
+                .padding(4)
+        case .standing:
+            LinearGradient(colors: [.clear, TFTheme.deepMagenta.opacity(0.18)],
+                           startPoint: .top, endPoint: .bottom)
         }
     }
 }

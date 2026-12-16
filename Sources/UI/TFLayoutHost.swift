@@ -59,7 +59,8 @@ struct TFLayoutHost: View {
                     .paneVisible(showsChat)
                     .accessibilitySortPriority(2)
                     .layoutValue(key: TFRegionKey.self, value: .composer)
-                TFAvatarStage(model: model, kind: choice.kind, active: avatar && showsChat)
+                TFAvatarStage(model: model, kind: choice.kind, workspace: input.isWorkspace,
+                              active: avatar && showsChat)
                     .paneVisible(avatar && showsChat)
                     .layoutValue(key: TFRegionKey.self, value: .avatar)
                 if assistant {
