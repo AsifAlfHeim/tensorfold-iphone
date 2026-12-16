@@ -38,11 +38,11 @@ struct TFLayoutHost: View {
             let posture = postureOverride ?? place.posture
             let choice = choose(TFWindowSize(width: Double(windowBounds.width), height: Double(windowBounds.height)),
                                 posture: posture)
-            let metrics = TFLayoutMetrics.forLayout(choice.kind)
             let input = TFLayoutPlan.Input(kind: choice.kind, room: room, insets: insets, window: choice.window,
                                            posture: posture, largeText: textSize.isAccessibilitySize)
+            let metrics = TFLayoutMetrics.forLayout(choice.kind, workspace: input.isWorkspace)
             let assistant = place.showAssistant
-            let isTabbed = choice.kind == .compact || choice.kind == .portrait
+            let isTabbed = input.assistantUsesTabs
             let showsChat = !assistant || !isTabbed || place.assistantPane == .chat
             let showsMemory = !isTabbed || place.assistantPane == .memory
 
@@ -53,7 +53,8 @@ struct TFLayoutHost: View {
                     .layoutValue(key: TFRegionKey.self, value: .conversation)
                 TFComposerBar(model: model, isCompact: choice.kind == .compact,
                               showsMic: choice.kind != .tabletop && !assistant,
-                              assistant: assistant, isVisible: showsChat)
+                              assistant: assistant, isVisible: showsChat,
+                              contentMaxWidth: input.isWorkspace ? CGFloat(metrics.contentMaxWidth) : .infinity)
                     .paneVisible(showsChat)
                     .accessibilitySortPriority(2)
                     .layoutValue(key: TFRegionKey.self, value: .composer)
@@ -63,6 +64,10 @@ struct TFLayoutHost: View {
                             .givesWay()
                             .accessibilitySortPriority(4)
                             .layoutValue(key: TFRegionKey.self, value: .status)
+                    } else if input.isWorkspace, choice.kind != .tabletop {
+                        TFWorkspaceHeading(assistant: true)
+                            .givesWay()
+                            .layoutValue(key: TFRegionKey.self, value: .status)
                     }
                     // Kept in the same builder position through every posture so the scroll view stays mounted.
                     TFMemoryScreen(memory: model.memory, place: place)
@@ -70,15 +75,17 @@ struct TFLayoutHost: View {
                         .layoutValue(key: TFRegionKey.self, value: .side)
                     if choice.kind == .landscape {
                         TFRailDivider().layoutValue(key: TFRegionKey.self, value: .divider)
-                    } else if choice.kind == .tabletop {
+                    } else if choice.kind == .tabletop || input.isWorkspace {
                         TFFoldLine().layoutValue(key: TFRegionKey.self, value: .divider)
                     }
                 } else {
-                    surroundings(choice.kind)
+                    surroundings(choice.kind, workspace: input.isWorkspace)
                 }
             }
             .accessibilityElement(children: .contain)
-            .overlay(alignment: .topLeading) { TFUITestReadouts(layout: choice.kind, posture: posture) }
+            .overlay(alignment: .topLeading) {
+                TFUITestReadouts(layout: choice.kind, posture: posture, workspace: input.isWorkspace)
+            }
             .transaction { transaction in
                 if reduceMotion { transaction.disablesAnimations = true }
             }
@@ -93,7 +100,8 @@ struct TFLayoutHost: View {
     }
 
     private func choose(_ window: TFWindowSize, posture: TFHingePosture?) -> TFLayoutTracker.Choice {
-        var choice = place.layout.choose(window: window, posture: posture, isTyping: model.composer.isFocused)
+        var choice = place.layout.choose(window: window, posture: posture, isTyping: model.composer.isFocused,
+                                         windowIsAuthoritative: true)
         #if DEBUG
         if let forced = TFDebugLayout.kind { choice.kind = forced }
         #endif
@@ -102,29 +110,39 @@ struct TFLayoutHost: View {
 
     /// What each layout puts around the conversation and the composer.
     @ViewBuilder
-    private func surroundings(_ kind: TFLayoutKind) -> some View {
+    private func surroundings(_ kind: TFLayoutKind, workspace: Bool) -> some View {
         switch kind {
         case .compact:
             TFCompactHeader(chat: model.chat, downloads: model.downloads)
                 .givesWay()
                 .layoutValue(key: TFRegionKey.self, value: .status)
         case .portrait:
-            TFTelemetryBar(chat: model.chat, downloads: model.downloads)
-                .givesWay()
-                .layoutValue(key: TFRegionKey.self, value: .status)
+            if workspace {
+                TFWorkspaceHeading(assistant: false)
+                    .givesWay()
+                    .layoutValue(key: TFRegionKey.self, value: .status)
+                TFFoldLine().layoutValue(key: TFRegionKey.self, value: .divider)
+                TFWorkspaceShelf(model: model)
+                    .layoutValue(key: TFRegionKey.self, value: .side)
+            } else {
+                TFTelemetryBar(chat: model.chat, downloads: model.downloads)
+                    .givesWay()
+                    .layoutValue(key: TFRegionKey.self, value: .status)
+            }
         case .landscape:
-            rail
+            if workspace {
+                TFWorkspaceHeading(assistant: false)
+                    .givesWay()
+                    .layoutValue(key: TFRegionKey.self, value: .status)
+            }
+            TFRailDivider().layoutValue(key: TFRegionKey.self, value: .divider)
+            TFLandscapeRail(model: model, workspace: workspace).layoutValue(key: TFRegionKey.self, value: .side)
         case .tabletop:
             TFFoldLine()
                 .layoutValue(key: TFRegionKey.self, value: .divider)
             TFTabletopDeck(model: model)
                 .layoutValue(key: TFRegionKey.self, value: .side)
         }
-    }
-
-    @ViewBuilder private var rail: some View {
-        TFRailDivider().layoutValue(key: TFRegionKey.self, value: .divider)
-        TFLandscapeRail(model: model).layoutValue(key: TFRegionKey.self, value: .side)
     }
 }
 
@@ -209,10 +227,12 @@ struct TFRailDivider: View {
 /// Model, voice and actions beside the conversation.
 struct TFLandscapeRail: View {
     let model: AppModel
+    var workspace = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: TFSpace.x3) {
+                if workspace { TFMemorySummaryCard(model: model) }
                 TFModelStatusCard(model: model)
                 TFVoiceCard(voice: model.voice, chat: model.chat)
                 TFQuickActions(chat: model.chat, place: model.place)

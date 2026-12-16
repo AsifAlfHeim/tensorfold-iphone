@@ -242,6 +242,37 @@ final class ScrollKeeperTests: XCTestCase {
         XCTAssertEqual(reader.chat.offset, offset, accuracy: 1.6)
     }
 
+    func testIPadHeightOnlyResizeRestoresTheExactOffsetAfterClamping() {
+        let short = Window(width: 680, viewport: 420, spacing: 12)
+        let tall = Window(width: 680, viewport: 960, spacing: 12)
+        var reader = reader(short)
+        reader.drag(to: reader.chat.furthest - 200)
+        let offset = reader.chat.offset
+        let place = reader.keeper.place
+        for _ in 0..<20 {
+            reader.turn(tall)
+            XCTAssertTrue(reader.chat.isAtEnd)
+            XCTAssertEqual(reader.keeper.place, place)
+            XCTAssertFalse(reader.keeper.isFollowing)
+            reader.turn(short)
+            XCTAssertEqual(reader.chat.offset, offset, accuracy: 0.01)
+        }
+    }
+
+    func testIPadPortraitLandscapeAndKeyboardPreserveTheSameWordsAndOffset() {
+        let portrait = Window(width: 680, viewport: 760, spacing: 12)
+        var reader = reader(portrait)
+        reader.drag(to: reader.chat.tops[3] + 333)
+        let offset = reader.chat.offset
+        let before = reader.chat.characterAtTop
+        for viewport in [600.0, 250, 760, 320, 900, 760] {
+            reader.turn(Window(width: 680, viewport: viewport, spacing: 12))
+            XCTAssertEqual(reader.chat.offset, offset, accuracy: 0.01)
+            XCTAssertEqual(reader.chat.characterAtTop.message, before.message)
+            XCTAssertEqual(reader.chat.characterAtTop.character, before.character, accuracy: 0.01)
+        }
+    }
+
     func testHalfFoldingMovesNothingAtAll() {
         var reader = reader()
         reader.drag(to: reader.chat.tops[5] + 120)

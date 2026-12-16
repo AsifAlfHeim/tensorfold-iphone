@@ -145,8 +145,10 @@ public struct TFScrollKeeper: Equatable, Sendable {
         last = now
         lastRow = sample.row
 
-        if before.flow != now.flow {
+        if before.flow != now.flow || before.viewportHeight != now.viewportHeight {
             // What is at the top now is an accident of the new line breaks, not a place anybody chose.
+            // A taller iPad window can clamp a reading offset near the end, even at identical text width.
+            // Restore on height changes too, so shrinking it again returns to the original place.
             let alreadyRunning = isRestoring
             passesLeft = Self.restorePasses
             return alreadyRunning ? .none : .restore

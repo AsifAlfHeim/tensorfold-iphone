@@ -4,7 +4,7 @@
 #include <TargetConditionals.h>
 #if TARGET_OS_SIMULATOR
 #include <string.h>
-#include "tfqwen4.h"
+#include "tfqwen4_simulator.h"
 
 static int no_engine(TFQwen4Stats *stats) {
     if (stats) {

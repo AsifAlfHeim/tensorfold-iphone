@@ -23,7 +23,7 @@ final class MemoryLibrary: ObservableObject {
             hasLoaded = true
             alert = nil
         } catch {
-            alert = "Memory could not be opened. Try again when your iPhone is unlocked."
+            alert = "Memory could not be opened. Try again when your device is unlocked."
         }
     }
 
@@ -76,7 +76,7 @@ final class MemoryLibrary: ObservableObject {
             alert = nil
             return true
         } catch {
-            alert = "TensorFold couldn’t save the change to Memory. Try again when your iPhone is unlocked."
+            alert = "TensorFold couldn’t save the change to Memory. Try again when your device is unlocked."
             return false
         }
     }

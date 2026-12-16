@@ -196,7 +196,7 @@ struct TFConversationPane: View {
         VStack(spacing: TFSpace.x2) {
             if isHot {
                 TFNotice(tone: thermalState == .critical ? .critical : .warning, symbol: "thermometer.high",
-                         title: "iPhone is hot", message: "iOS may slow replies until the phone cools.")
+                         title: "Device is hot", message: "Replies may slow until your device cools.")
             }
             if hasMemoryWarning {
                 TFNotice(tone: .warning, symbol: "memorychip", title: "Low memory",

@@ -12,16 +12,17 @@ final class AppModel: ObservableObject {
     let place = TFPlaceState()
     let composer = TFComposerState()
     let downloads = ModelDownloadCenter.shared
-    let memory = MemoryLibrary(store: TFUITesting.isOn
-        ? InMemoryStore(items: TFUITesting.demoMemories())
-        : FileMemoryStore(url: URL.applicationSupportDirectory
-            .appendingPathComponent("TensorFoldMemory", isDirectory: true)
-            .appendingPathComponent("memory.json")))
+    let memory: MemoryLibrary
 
     private var started = false
     private var subscriptions: Set<AnyCancellable> = []
 
-    init() {
+    init(memoryStore: MemoryStore? = nil) {
+        memory = MemoryLibrary(store: memoryStore ?? (TFUITesting.isOn
+            ? InMemoryStore(items: TFUITesting.demoMemories())
+            : FileMemoryStore(url: URL.applicationSupportDirectory
+                .appendingPathComponent("TensorFoldMemory", isDirectory: true)
+                .appendingPathComponent("memory.json"))))
         voice.attach(chat)
         voice.onUnsent = { [weak self] words in self?.composer.draft.keepUnsent(words) }
 

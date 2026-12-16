@@ -19,7 +19,8 @@ records turn sizes and timings. The app holds the chat and unsent drafts in proc
 
 Open Assistant from the chat toolbar. In compact and portrait windows, switch between
 Assistant and Memory. In landscape, Memory is alongside the chat. In tabletop, it sits
-below the composer on the lower display. The layout follows the live window and hinge.
+below the composer on the lower display. A full-size iPad keeps Memory visible below the conversation in portrait
+and beside it in landscape; narrow iPad windows return to the tabs. The layout follows the live window and hinge.
 Folding preserves the drafts, scroll anchors, and selected memory item.
 
 Memory lists pinned items first, then most recent. Tap a row to edit its text, kind,

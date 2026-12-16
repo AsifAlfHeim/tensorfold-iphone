@@ -95,6 +95,12 @@ struct TFMemoryScreen: View {
             Text("Memory")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
+            if memory.hasLoaded {
+                Text(memory.items.count, format: .number)
+                    .font(TFType.caption.monospacedDigit())
+                    .foregroundStyle(TFTheme.textMuted)
+                    .accessibilityLabel("\(memory.items.count) saved items")
+            }
             Spacer(minLength: 0)
             Button {
                 place.assistantPane = .memory

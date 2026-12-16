@@ -27,7 +27,7 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>TF Duo listens to your voice so you can talk to the model. Audio is transcribed on this iPhone and never leaves it.</string>
+	<string>TensorFold listens to your voice so you can talk to the model. Audio is transcribed on this device and never leaves it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>TF Duo turns your speech into a prompt using on-device speech recognition only. Nothing is sent to a server.</string>
 	<key>UIFileSharingEnabled</key>
@@ -42,6 +42,13 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>

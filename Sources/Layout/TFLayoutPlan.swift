@@ -59,6 +59,9 @@ public struct TFLayoutPlan: Equatable, Sendable {
     public static let leastConversation: Double = 96
     /// Less room than this under the composer is not worth showing controls in.
     public static let leastControls: Double = 96
+    /// Enough room for a reading column and a companion workspace. The Duo's 669-point inner short side
+    /// deliberately stays below this; an iPad can enter or leave it as its window is resized.
+    public static let workspaceShortSide: Double = 760
 
     public struct Input: Equatable, Sendable {
         public var kind: TFLayoutKind
@@ -70,6 +73,14 @@ public struct TFLayoutPlan: Equatable, Sendable {
         public var posture: TFHingePosture?
         /// Accessibility text sizes get a wider rail.
         public var largeText: Bool
+
+        public var isWorkspace: Bool {
+            window.minSide >= TFLayoutPlan.workspaceShortSide && room.width >= TFLayoutPlan.workspaceShortSide
+        }
+
+        public var assistantUsesTabs: Bool {
+            kind == .compact || (kind == .portrait && !isWorkspace)
+        }
 
         public init(kind: TFLayoutKind, room: TFWindowSize, insets: TFInsets = .zero, window: TFWindowSize? = nil,
                     posture: TFHingePosture? = nil, largeText: Bool = false) {
@@ -87,7 +98,9 @@ public struct TFLayoutPlan: Equatable, Sendable {
         let room = TFWindowSize(width: max(0, input.room.width), height: max(0, input.room.height))
         switch input.kind {
         case .compact: return column(room, statusOnTop: true, height)
-        case .portrait: return column(room, statusOnTop: false, height)
+        case .portrait:
+            return input.isWorkspace ? workspacePortrait(input, room, assistant: false, height)
+                : column(room, statusOnTop: false, height)
         case .landscape: return landscape(input, room, height)
         case .tabletop: return tabletop(input, room, height)
         }
@@ -96,8 +109,11 @@ public struct TFLayoutPlan: Equatable, Sendable {
     /// A narrow Assistant workspace keeps both panes alive under a tab switch. In landscape and tabletop,
     /// Memory occupies the rail or deck and the conversation stays in its usual region.
     public static func assistant(_ input: Input, height: (TFRegion, Double) -> Double) -> TFLayoutPlan {
-        guard input.kind == .compact || input.kind == .portrait else { return make(input, height: height) }
         let room = TFWindowSize(width: max(0, input.room.width), height: max(0, input.room.height))
+        if input.kind == .portrait, input.isWorkspace {
+            return workspacePortrait(input, room, assistant: true, height)
+        }
+        guard input.assistantUsesTabs else { return make(input, height: height) }
         let composer = min(height(.composer, room.width), room.height)
         let tabs = min(height(.status, room.width), room.height - composer)
         let compact = input.kind == .compact
@@ -108,6 +124,25 @@ public struct TFLayoutPlan: Equatable, Sendable {
         plan.side = TFRect(x: 0, y: paneTop, width: room.width, height: paneHeight)
         plan.conversation = TFRect(x: 0, y: paneTop, width: room.width, height: paneHeight - composer)
         plan.composer = TFRect(x: 0, y: plan.conversation.maxY, width: room.width, height: composer)
+        return plan
+    }
+
+    /// A reading desk in portrait: a bounded transcript and composer above a companion shelf. Memory stays
+    /// visible alongside Assistant even in portrait. The shelf yields to a tall draft or an onscreen keyboard.
+    private static func workspacePortrait(_ input: Input, _ room: TFWindowSize, assistant: Bool,
+                                          _ height: (TFRegion, Double) -> Double) -> TFLayoutPlan {
+        let composer = min(height(.composer, room.width), room.height)
+        let available = max(0, room.height - composer - leastConversation)
+        let preferred = assistant ? 320.0 : (input.largeText ? 280.0 : 240.0)
+        let shelf = min(preferred, min(room.height * 0.30, available))
+        let sideHeight = shelf >= leastControls ? shelf : 0
+        let gap = sideHeight > 0 ? min(1, available - sideHeight) : 0
+        let main = TFWindowSize(width: room.width, height: room.height - sideHeight - gap)
+        var plan = column(main, statusOnTop: true, height)
+        if sideHeight > 0 {
+            plan.divider = TFRect(x: 0, y: main.height, width: room.width, height: gap)
+            plan.side = TFRect(x: 0, y: main.height + gap, width: room.width, height: sideHeight)
+        }
         return plan
     }
 
@@ -143,8 +178,11 @@ public struct TFLayoutPlan: Equatable, Sendable {
         }
 
         let composer = min(height(.composer, divider.x), room.height)
+        let wantedStatus = input.isWorkspace ? height(.status, divider.x) : 0
+        let status = room.height - composer - wantedStatus >= leastConversation ? wantedStatus : 0
         var plan = TFLayoutPlan()
-        plan.conversation = TFRect(x: 0, y: 0, width: divider.x, height: room.height - composer)
+        plan.status = TFRect(x: 0, y: 0, width: divider.x, height: status)
+        plan.conversation = TFRect(x: 0, y: status, width: divider.x, height: room.height - composer - status)
         plan.composer = TFRect(x: 0, y: room.height - composer, width: divider.x, height: composer)
         plan.divider = divider
         plan.side = TFRect(x: divider.maxX, y: 0, width: room.width - divider.maxX, height: room.height)
@@ -188,7 +226,11 @@ public struct TFLayoutMetrics: Equatable, Sendable {
         min(width, contentMaxWidth) - 2 * horizontalPadding
     }
 
-    public static func forLayout(_ kind: TFLayoutKind) -> TFLayoutMetrics {
+    public static func forLayout(_ kind: TFLayoutKind, workspace: Bool = false) -> TFLayoutMetrics {
+        // Identical line breaks on a full-size iPad in either orientation also keep the exact reading offset.
+        if workspace {
+            return TFLayoutMetrics(contentMaxWidth: 720, horizontalPadding: 20, bubbleSpacing: 12)
+        }
         switch kind {
         case .compact: return TFLayoutMetrics(contentMaxWidth: 560, horizontalPadding: 12, bubbleSpacing: 8)
         case .portrait, .tabletop:

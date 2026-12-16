@@ -10,18 +10,21 @@ struct TFComposerBar: View {
     let showsMic: Bool
     let assistant: Bool
     let isVisible: Bool
+    let contentMaxWidth: CGFloat
     @ObservedObject private var chat: ChatSession
     @ObservedObject private var voice: VoiceChat
     @ObservedObject private var composer: TFComposerState
     @FocusState private var focused: Bool
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(model: AppModel, isCompact: Bool, showsMic: Bool, assistant: Bool, isVisible: Bool) {
+    init(model: AppModel, isCompact: Bool, showsMic: Bool, assistant: Bool, isVisible: Bool,
+         contentMaxWidth: CGFloat = .infinity) {
         self.model = model
         self.isCompact = isCompact
         self.showsMic = showsMic
         self.assistant = assistant
         self.isVisible = isVisible
+        self.contentMaxWidth = contentMaxWidth
         _chat = ObservedObject(wrappedValue: model.chat)
         _voice = ObservedObject(wrappedValue: model.voice)
         _composer = ObservedObject(wrappedValue: model.composer)
@@ -79,7 +82,7 @@ struct TFComposerBar: View {
                     }
                     .accessibilityLabel("Stop generating")
                 } else {
-                    let canSend = chat.phase == .ready
+                    let canSend = isVisible && chat.phase == .ready
                         && (!composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || (!assistant && chat.attachedDocument != nil))
                     Button { model.sendDraft() } label: {
@@ -97,6 +100,7 @@ struct TFComposerBar: View {
                     }
                     .disabled(!canSend)
                     .accessibilityLabel("Send message")
+                    .keyboardShortcut(.return, modifiers: .command)
                 }
             }
             .background(TFTheme.surface, in: shape)
@@ -104,6 +108,8 @@ struct TFComposerBar: View {
         }
         .padding(.horizontal, isCompact ? TFSpace.x3 : TFSpace.x4)
         .padding(.vertical, TFSpace.x2)
+        .frame(maxWidth: contentMaxWidth)
+        .frame(maxWidth: .infinity)
         .background(TFTheme.bg.opacity(0.95))
         .onChange(of: focused, initial: true) { _, isFocused in
             composer.isFocused = isFocused

@@ -4,7 +4,7 @@ Target `TensorFoldUITests` (project.yml), run by the `TensorFold` scheme's test 
 iOS Simulator.
 
 ```sh
-QWEN_REPO=<engine checkout> scripts/ui_tests.sh "<Duo simulator name or UDID>"
+scripts/ui_tests.sh "<Duo simulator name or UDID>"
 # one test:
 scripts/ui_tests.sh <UDID> build/uitests -only-testing:TensorFoldUITests/TensorFoldPlaceTests
 ```
@@ -21,7 +21,7 @@ so the launch argument does nothing there.
   composer takes text.
 - `VoiceChat.micTapped()` does nothing: no microphone or speech-recognition prompt. Nothing else asks for them.
 - `AppModel.sendDraft()` and `modelsChanged()` do nothing, so there is no send without an engine and no reload.
-- Two invisible readouts, only in this mode: `tf.layout` (value: `compact`, `portrait`, `landscape`, `tabletop`, the
+- Invisible readouts, only in this mode: `tf.workspace` (`expanded` or `standard`), `tf.layout` (value: `compact`, `portrait`, `landscape`, `tabletop`, the
   layout on screen) and `tf.hinge` (value: hinge status @ whole radians, `1@0` closed, `2@1` half open, `3@3` open,
   `none` without a hinge). SwiftUI's `DeviceHinge` gives the status only, so `tf.hinge` is derived from the posture
   the app settled on (`TFPlaceState.posture`, half open after its 0.6 s hold): it shows what the layout used.
@@ -36,8 +36,9 @@ iphonesimulator slice. Upstream already handles this and this branch keeps it as
 - `Sources/Engine/Simulator/tfqwen4_simulator_stub.c` (`#if TARGET_OS_SIMULATOR`) defines every `tf_qwen4_*` call as an
   error; on a phone it compiles to nothing. `SimulatorStandInEngine.swift` (with `TF_SIM_STANDIN=1`) is a fake engine
   for trying the chat by hand; the UI tests do not need it because `-tfUITesting` never loads an engine.
-- The bridging header still includes `tfqwen4.h`, so a Simulator build needs the header (not the library) in
-  `vendor/ios/`. `scripts/ui_tests.sh` copies it from `QWEN_REPO`.
+- The bridging header selects `Sources/Engine/Simulator/tfqwen4_simulator.h` only on Simulator. This private
+  stub contract is not the engine ABI. Hardware still includes the pinned engine's `vendor/ios/tfqwen4.h`.
+  A generic Simulator build needs no external checkout, library, or model.
 
 ## Postures (`TensorFoldPostureTests`, one test per row)
 
@@ -68,3 +69,19 @@ remains hittable, the draft matches exactly, and the message returns to the same
 ## Non-folding iPhone (`TensorFoldPhoneOrientationTests`)
 
 Two tests cover portrait and landscape with no hinge, checking the window, layout, conversation and composer.
+
+## iPad (`TensorFoldIPadTests`)
+
+Three tests cover the 13-inch 1032 × 1376 and 1024 × 1366 window sizes: all four orientations, the portrait shelf
+and landscape rail, conversation position with a focused draft, and Memory selection plus an unsaved editor
+through rotation. Other devices skip these tests. The tests are compiled by `build-for-testing`; they have not
+been run in the iPad lane. Run them only with an exclusively reserved, already available Simulator.
+
+For build-only validation with Xcode 27.3, without booting or selecting a Simulator:
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+xcodegen generate --quiet
+xcodebuild build-for-testing -project TensorFold.xcodeproj -scheme TensorFold -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ipad1/dd CODE_SIGNING_ALLOWED=NO
+```

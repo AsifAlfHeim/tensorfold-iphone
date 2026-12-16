@@ -43,7 +43,7 @@ targets:
         # libtfqwen4.a is built for iPhone hardware only: a Simulator build links stand-ins instead
         # (Sources/Engine/Simulator, compiled to nothing on a phone).
         "OTHER_LDFLAGS[sdk=iphonesimulator*]": ""
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         ENABLE_BITCODE: NO
         DEAD_CODE_STRIPPING: YES
@@ -69,7 +69,7 @@ targets:
         GENERATE_INFOPLIST_FILE: "YES"
         TEST_TARGET_NAME: TensorFold
         PRODUCT_BUNDLE_IDENTIFIER: com.asifalfheim.tensorfold.uitests
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
 schemes:
   TensorFold:

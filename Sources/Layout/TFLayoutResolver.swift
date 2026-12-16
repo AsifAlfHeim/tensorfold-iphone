@@ -115,7 +115,7 @@ public enum TFLayoutResolver {
         default: slack = -TFLayoutRules.sizeSlack
         }
         return window.maxSide < TFLayoutRules.compactLongSide + slack
-            || window.width < TFLayoutRules.compactWidth + slack
+            || window.width <= TFLayoutRules.compactWidth + slack
     }
 
     private static func isWide(_ window: TFWindowSize, _ previous: TFLayoutKind?, halfOpen: Bool) -> Bool {
@@ -149,11 +149,13 @@ public struct TFLayoutTracker: Equatable, Sendable {
 
     /// The layout for this window. Changes nothing, so a view body can call it; `settle` stores the answer.
     ///
-    /// While the composer has the keyboard, a window that only got shorter is the keyboard's doing and is ignored.
-    /// `TFWindowSize(content:insets:)` should already cancel the keyboard out; this holds even where it does not.
-    public func choose(window: TFWindowSize, posture: TFHingePosture?, isTyping: Bool) -> Choice {
+    /// Set `windowIsAuthoritative` when the caller supplies the whole live window (including the keyboard).
+    /// It must follow height-only window resizing even while typing. Callers with content-only geometry retain
+    /// the keyboard fallback: a window that only got shorter while typing keeps its previous height.
+    public func choose(window: TFWindowSize, posture: TFHingePosture?, isTyping: Bool,
+                       windowIsAuthoritative: Bool = false) -> Choice {
         var window = window
-        if isTyping, let current, abs(current.window.width - window.width) < 1,
+        if !windowIsAuthoritative, isTyping, let current, abs(current.window.width - window.width) < 1,
            window.height < current.window.height {
             window = current.window
         }

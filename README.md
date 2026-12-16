@@ -4,10 +4,10 @@
   <img src="Resources/thinkoff-heart.png" alt="ThinkOff logo" height="104">
 </p>
 
-<h1 align="center">TensorFold for iPhone</h1>
+<h1 align="center">TensorFold for iPhone and iPad</h1>
 
 <p align="center">
-  <strong>Offline voice and text chat for iPhone running Qwen4-35B-A3B (NVFP4) completely on device</strong>
+  <strong>Native SwiftUI chat for iPhone Duo and iPad, with on-device models, Memory, and Assistant</strong>
 </p>
 
 <p align="center">
@@ -45,6 +45,15 @@ A spoken, hands-free conversation with the phone in airplane mode, recorded on a
 ---
 
 ## How It Works
+
+The universal app now includes an adaptive iPad workspace, including both 13-inch portrait and landscape sizes.
+Portrait pairs a centered reading column with a lower companion shelf; landscape puts controls or Assistant
+Memory in a side pane. Smaller windows use the existing compact and portrait arrangements. Layout follows the
+live window size and, on the Duo, its hinge; there is no layout menu or WebView. The Duo's 466 × 678 cover and
+951 × 669 unfolded layouts remain supported. See [the iPad design and validation note](docs/IPAD.md).
+
+The iPad UI is build-validated with Xcode 27.3, not hardware- or Simulator-runtime-validated. The performance
+measurements below are from the earlier iPhone runs, not iPad measurements.
 
 ![TensorFold for iPhone: On-Device Voice and Chat Pipeline](docs/img/app-overview.png)
 

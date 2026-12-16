@@ -45,12 +45,14 @@ enum TFUITesting {
 struct TFUITestReadouts: View {
     let layout: TFLayoutKind
     let posture: TFHingePosture?
+    var workspace = false
 
     var body: some View {
         if TFUITesting.isOn {
             VStack(spacing: 0) {
                 readout("tf.layout", layout.rawValue)
                 readout("tf.hinge", posture?.accessibilityCode ?? "none")
+                readout("tf.workspace", workspace ? "expanded" : "standard")
             }
             .allowsHitTesting(false)
         }

@@ -163,6 +163,7 @@ struct ContentView: View {
                         .tint(TFTheme.lavender)
                         .disabled(chat.phase != .ready || chat.messages.isEmpty)
                         .accessibilityLabel("New chat")
+                        .keyboardShortcut("n", modifiers: .command)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -174,6 +175,7 @@ struct ContentView: View {
                         .tint(TFTheme.lavender)
                         .accessibilityLabel(place.showAssistant ? "Back to regular chat" : "Open Assistant")
                         .accessibilityIdentifier("tf.assistant.open")
+                        .keyboardShortcut("j", modifiers: .command)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
