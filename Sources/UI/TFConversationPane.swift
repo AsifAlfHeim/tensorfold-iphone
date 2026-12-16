@@ -15,6 +15,7 @@ struct TFConversationPane: View {
     @State private var hasMemoryWarning = false
     @State private var thermalState = ProcessInfo.processInfo.thermalState
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.tfUsesDenseCards) private var usesDenseCards
 
     init(model: AppModel, metrics: TFLayoutMetrics, isCompact: Bool, assistant: Bool) {
         self.model = model
@@ -92,7 +93,7 @@ struct TFConversationPane: View {
                     placeholder
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, CGFloat(metrics.horizontalPadding))
-                        .padding(.vertical, isCompact ? TFSpace.x3 : TFSpace.x6)
+                        .padding(.vertical, isCompact || usesDenseCards ? TFSpace.x3 : TFSpace.x6)
                 }
             } else {
                 ForEach(chat.messages) { message in

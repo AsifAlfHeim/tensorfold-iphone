@@ -12,9 +12,11 @@ public enum TFLayoutKind: String, CaseIterable, Sendable {
     case compact
     /// A tall window. On the Duo: open and upright (669 x 951 pt). Also an ordinary iPhone held upright.
     case portrait
-    /// A wide window: conversation on the left, a rail with model, voice and actions on the right.
+    /// A wide window: conversation on the left, a rail with model, voice and actions on the right. On the Duo: open
+    /// and sideways, or half open as a book with the fold between the two (951 x 669 pt).
     case landscape
-    /// Half open and standing on a table: conversation on the upright half, controls on the flat half.
+    /// Half open with the fold running left to right (on the Duo: a 669 x 951 pt window), standing on a table:
+    /// conversation on the upright half, controls on the flat half.
     case tabletop
 }
 
@@ -89,10 +91,12 @@ public enum TFLayoutRules {
 /// Chooses one of the four layouts.
 ///
 /// 1. a small window, or a phone-sized one on a closed phone: compact;
-/// 2. wider than tall and half open: tabletop;
+/// 2. taller than wide and half open: tabletop;
 /// 3. otherwise the shape of the window: portrait or landscape.
 ///
-/// A tall half-open window uses the landscape arrangement, with one column on each side of the book's fold.
+/// The Duo's inner display is two cover-sized halves, so its fold crosses the long side of the window. A wide
+/// half-open window (951 x 669) therefore has a vertical fold and uses the landscape arrangement as a book, one column
+/// on each side of it. A tall one (669 x 951) has a horizontal fold and is tabletop.
 public enum TFLayoutResolver {
     /// - Parameter previous: the layout on screen. It makes a window that hovers around a threshold, as one being
     ///   dragged or folded does, keep its layout instead of flickering. nil gives the plain thresholds.
@@ -102,9 +106,8 @@ public enum TFLayoutResolver {
         if posture == .closed, window.minSide < TFLayoutRules.closedShortSide { return .compact }
         if isSmall(window, previous) { return .compact }
         let halfOpen = posture == .halfOpen
-        if isWide(window, previous, halfOpen: halfOpen) { return halfOpen ? .tabletop : .landscape }
-        if halfOpen { return .landscape }
-        return .portrait
+        if isWide(window, previous) { return .landscape }
+        return halfOpen ? .tabletop : .portrait
     }
 
     private static func isSmall(_ window: TFWindowSize, _ previous: TFLayoutKind?) -> Bool {
@@ -118,12 +121,12 @@ public enum TFLayoutResolver {
             || window.width <= TFLayoutRules.compactWidth + slack
     }
 
-    private static func isWide(_ window: TFWindowSize, _ previous: TFLayoutKind?, halfOpen: Bool) -> Bool {
+    /// Tabletop is the tall half-open layout, so it holds on like portrait does.
+    private static func isWide(_ window: TFWindowSize, _ previous: TFLayoutKind?) -> Bool {
         let bias: Double
         switch previous {
-        case .tabletop?: bias = 1 - TFLayoutRules.squareSlack
-        case .landscape?: bias = 1 + (halfOpen ? TFLayoutRules.squareSlack : -TFLayoutRules.squareSlack)
-        case .portrait?: bias = 1 + TFLayoutRules.squareSlack
+        case .landscape?: bias = 1 - TFLayoutRules.squareSlack
+        case .portrait?, .tabletop?: bias = 1 + TFLayoutRules.squareSlack
         default: bias = 1
         }
         return window.width > window.height * bias

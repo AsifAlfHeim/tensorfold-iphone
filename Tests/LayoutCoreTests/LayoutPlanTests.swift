@@ -43,7 +43,7 @@ final class LayoutPlanTests: XCTestCase {
         XCTAssertEqual(landscape.side.x, landscape.divider.maxX)
         XCTAssertEqual(landscape.composer.width, landscape.conversation.width)
 
-        let tabletop = plan(.tabletop, 951, 669, posture: .halfOpen).plan
+        let tabletop = plan(.tabletop, 669, 951, posture: .halfOpen).plan
         XCTAssertTrue(tabletop.status.isEmpty)
         XCTAssertGreaterThan(tabletop.composer.y, tabletop.conversation.maxY)
         XCTAssertEqual(tabletop.side.y, tabletop.composer.maxY)
@@ -73,11 +73,13 @@ final class LayoutPlanTests: XCTestCase {
         XCTAssertEqual(landscape.side.y, landscape.conversation.y)
         XCTAssertEqual(landscape.side.x, landscape.conversation.maxX + landscape.divider.width)
 
-        let tabletop = TFLayoutPlan.assistant(.init(kind: .tabletop, room: room, insets: bars, window: window,
+        let tall = TFWindowSize(width: 669, height: 951)
+        let tallRoom = TFWindowSize(width: tall.width, height: tall.height - bars.top - bars.bottom)
+        let tabletop = TFLayoutPlan.assistant(.init(kind: .tabletop, room: tallRoom, insets: bars, window: tall,
                                                    posture: .halfOpen)) { _, _ in 60 }
         XCTAssertGreaterThan(tabletop.side.height, 0)
         XCTAssertEqual(tabletop.side.y, tabletop.composer.maxY)
-        XCTAssertGreaterThan(tabletop.side.y + bars.top, window.height / 2)
+        XCTAssertGreaterThan(tabletop.side.y + bars.top, tall.height / 2)
     }
 
     func testTheRailLeavesMostOfTheWindowToTheConversation() {
@@ -94,16 +96,16 @@ final class LayoutPlanTests: XCTestCase {
     // MARK: The fold
 
     func testTabletopPutsTheFoldStripOnTheHinge() {
-        let tabletop = plan(.tabletop, 951, 669, posture: .halfOpen).plan
+        let tabletop = plan(.tabletop, 669, 951, posture: .halfOpen).plan
         let middle = tabletop.divider.y + tabletop.divider.height / 2
-        XCTAssertEqual(middle + bars.top, 669.0 / 2)
+        XCTAssertEqual(middle + bars.top, 951.0 / 2)
         XCTAssertEqual(tabletop.divider.height, TFLayoutPlan.foldGap)
     }
 
     func testHeldLikeABookTheDividerIsOnTheHinge() {
         let sides = TFInsets(top: 80, leading: 59, bottom: 21, trailing: 59)
-        let book = plan(.landscape, 669, 951, insets: sides, posture: .halfOpen).plan
-        XCTAssertEqual(book.divider.x + book.divider.width / 2 + sides.leading, 669.0 / 2)
+        let book = plan(.landscape, 951, 669, insets: sides, posture: .halfOpen).plan
+        XCTAssertEqual(book.divider.x + book.divider.width / 2 + sides.leading, 951.0 / 2)
         XCTAssertEqual(book.divider.width, TFLayoutPlan.foldGap)
         let flat = plan(.landscape, 951, 669, insets: sides, posture: .open).plan
         XCTAssertEqual(flat.divider.width, 1)
@@ -111,10 +113,10 @@ final class LayoutPlanTests: XCTestCase {
 
     /// The composer and everything above it hold still: the keyboard only covers the controls.
     func testTypingInTabletopMovesNothing() {
-        let before = plan(.tabletop, 951, 669, posture: .halfOpen).plan
+        let before = plan(.tabletop, 669, 951, posture: .halfOpen).plan
         var smallKeyboard = keyboard
-        smallKeyboard.bottom = 260
-        let typing = plan(.tabletop, 951, 669, insets: smallKeyboard, posture: .halfOpen).plan
+        smallKeyboard.bottom = 340
+        let typing = plan(.tabletop, 669, 951, insets: smallKeyboard, posture: .halfOpen).plan
         XCTAssertEqual(typing.conversation, before.conversation)
         XCTAssertEqual(typing.divider, before.divider)
         XCTAssertEqual(typing.composer, before.composer)
@@ -122,7 +124,7 @@ final class LayoutPlanTests: XCTestCase {
     }
 
     func testALongDraftRisesOverTheFoldRatherThanUnderTheKeyboard() {
-        let tall = plan(.tabletop, 951, 669, insets: keyboard, posture: .halfOpen, composer: 160)
+        let tall = plan(.tabletop, 669, 951, insets: keyboard, posture: .halfOpen, composer: 160)
         XCTAssertEqual(tall.plan.composer.maxY, tall.room.height, accuracy: 0.01)
         XCTAssertEqual(tall.plan.composer.height, 160)
         XCTAssertTrue(tall.plan.divider.isEmpty)

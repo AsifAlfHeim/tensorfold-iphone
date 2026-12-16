@@ -12,8 +12,8 @@ not a device model, screen orientation flag, size class, or user-selected layout
 | Portrait below workspace size, including 507 × 1032 and Duo 669 × 951 | Reading column, telemetry, composer; Assistant and Memory tabs. |
 | Full iPad portrait, 1032 × 1376 or 1024 × 1366 | Heading and centered reading column, bounded composer, lower model/Memory shelf. Assistant keeps Memory visible in the lower pane. |
 | Full iPad landscape, 1376 × 1032 or 1366 × 1024 | Reading column and composer on the left, model/voice/Memory controls on the right. In Assistant, the right pane is the live Memory library. |
-| Duo landscape, 951 × 669 | Existing conversation and composer beside the 324-point controls/Memory rail. |
-| Tabletop, wide half-open hinge | Conversation above the physical fold, composer and controls or Memory below it. Keyboard-aware geometry keeps the fold clear. A flat iPad has no hinge and does not enter this posture. |
+| Duo landscape, 951 × 669 | Existing conversation and composer beside the 324-point controls/Memory rail. Half open, the two become book pages on either side of the vertical fold. |
+| Tabletop, tall half-open window (Duo 669 × 951) | Conversation above the physical fold, composer and controls or Memory below it. Keyboard-aware geometry keeps the fold clear. A flat iPad has no hinge and does not enter this posture. |
 
 Workspace geometry starts at a 760-point window short side and at least 760 available points across. Keyboard
 height reduces available content, not the window used to select the layout. The portrait shelf yields before

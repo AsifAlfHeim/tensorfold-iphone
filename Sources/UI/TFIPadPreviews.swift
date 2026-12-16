@@ -60,9 +60,9 @@ private struct TFIPadPreview: View {
     TFIPadPreview().dynamicTypeSize(.accessibility3)
 }
 
-// A hinge is needed to reach tabletop in the app. This fixture exercises its geometry on a larger canvas;
+// Tabletop is the tall half-open layout and needs a hinge in the app. This fixture exercises its geometry on a larger canvas;
 // a flat iPad always uses the live window's portrait or landscape layout, with no manual posture menu.
-#Preview("Large tabletop · hinge fixture", traits: .fixedLayout(width: 1376, height: 1032)) {
+#Preview("Large tabletop · hinge fixture", traits: .fixedLayout(width: 1032, height: 1376)) {
     TFIPadPreview(posture: .halfOpen)
 }
 #Preview("Avatar · compact", traits: .fixedLayout(width: 320, height: 1000)) {
@@ -77,7 +77,7 @@ private struct TFIPadPreview: View {
     TFIPadPreview(avatar: true)
 }
 
-#Preview("Avatar · tabletop", traits: .fixedLayout(width: 951, height: 669)) {
+#Preview("Avatar · tabletop", traits: .fixedLayout(width: 669, height: 951)) {
     TFIPadPreview(avatar: true, posture: .halfOpen)
 }
 

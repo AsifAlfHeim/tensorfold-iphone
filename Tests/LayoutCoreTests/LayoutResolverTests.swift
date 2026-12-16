@@ -22,7 +22,8 @@ final class LayoutResolverTests: XCTestCase {
         XCTAssertEqual(TFLayoutResolver.resolve(window: outer, posture: .closed), .compact)
         XCTAssertEqual(TFLayoutResolver.resolve(window: innerTall, posture: .open), .portrait)
         XCTAssertEqual(TFLayoutResolver.resolve(window: innerWide, posture: .open), .landscape)
-        XCTAssertEqual(TFLayoutResolver.resolve(window: innerWide, posture: .halfOpen), .tabletop)
+        XCTAssertEqual(TFLayoutResolver.resolve(window: innerWide, posture: .halfOpen), .landscape)
+        XCTAssertEqual(TFLayoutResolver.resolve(window: innerTall, posture: .halfOpen), .tabletop)
     }
 
     /// Before the first hinge reading, and wherever there is no hinge API, the window alone has to get these right.
@@ -45,7 +46,11 @@ final class LayoutResolverTests: XCTestCase {
     }
 
     func testHeldLikeABookIsLandscape() {
-        XCTAssertEqual(TFLayoutResolver.resolve(window: innerTall, posture: .halfOpen), .landscape)
+        XCTAssertEqual(TFLayoutResolver.resolve(window: innerWide, posture: .halfOpen), .landscape)
+    }
+
+    func testStoodOnATableIsTabletop() {
+        XCTAssertEqual(TFLayoutResolver.resolve(window: innerTall, posture: .halfOpen), .tabletop)
     }
 
     func testTheOuterDisplayIsCompactWhileThePhoneIsBeingOpened() {
@@ -111,6 +116,13 @@ final class LayoutResolverTests: XCTestCase {
         XCTAssertEqual(resolve(700, 800, previous: .landscape), .portrait)
     }
 
+    func testANearlySquareHalfOpenWindowKeepsItsOrientation() {
+        XCTAssertEqual(resolve(810, 800, .halfOpen, previous: .tabletop), .tabletop)
+        XCTAssertEqual(resolve(790, 800, .halfOpen, previous: .landscape), .landscape)
+        XCTAssertEqual(resolve(900, 800, .halfOpen, previous: .tabletop), .landscape)
+        XCTAssertEqual(resolve(700, 800, .halfOpen, previous: .landscape), .tabletop)
+    }
+
     /// The view asks again after every answer. If an answer led to a different one, the layout would never rest.
     func testEveryAnswerIsStable() {
         let postures: [TFHingePosture?] = [nil, .closed, .halfOpen, .open]
@@ -162,7 +174,8 @@ final class LayoutResolverTests: XCTestCase {
         tracker.settle(tracker.choose(window: innerTall, posture: .open, isTyping: true))
         XCTAssertEqual(tracker.choose(window: outer, posture: .closed, isTyping: true).kind, .compact)
         XCTAssertEqual(tracker.choose(window: innerWide, posture: .open, isTyping: true).kind, .landscape)
-        XCTAssertEqual(tracker.choose(window: innerWide, posture: .halfOpen, isTyping: true).kind, .tabletop)
+        XCTAssertEqual(tracker.choose(window: innerWide, posture: .halfOpen, isTyping: true).kind, .landscape)
+        XCTAssertEqual(tracker.choose(window: innerTall, posture: .halfOpen, isTyping: true).kind, .tabletop)
     }
 
     // MARK: Fold and unfold
@@ -174,8 +187,8 @@ final class LayoutResolverTests: XCTestCase {
             (innerTall, .open, .portrait),
             (innerWide, .open, .landscape),
             (innerTall, .open, .portrait),
-            (innerWide, .halfOpen, .tabletop),
-            (innerTall, .halfOpen, .landscape),
+            (innerWide, .halfOpen, .landscape),
+            (innerTall, .halfOpen, .tabletop),
             (innerTall, .open, .portrait),
             (outer, .closed, .compact),
         ]

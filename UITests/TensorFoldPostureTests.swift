@@ -14,6 +14,24 @@ final class TensorFoldPostureTests: XCTestCase {
     @MainActor func testOpenLandscape() throws { try check(.openLandscape) }
     @MainActor func testOpenPortrait() throws { try check(.openPortrait) }
 
+    /// Both half-open layouts in one running app, so the switch between them is covered too.
+    @MainActor
+    func testBothHalfOpenPostures() throws {
+        try requireHinge()
+        let app = launchDemoApp()
+        defer { restoreClosedPortrait() }
+
+        let visits: [(DuoPosture, String)] = [(.book, "halfopen-book-951x669"), (.tabletop, "halfopen-tabletop-669x951")]
+        for (posture, screenshot) in visits {
+            go(to: posture)
+            assertWindow(app, is: posture)
+            try assertHingeAngle(posture)
+            assertReadout("tf.hinge", in: app, is: posture.hinge, posture.name)
+            assertReadout("tf.layout", in: app, is: posture.layout, posture.name)
+            attachScreenshot(screenshot)
+        }
+    }
+
     @MainActor
     private func check(_ posture: DuoPosture) throws {
         try requireHinge()

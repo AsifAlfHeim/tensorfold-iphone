@@ -179,8 +179,10 @@ struct TFTelemetryBar: View {
 struct TFModelStatusCard: View {
     @ObservedObject private var chat: ChatSession
     @ObservedObject private var downloads: ModelDownloadCenter
+    private let fillsHeight: Bool
 
-    init(model: AppModel) {
+    init(model: AppModel, fillsHeight: Bool = false) {
+        self.fillsHeight = fillsHeight
         _chat = ObservedObject(wrappedValue: model.chat)
         _downloads = ObservedObject(wrappedValue: model.downloads)
     }
@@ -199,7 +201,7 @@ struct TFModelStatusCard: View {
                 TFMemoryLabel()
             }
         }
-        .tfCard()
+        .tfCard(fillsHeight: fillsHeight)
         .accessibilityElement(children: .contain)
     }
 }
@@ -210,6 +212,7 @@ struct TFVoiceCard: View {
     @ObservedObject var voice: VoiceChat
     @ObservedObject var chat: ChatSession
     var showsMic = false
+    var fillsHeight = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpace.x3) {
@@ -232,7 +235,7 @@ struct TFVoiceCard: View {
                 .foregroundStyle(TFTheme.textSoft)
                 .tint(TFTheme.hotpink)
         }
-        .tfCard()
+        .tfCard(fillsHeight: fillsHeight)
         .accessibilityElement(children: .contain)
     }
 
@@ -245,14 +248,18 @@ struct TFVoiceCard: View {
     }
 }
 
-/// Landscape: the two things people reach for most.
+/// Landscape and tabletop: the two things people reach for most.
 struct TFQuickActions: View {
     @ObservedObject var chat: ChatSession
     @ObservedObject var place: TFPlaceState
+    var sideBySide = false
 
     var body: some View {
         let canStartOver = chat.phase == .ready && !chat.messages.isEmpty
-        VStack(spacing: TFSpace.x2) {
+        let buttons = sideBySide
+            ? AnyLayout(HStackLayout(spacing: TFSpace.x3))
+            : AnyLayout(VStackLayout(spacing: TFSpace.x2))
+        buttons {
             Button {
                 chat.newChat()
             } label: {

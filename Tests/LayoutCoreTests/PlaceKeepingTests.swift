@@ -140,7 +140,8 @@ private struct Reader {
     }
 }
 
-/// Text width and viewport height of the conversation in the four layouts on the Duo.
+/// Text width and viewport height of the conversation in the four layouts on the Duo. Tabletop is the upper half of
+/// the 669 x 951 window.
 private struct Window {
     let width: Double, viewport: Double, spacing: Double
     static let compact = Window(width: 418, viewport: 450, spacing: 8)

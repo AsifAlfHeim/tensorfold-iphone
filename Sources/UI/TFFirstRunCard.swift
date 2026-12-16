@@ -1,5 +1,17 @@
 import SwiftUI
 
+private struct TFDenseCardsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set on the upright half in tabletop, where a tall card has to fit between the navigation bar and the fold.
+    var tfUsesDenseCards: Bool {
+        get { self[TFDenseCardsKey.self] }
+        set { self[TFDenseCardsKey.self] = newValue }
+    }
+}
+
 /// First run: the model is not on this iPhone. The empty conversation offers it, with everything needed to decide
 /// (size, room, time) and to follow the download, so the first screen is an offer and not an error.
 ///
@@ -12,6 +24,7 @@ struct TFFirstRunCard: View {
     @State private var notice: String?
     @State private var showsCopySteps = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.tfUsesDenseCards) private var isDense
     @ScaledMetric(relativeTo: .footnote) private var iconWidth: CGFloat = 20
 
     init(model: AppModel) {
@@ -25,35 +38,11 @@ struct TFFirstRunCard: View {
         let manifest = downloads.manifest(family)
         let snapshot = downloads.snapshot(family)
         let tone = tone(snapshot.phase)
-        VStack(alignment: .leading, spacing: TFSpace.x4) {
-            header(family, snapshot.phase, tone, canDownload: manifest?.isPinned == true)
-            if let manifest {
-                switch snapshot.phase {
-                case .idle:
-                    offer(family, manifest)
-                case .installed:
-                    Button("Check for model") {
-                        model.modelsChanged()
-                        notice = chat.availableModels.contains(family) ? nil : family.missingModelHint
-                    }
-                    .buttonStyle(TFButtonStyle(kind: .secondary))
-                case .downloading, .checking, .paused:
-                    progress(family, snapshot)
-                case .failed(let why):
-                    failure(family, snapshot, why)
-                }
-            }
-            if let notice {
-                line(.critical, notice)
-            }
-            if Bundle.main.object(forInfoDictionaryKey: "UIFileSharingEnabled") as? Bool == true {
-                Divider().overlay(TFTheme.border).accessibilityHidden(true)
-                copyIn(family, manifest)
-            } else if manifest?.isPinned != true {
-                Text(family.missingModelHint)
-                    .font(TFType.note)
-                    .foregroundStyle(TFTheme.textSoft)
-                    .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if isDense {
+                dense(family, manifest, snapshot, tone)
+            } else {
+                column(family, manifest, snapshot, tone)
             }
         }
         .tfCard(tone)
@@ -72,6 +61,107 @@ struct TFFirstRunCard: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { space = downloads.space(family) }
         }
+    }
+
+    // MARK: Arrangements
+
+    private func column(_ family: ModelFamily, _ manifest: ModelManifest?, _ snapshot: ModelDownloader.Snapshot,
+                        _ tone: TFTone) -> some View {
+        VStack(alignment: .leading, spacing: TFSpace.x4) {
+            header(family, snapshot.phase, tone, canDownload: manifest?.isPinned == true)
+            if let manifest {
+                switch snapshot.phase {
+                case .idle:
+                    offer(family, manifest)
+                case .installed:
+                    checkButton(family)
+                case .downloading, .checking, .paused:
+                    progress(family, snapshot)
+                case .failed(let why):
+                    failure(family, snapshot, why)
+                }
+            }
+            if let notice {
+                line(.critical, notice)
+            }
+            if Self.sharesFiles {
+                Divider().overlay(TFTheme.border).accessibilityHidden(true)
+                copyIn(family, manifest)
+            } else if manifest?.isPinned != true {
+                missingHint(family)
+            }
+        }
+    }
+
+    /// Tabletop: what is happening on the left, what you can do about it on the right, so the whole card fits above
+    /// the fold. The tips are left out; Download Options covers them.
+    private func dense(_ family: ModelFamily, _ manifest: ModelManifest?, _ snapshot: ModelDownloader.Snapshot,
+                       _ tone: TFTone) -> some View {
+        HStack(alignment: .top, spacing: TFSpace.x4) {
+            VStack(alignment: .leading, spacing: TFSpace.x3) {
+                header(family, snapshot.phase, tone, canDownload: manifest?.isPinned == true)
+                if let manifest {
+                    switch snapshot.phase {
+                    case .idle:
+                        TFFact(label: "Download size", value: PlainFormat.bytes(manifest.totalBytes))
+                        spaceCheck
+                    case .installed:
+                        EmptyView()
+                    case .downloading, .checking, .paused:
+                        progressStatus(snapshot)
+                        if snapshot.phase == .paused, space?.allowsStart == false { spaceCheck }
+                    case .failed(let why):
+                        failureStatus(snapshot, why)
+                    }
+                }
+                if let notice {
+                    line(.critical, notice)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: TFSpace.x2) {
+                if let manifest {
+                    switch snapshot.phase {
+                    case .idle:
+                        if manifest.isPinned {
+                            startButton(family)
+                            optionsButton(family)
+                        }
+                    case .installed:
+                        checkButton(family)
+                    case .downloading, .checking, .paused:
+                        progressActions(family, snapshot)
+                    case .failed:
+                        failureActions(family)
+                    }
+                }
+                if Self.sharesFiles {
+                    copyIn(family, manifest)
+                } else if manifest?.isPinned != true {
+                    missingHint(family)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private static var sharesFiles: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "UIFileSharingEnabled") as? Bool == true
+    }
+
+    private func checkButton(_ family: ModelFamily) -> some View {
+        Button("Check for model") {
+            model.modelsChanged()
+            notice = chat.availableModels.contains(family) ? nil : family.missingModelHint
+        }
+        .buttonStyle(TFButtonStyle(kind: .secondary))
+    }
+
+    private func missingHint(_ family: ModelFamily) -> some View {
+        Text(family.missingModelHint)
+            .font(TFType.note)
+            .foregroundStyle(TFTheme.textSoft)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Parts
@@ -100,15 +190,7 @@ struct TFFirstRunCard: View {
         TFFact(label: "Download size", value: PlainFormat.bytes(manifest.totalBytes))
         spaceCheck
         if manifest.isPinned {
-            Button {
-                begin { downloads.start(family, allowCellular: downloads.snapshot(family).allowCellular) }
-            } label: {
-                Label("Download model", systemImage: "arrow.down.circle.fill")
-            }
-            .buttonStyle(TFButtonStyle())
-            .disabled(space?.allowsStart == false)
-            .accessibilityIdentifier("tf.download.button")
-            storageRecheck(family)
+            startButton(family)
             VStack(alignment: .leading, spacing: TFSpace.x2) {
                 tip("wifi", "Use Wi-Fi. You can allow mobile data in Download Options.")
                 tip("battery.100.bolt", "Plug in if you can. The download can take hours.")
@@ -116,6 +198,18 @@ struct TFFirstRunCard: View {
             }
             optionsButton(family)
         }
+    }
+
+    @ViewBuilder private func startButton(_ family: ModelFamily) -> some View {
+        Button {
+            begin { downloads.start(family, allowCellular: downloads.snapshot(family).allowCellular) }
+        } label: {
+            Label("Download model", systemImage: "arrow.down.circle.fill")
+        }
+        .buttonStyle(TFButtonStyle())
+        .disabled(space?.allowsStart == false)
+        .accessibilityIdentifier("tf.download.button")
+        storageRecheck(family)
     }
 
     @ViewBuilder private func storageRecheck(_ family: ModelFamily) -> some View {
@@ -147,6 +241,14 @@ struct TFFirstRunCard: View {
     }
 
     @ViewBuilder private func progress(_ family: ModelFamily, _ s: ModelDownloader.Snapshot) -> some View {
+        progressStatus(s)
+        VStack(spacing: TFSpace.x2) {
+            if s.phase == .paused, space?.allowsStart == false { spaceCheck }
+            progressActions(family, s)
+        }
+    }
+
+    @ViewBuilder private func progressStatus(_ s: ModelDownloader.Snapshot) -> some View {
         TFDownloadMeter(snapshot: s)
         if let detail = progressLine(s) {
             Text(detail)
@@ -158,9 +260,11 @@ struct TFFirstRunCard: View {
             line(.warning, "No data for \(TFFormat.elapsed(s.secondsWithoutData)). "
                  + (s.allowCellular ? "Check the connection." : "Check your Wi-Fi connection."))
         }
+    }
+
+    private func progressActions(_ family: ModelFamily, _ s: ModelDownloader.Snapshot) -> some View {
         VStack(spacing: TFSpace.x2) {
             if s.phase == .paused {
-                if space?.allowsStart == false { spaceCheck }
                 Button {
                     begin { downloads.resume(family) }
                 } label: {
@@ -184,6 +288,11 @@ struct TFFirstRunCard: View {
     }
 
     @ViewBuilder private func failure(_ family: ModelFamily, _ s: ModelDownloader.Snapshot, _ why: String) -> some View {
+        failureStatus(s, why)
+        failureActions(family)
+    }
+
+    @ViewBuilder private func failureStatus(_ s: ModelDownloader.Snapshot, _ why: String) -> some View {
         TFDownloadMeter(snapshot: s)
         line(.critical, why, bold: true)
         if space?.allowsStart == false { spaceCheck }
@@ -191,6 +300,9 @@ struct TFFirstRunCard: View {
             .font(TFType.note)
             .foregroundStyle(TFTheme.textSoft)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func failureActions(_ family: ModelFamily) -> some View {
         VStack(spacing: TFSpace.x2) {
             Button {
                 begin { downloads.resume(family) }

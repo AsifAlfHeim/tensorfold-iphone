@@ -50,12 +50,14 @@ the hinge angle, `tf.hinge`, `tf.layout`, and a screenshot. Never simctl fold/ro
 |---|---|---|---|---|---|
 | closed-portrait | 0 | portrait | 466 x 678 | 1@0 | compact |
 | closed-landscape | 0 | landscapeLeft | 678 x 466 | 1@0 | compact |
-| tabletop | pi/2 | portrait | 951 x 669 | 2@1 | tabletop |
-| book | pi/2 | landscapeLeft | 669 x 951 | 2@1 | landscape |
+| tabletop | pi/2 | landscapeLeft | 669 x 951 | 2@1 | tabletop |
+| book | pi/2 | portrait | 951 x 669 | 2@1 | landscape |
 | open-landscape | pi | portrait | 951 x 669 | 3@3 | landscape |
 | open-portrait | pi | landscapeLeft | 669 x 951 | 3@3 | portrait |
 
-The wide half-open window uses tabletop. The tall half-open window uses the landscape arrangement with a book split.
+The inner display's fold crosses the long side of the window. The wide half-open window has a vertical fold and uses the
+landscape arrangement with a book split. The tall half-open window has a horizontal fold and uses tabletop.
+`testBothHalfOpenPostures` visits both in one launch and attaches `halfopen-book-951x669` and `halfopen-tabletop-669x951`.
 
 Hinge API use is behind `#available(iOS 27.3, *)` (XCUIHinge is new in Xcode 27.3). Without a hinge
 (`XCUIDevice.shared.hinge == nil`) or before iOS 27.3 the tests throw `XCTSkip`.

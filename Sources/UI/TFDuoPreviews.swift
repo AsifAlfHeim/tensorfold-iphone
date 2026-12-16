@@ -47,11 +47,11 @@ private struct TFDuoPreview: View {
     TFDuoPreview(.open, showConversation: true)
 }
 
-#Preview("Tabletop · 951 × 669", traits: .fixedLayout(width: 951, height: 669)) {
+#Preview("Tabletop · 669 × 951", traits: .fixedLayout(width: 669, height: 951)) {
     TFDuoPreview(.halfOpen, showConversation: true)
 }
 
-#Preview("Book · 669 × 951", traits: .fixedLayout(width: 669, height: 951)) {
+#Preview("Book · 951 × 669", traits: .fixedLayout(width: 951, height: 669)) {
     TFDuoPreview(.halfOpen, showConversation: true)
 }
 #endif

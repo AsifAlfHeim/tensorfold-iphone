@@ -25,7 +25,7 @@ Any layout whose stage is shorter than 188 pt uses the strip. A stage under 56 p
 
 The existing window/hinge resolver selects the layout and `TFAvatarPresentation` selects the presentation from the
 space that results; there is no layout menu. A flat iPad uses compact, portrait, or landscape according to its window.
-Tabletop still requires a half-open hinge, and shows the avatar only if the upright half is at least 480 pt wide. That
+Tabletop still requires a half-open hinge and a tall window, and shows the avatar only if the upright half is at least 480 pt wide. That
 is decided by width alone, so opening the keyboard does not change the transcript's line breaks. Conversation and
 composer remain the first two children of one Layout; the avatar is a stable third child. Avatar mode does not replace
 or recreate the transcript. The pre-existing Duo layouts remain unchanged when avatar mode is off.

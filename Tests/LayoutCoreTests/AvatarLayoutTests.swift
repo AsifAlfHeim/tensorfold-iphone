@@ -4,9 +4,10 @@ import XCTest
 final class AvatarLayoutTests: XCTestCase {
     func testAvatarHasFourDistinctArrangementsAndKeepsComposer() {
         for kind in TFLayoutKind.allCases {
-            let input = TFLayoutPlan.Input(kind: kind, room: .init(width: 951, height: 560),
+            let window: TFWindowSize = kind == .tabletop ? .init(width: 669, height: 951) : .init(width: 951, height: 669)
+            let input = TFLayoutPlan.Input(kind: kind, room: .init(width: window.width, height: window.height - 109),
                                            insets: .init(top: 88, bottom: 21),
-                                           window: .init(width: 951, height: 669),
+                                           window: window,
                                            posture: kind == .tabletop ? .halfOpen : .open)
             let measure: (TFRegion, Double) -> Double = { region, _ in region == .composer ? 64 : 52 }
             let text = TFLayoutPlan.assistant(input, height: measure)
@@ -48,7 +49,7 @@ final class AvatarLayoutTests: XCTestCase {
             (input(1032, 1376), .portrait, .card),
             (input(951, 669), .landscape, .card),
             (input(1376, 1032), .landscape, .card),
-            (input(951, 669, posture: .halfOpen), .tabletop, .standing),
+            (input(669, 951, posture: .halfOpen), .tabletop, .standing),
         ]
         for (value, kind, expected) in windows {
             XCTAssertEqual(value.kind, kind)
@@ -95,9 +96,9 @@ final class AvatarLayoutTests: XCTestCase {
     }
 
     func testTheKeyboardNeverChangesTabletopLineBreaks() {
-        let open = TFLayoutPlan.avatar(input(951, 669, posture: .halfOpen), height: measure)
+        let open = TFLayoutPlan.avatar(input(669, 951, posture: .halfOpen), height: measure)
         for keyboard in stride(from: 0.0, through: 520, by: 13) {
-            let plan = TFLayoutPlan.avatar(input(951, 669, posture: .halfOpen, keyboard: keyboard), height: measure)
+            let plan = TFLayoutPlan.avatar(input(669, 951, posture: .halfOpen, keyboard: keyboard), height: measure)
             XCTAssertEqual(plan.conversation.x, open.conversation.x, "keyboard \(keyboard)")
             XCTAssertEqual(plan.conversation.width, open.conversation.width, "keyboard \(keyboard)")
         }
@@ -121,7 +122,7 @@ final class AvatarLayoutTests: XCTestCase {
         XCTAssertEqual(keeper.place, reading)
 
         let journey: [(TFLayoutPlan.Input, Bool)] = [
-            (input(951, 669), true), (input(951, 669, posture: .halfOpen), true), (input(466, 678), true),
+            (input(951, 669), true), (input(669, 951, posture: .halfOpen), true), (input(466, 678), true),
             (input(759, 900), true), (input(760, 900), true), (input(1032, 1376), true),
             (input(1376, 1032), true), (input(669, 951, keyboard: 340), true), (input(669, 951), false),
             (start, true),

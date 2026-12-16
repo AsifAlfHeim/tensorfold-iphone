@@ -2,12 +2,13 @@ import SwiftUI
 
 /// Arranges the app as one of four layouts, chosen from the live window and the hinge.
 ///
-/// | Layout    | On the Duo                | Arrangement                                                      |
-/// |-----------|---------------------------|------------------------------------------------------------------|
-/// | compact   | folded, outer display     | one-line status, conversation, composer                          |
-/// | portrait  | open, upright             | conversation, telemetry strip, composer                          |
-/// | landscape | open sideways or book    | conversation and composer beside a rail                          |
-/// | tabletop  | half open, on a table     | conversation above the fold; composer, status and voice below it |
+/// | Layout    | On the Duo                        | Arrangement                                                       |
+/// |-----------|-----------------------------------|-------------------------------------------------------------------|
+/// | compact   | folded, outer display             | one-line status, conversation, composer                           |
+/// | portrait  | open, 669 x 951                   | conversation, telemetry strip, composer                           |
+/// | landscape | open, 951 x 669                   | conversation and composer beside a rail                           |
+/// | landscape | half open, 951 x 669 (book)       | the same, one page on each side of the vertical fold              |
+/// | tabletop  | half open, 669 x 951, on a table  | conversation above the horizontal fold; composer and controls below it |
 ///
 /// Conversation and composer are always the first two children of the same `TFArrangement`, so a layout change moves
 /// two living views and builds none. The scroll view, the keyboard, the caret and a text selection carry over. Four
@@ -49,6 +50,7 @@ struct TFLayoutHost: View {
 
             TFArrangement(input: input, assistant: assistant, avatar: avatar) {
                 TFConversationPane(model: model, metrics: metrics, isCompact: choice.kind == .compact, assistant: assistant)
+                    .environment(\.tfUsesDenseCards, choice.kind == .tabletop && !textSize.isAccessibilitySize)
                     .paneVisible(showsChat)
                     .accessibilitySortPriority(3)
                     .layoutValue(key: TFRegionKey.self, value: .conversation)
@@ -84,7 +86,7 @@ struct TFLayoutHost: View {
                         TFFoldLine().layoutValue(key: TFRegionKey.self, value: .divider)
                     }
                 } else {
-                    surroundings(choice.kind, workspace: input.isWorkspace)
+                    surroundings(choice.kind, workspace: input.isWorkspace, posture: posture)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -115,7 +117,7 @@ struct TFLayoutHost: View {
 
     /// What each layout puts around the conversation and the composer.
     @ViewBuilder
-    private func surroundings(_ kind: TFLayoutKind, workspace: Bool) -> some View {
+    private func surroundings(_ kind: TFLayoutKind, workspace: Bool, posture: TFHingePosture?) -> some View {
         switch kind {
         case .compact:
             TFCompactHeader(chat: model.chat, downloads: model.downloads)
@@ -141,7 +143,8 @@ struct TFLayoutHost: View {
                     .layoutValue(key: TFRegionKey.self, value: .status)
             }
             TFRailDivider().layoutValue(key: TFRegionKey.self, value: .divider)
-            TFLandscapeRail(model: model, workspace: workspace).layoutValue(key: TFRegionKey.self, value: .side)
+            TFLandscapeRail(model: model, workspace: workspace, book: posture == .halfOpen)
+                .layoutValue(key: TFRegionKey.self, value: .side)
         case .tabletop:
             TFFoldLine()
                 .layoutValue(key: TFRegionKey.self, value: .divider)
@@ -235,16 +238,23 @@ struct TFRailDivider: View {
 struct TFLandscapeRail: View {
     let model: AppModel
     var workspace = false
+    /// Half open, the rail is the whole right page: its controls sit in the middle of it instead of leaving the
+    /// lower part empty.
+    var book = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: TFSpace.x3) {
-                if workspace { TFMemorySummaryCard(model: model) }
-                TFModelStatusCard(model: model)
-                TFVoiceCard(voice: model.voice, chat: model.chat)
-                TFQuickActions(chat: model.chat, place: model.place)
+        GeometryReader { room in
+            ScrollView {
+                VStack(alignment: .leading, spacing: book ? TFSpace.x4 : TFSpace.x3) {
+                    if workspace { TFMemorySummaryCard(model: model) }
+                    TFModelStatusCard(model: model)
+                    TFVoiceCard(voice: model.voice, chat: model.chat)
+                    TFQuickActions(chat: model.chat, place: model.place)
+                }
+                .frame(maxWidth: book ? 400 : .infinity)
+                .padding(TFSpace.x4)
+                .frame(maxWidth: .infinity, minHeight: book ? room.size.height : nil, alignment: .center)
             }
-            .padding(TFSpace.x4)
         }
         .background {
             TFTheme.surface.opacity(0.45).ignoresSafeArea(edges: [.trailing, .bottom])
@@ -269,18 +279,61 @@ struct TFTabletopDeck: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let cards = textSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: TFSpace.x3))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: TFSpace.x3))
-        ScrollView {
-            cards {
-                TFVoiceCard(voice: model.voice, chat: model.chat, showsMic: true)
-                TFModelStatusCard(model: model)
+        GeometryReader { room in
+            ScrollView {
+                VStack(spacing: TFSpace.x3) {
+                    TFCardRow(stacked: textSize.isAccessibilitySize) {
+                        TFVoiceCard(voice: model.voice, chat: model.chat, showsMic: true, fillsHeight: true)
+                        TFModelStatusCard(model: model, fillsHeight: true)
+                    }
+                    TFQuickActions(chat: model.chat, place: model.place, sideBySide: !textSize.isAccessibilitySize)
+                }
+                .frame(maxWidth: 640)
+                .padding(TFSpace.x4)
+                // Centred in the flat half while it fits; taller content starts at the top and scrolls.
+                .frame(maxWidth: .infinity, minHeight: room.size.height, alignment: .center)
             }
-            .padding(TFSpace.x4)
         }
         .background {
             TFTheme.surface.opacity(0.55).ignoresSafeArea(edges: [.horizontal, .bottom])
+        }
+    }
+}
+
+/// Cards in equal columns of equal height when each gets a comfortable width, otherwise one under the other.
+struct TFCardRow: Layout {
+    var stacked = false
+    var leastColumn: CGFloat = 300
+    var spacing: CGFloat = TFSpace.x3
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        let frames = frames(width: width, subviews)
+        return CGSize(width: width, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (part, frame) in zip(subviews, frames(width: bounds.width, subviews)) {
+            part.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func frames(width: CGFloat, _ subviews: Subviews) -> [CGRect] {
+        guard !subviews.isEmpty else { return [] }
+        let count = CGFloat(subviews.count)
+        let column = (width - spacing * (count - 1)) / count
+        if !stacked, column >= leastColumn {
+            let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }.max() ?? 0
+            return subviews.indices.map {
+                CGRect(x: CGFloat($0) * (column + spacing), y: 0, width: column, height: height)
+            }
+        }
+        var y: CGFloat = 0
+        return subviews.map { part in
+            let height = part.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            defer { y += height + spacing }
+            return CGRect(x: 0, y: y, width: width, height: height)
         }
     }
 }

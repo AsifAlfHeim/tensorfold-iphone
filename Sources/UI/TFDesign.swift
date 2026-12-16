@@ -71,10 +71,10 @@ enum TFTone: Equatable {
 
 extension View {
     /// The surface of every state card.
-    func tfCard(_ tone: TFTone = .neutral, padding: CGFloat = TFSpace.x4) -> some View {
+    func tfCard(_ tone: TFTone = .neutral, padding: CGFloat = TFSpace.x4, fillsHeight: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: TFRadius.card, style: .continuous)
         return self.padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
             .background(TFTheme.surface, in: shape)
             .overlay(shape.stroke(tone == .neutral ? TFTheme.border : tone.color.opacity(0.35), lineWidth: 1))
     }
