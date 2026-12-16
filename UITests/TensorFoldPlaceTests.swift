@@ -15,8 +15,8 @@ final class TensorFoldPlaceTests: XCTestCase {
         // Set up on the cover display before the first handoff. XCUITest waits for animation completion
         // before every gesture on the inner display, even after the new layout has settled.
         restoreClosedPortrait()
-        let app = launchDemoApp()
-        defer { restoreClosedPortrait() }
+        restoreClosedPortraitAfterTest()
+        let app = try launchReadyDemoApp()
         assertWindow(app, is: .closedPortrait)
         try assertHingeAngle(.closedPortrait)
         assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "start")
@@ -28,11 +28,10 @@ final class TensorFoldPlaceTests: XCTestCase {
         let message = demoMessage(middle, in: app)
         XCTAssertTrue(message.waitForExistence(timeout: TFUI.patience), "no demo message \(middle)")
         bringNearTop(message, in: conversation)
-        XCTAssertTrue(waitUntilHittable(message), "could not scroll to demo message \(middle)")
+        try requireHittable(message, "demo message \(middle) after scrolling to it")
 
         let composer = element("tf.composer", in: app)
-        XCTAssertTrue(composer.waitForExistence(timeout: TFUI.patience), "no composer")
-        composer.tap()
+        try tapWhenReady(composer, "composer")
         composer.typeText(" kept across folds")
         let draft = composer.value as? String ?? ""
         XCTAssertTrue(draft.hasSuffix("kept across folds"), "typing did not reach the draft: \(draft)")
@@ -82,7 +81,7 @@ final class TensorFoldPlaceTests: XCTestCase {
             let visible = area.height
             let goal = area.minY + 28
             let distance = message.frame.minY - goal
-            if abs(distance) < 24, message.isHittable { return }
+            if abs(distance) < 24, isReachable(message) { return }
 
             // Never drag farther than 60 % of the visible part in one go; the drag is centred on the visible part.
             // A positive step drags up (the message is too low), a negative one drags down.

@@ -44,7 +44,7 @@ struct TFWorkspaceShelf: View {
                 .frame(maxWidth: .infinity)
             }
             .accessibilityIdentifier("tf.workspace.shelf")
-            .accessibilityHidden(room.size.height < TFSpace.touch)
+            .tfAccessibilityHidden(when: room.size.height < TFSpace.touch)
             .allowsHitTesting(room.size.height >= TFSpace.touch)
         }
         .background(TFTheme.surface.opacity(0.45))
@@ -69,7 +69,7 @@ struct TFMemorySummaryCard: View {
                 .foregroundStyle(TFTheme.lavender)
                 .accessibilityAddTraits(.isHeader)
             if memory.hasLoaded, !memory.items.isEmpty {
-                Text("\(memory.items.count) saved items")
+                Text(memory.items.count == 1 ? "1 saved item" : "\(memory.items.count) saved items")
                     .font(TFType.note)
                     .foregroundStyle(TFTheme.textMuted)
             } else {

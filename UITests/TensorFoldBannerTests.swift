@@ -16,8 +16,8 @@ final class TensorFoldBannerTests: XCTestCase {
     @MainActor
     private func check(_ posture: DuoPosture) throws {
         try requireHinge()
+        restoreClosedPortraitAfterTest()
         let app = launchDemoApp(arguments: ["-tfUIDemoBanners"])
-        defer { restoreClosedPortrait() }
         go(to: posture)
         assertWindow(app, is: posture)
         try assertHingeAngle(posture)

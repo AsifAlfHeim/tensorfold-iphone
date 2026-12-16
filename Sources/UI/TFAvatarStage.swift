@@ -84,7 +84,7 @@ struct TFAvatarStage: View {
             .accessibilityLabel("TensorFold avatar")
             .accessibilityValue(speech.notice ?? state)
             .accessibilityIdentifier("tf.avatar")
-            .accessibilityHidden(!visible)
+            .tfAccessibilityHidden(when: !visible)
             .allowsHitTesting(visible)
         }
     }
@@ -143,17 +143,18 @@ struct TFAvatarStage: View {
     }
 }
 
-private struct TFLanternCharacter: View {
+struct TFLanternCharacter: View {
     let time: Double
     let speaking: Bool
     let still: Bool
+    var cue: DuoLinkViseme? = nil
 
     var body: some View {
         GeometryReader { room in
             let unit = min(room.size.width, room.size.height)
             let breath = still ? 1 : 1 + 0.025 * sin(time * 1.7)
             let blink = !still && time.truncatingRemainder(dividingBy: 5.3) < 0.16
-            let mouth = speaking ? (still ? 0.10 : 0.06 + 0.08 * abs(sin(time * 13))) : 0.025
+            let mouth = cue?.shape ?? (0.12, speaking ? (still ? 0.10 : 0.06 + 0.08 * abs(sin(time * 13))) : 0.025)
             ZStack {
                 Ellipse()
                     .fill(TFTheme.magenta.opacity(0.16))
@@ -178,7 +179,7 @@ private struct TFLanternCharacter: View {
                     .offset(y: -unit * 0.025)
                     Capsule()
                         .fill(TFTheme.bg)
-                        .frame(width: unit * 0.12, height: unit * mouth)
+                        .frame(width: unit * mouth.0, height: unit * mouth.1)
                         .offset(y: unit * 0.12)
                 }
                 .frame(width: unit * 0.72, height: unit * 0.64)
@@ -204,6 +205,21 @@ private struct TFLanternFold: Shape {
             path.addLine(to: CGPoint(x: rect.width * 0.18, y: rect.height * 0.89))
             path.addLine(to: CGPoint(x: 0, y: rect.height * 0.36))
             path.closeSubpath()
+        }
+    }
+}
+
+private extension DuoLinkViseme {
+    var shape: (CGFloat, CGFloat) {
+        switch self {
+        case .rest: return (0.12, 0.025)
+        case .ai: return (0.14, 0.12)
+        case .e: return (0.18, 0.055)
+        case .o: return (0.095, 0.12)
+        case .u: return (0.065, 0.075)
+        case .fv: return (0.13, 0.035)
+        case .mbp: return (0.095, 0.018)
+        case .lth: return (0.13, 0.075)
         }
     }
 }

@@ -303,6 +303,7 @@ struct ContentView: View {
                               allowsMultipleSelection: false) { result in
                     model.attachDocument(result)
                 }
+                .modifier(DuoLinkPresentation(coordinator: model.duoLink, window: window, posture: place.posture))
                 .onChange(of: downloads.changes) { _, _ in model.modelsChanged() }
         }
         .preferredColorScheme(.dark)

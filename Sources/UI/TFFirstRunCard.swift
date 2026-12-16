@@ -24,6 +24,7 @@ struct TFFirstRunCard: View {
     @State private var showsCopySteps = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.tfUsesDenseCards) private var isDense
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var iconWidth: CGFloat = 20
 
     init(model: AppModel) {
@@ -107,7 +108,7 @@ struct TFFirstRunCard: View {
                     case .installed:
                         EmptyView()
                     case .downloading, .checking, .paused:
-                        TFDownloadActivity(snapshot: snapshot)
+                        TFDownloadActivity(snapshot: snapshot, canResume: space?.allowsStart != false)
                         if snapshot.phase == .paused, space?.allowsStart == false { spaceCheck }
                     case .failed(let why):
                         failureStatus(snapshot, why)
@@ -239,7 +240,7 @@ struct TFFirstRunCard: View {
     }
 
     @ViewBuilder private func progress(_ family: ModelFamily, _ s: ModelDownloader.Snapshot) -> some View {
-        TFDownloadActivity(snapshot: s)
+        TFDownloadActivity(snapshot: s, canResume: space?.allowsStart != false)
         VStack(spacing: TFSpace.x2) {
             if s.phase == .paused, space?.allowsStart == false { spaceCheck }
             progressActions(family, s)
@@ -308,7 +309,7 @@ struct TFFirstRunCard: View {
         let folder = manifest.map { "the \($0.folder) folder" } ?? "the model folder"
         return VStack(alignment: .leading, spacing: TFSpace.x3) {
             Button {
-                withAnimation(.snappy) { showsCopySteps.toggle() }
+                withAnimation(reduceMotion ? nil : .snappy) { showsCopySteps.toggle() }
             } label: {
                 HStack(spacing: TFSpace.x2) {
                     Image(systemName: "laptopcomputer.and.iphone")
@@ -449,6 +450,8 @@ struct TFFirstRunCard: View {
 /// Transfer status shared by the conversation card and Download Options.
 struct TFDownloadActivity: View {
     let snapshot: ModelDownloader.Snapshot
+    /// False while the storage check keeps Resume disabled.
+    var canResume = true
 
     var body: some View {
         TFDownloadMeter(snapshot: snapshot)
@@ -476,7 +479,8 @@ struct TFDownloadActivity: View {
         case .checking:
             return "Every file is checked before first use. This can take a few minutes."
         case .paused:
-            return "Your progress is saved. Resume when you’re ready."
+            return canResume ? "Your progress is saved. Resume when you’re ready."
+                : "Your progress is saved. Resume when there’s enough space."
         case .failed(let reason):
             return "\(reason) Your progress is saved."
         case .idle, .installed:

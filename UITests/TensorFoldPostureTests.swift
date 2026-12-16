@@ -18,8 +18,8 @@ final class TensorFoldPostureTests: XCTestCase {
     @MainActor
     func testBothHalfOpenPostures() throws {
         try requireHinge()
-        let app = launchDemoApp()
-        defer { restoreClosedPortrait() }
+        restoreClosedPortraitAfterTest()
+        let app = try launchReadyDemoApp()
 
         let visits: [(DuoPosture, String)] = [(.tabletop, "halfopen-tabletop-951x669"), (.book, "halfopen-book-669x951")]
         for (posture, screenshot) in visits {
@@ -35,8 +35,8 @@ final class TensorFoldPostureTests: XCTestCase {
     @MainActor
     private func check(_ posture: DuoPosture) throws {
         try requireHinge()
-        let app = launchDemoApp()
-        defer { restoreClosedPortrait() }
+        restoreClosedPortraitAfterTest()
+        let app = try launchReadyDemoApp()
 
         go(to: posture)
 

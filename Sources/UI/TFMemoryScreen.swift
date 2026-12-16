@@ -72,7 +72,7 @@ struct TFMemoryScreen: View {
                     }
                 }
             }
-            .accessibilityHidden(room.size.height < TFSpace.touch)
+            .tfAccessibilityHidden(when: room.size.height < TFSpace.touch)
             .allowsHitTesting(room.size.height >= TFSpace.touch)
         }
         .background(TFTheme.surface.opacity(0.7))
@@ -99,7 +99,7 @@ struct TFMemoryScreen: View {
                 Text(memory.items.count, format: .number)
                     .font(TFType.caption.monospacedDigit())
                     .foregroundStyle(TFTheme.textMuted)
-                    .accessibilityLabel("\(memory.items.count) saved items")
+                    .accessibilityLabel(memory.items.count == 1 ? "1 saved item" : "\(memory.items.count) saved items")
             }
             Spacer(minLength: 0)
             Button {
@@ -180,7 +180,7 @@ struct TFMemoryScreen: View {
             } label: {
                 actionIcon("ellipsis")
             }
-            .accessibilityLabel("Actions for \(item.text)")
+            .accessibilityLabel("Actions for \(String(item.text.prefix(60)))")
             .padding(.top, TFSpace.x1)
         }
         .background(isSelected ? TFTheme.surfaceRaised : TFTheme.surface,

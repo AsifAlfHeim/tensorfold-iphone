@@ -15,7 +15,7 @@ struct AcknowledgementsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 TFCard(title: "TensorFold engine") {
-                    Text("The engine that runs the models on this iPhone is TensorFold, used under the Apache License 2.0.")
+                    Text("The engine that runs the models on this device is TensorFold, used under the Apache License 2.0.")
                         .font(.footnote)
                         .foregroundStyle(TFTheme.textSoft)
                         .fixedSize(horizontal: false, vertical: true)

@@ -28,6 +28,16 @@ struct DuoPosture {
     static let matrix: [DuoPosture] = [closedPortrait, closedLandscape, tabletop, book, openLandscape, openPortrait]
 }
 
+/// A precondition of the rest of a test that did not hold. Thrown rather than recorded with XCTFail: with
+/// `continueAfterFailure = false` a recorded failure aborts the test with an Objective-C exception.
+struct TFUIFailure: Error, CustomStringConvertible {
+    let description: String
+
+    init(_ message: String, file: StaticString, line: UInt) {
+        description = "\(message) (\(file):\(line))"
+    }
+}
+
 enum TFUI {
     /// Makes the app skip the engine, the model and every permission prompt, and open on a demo conversation.
     static let launchArgument = "-tfUITesting"
@@ -35,6 +45,8 @@ enum TFUI {
     static let settle: TimeInterval = 1.5
     /// How long an assertion keeps looking before it fails, on top of `settle`.
     static let patience: TimeInterval = 6
+    /// How long a cold launch may take on a busy simulator before the app shows its first layout.
+    static let launchPatience: TimeInterval = 30
     static let tolerance: CGFloat = 0.5
 }
 
@@ -45,6 +57,35 @@ extension XCTestCase {
         app.launchArguments += [TFUI.launchArgument] + arguments
         app.launch()
         return app
+    }
+
+    /// Launches the demo app and returns once it is in front and has laid out its workspace.
+    @MainActor
+    func launchReadyDemoApp(file: StaticString = #filePath, line: UInt = #line) throws -> XCUIApplication {
+        let app = launchDemoApp()
+        guard app.wait(for: .runningForeground, timeout: TFUI.launchPatience) else {
+            throw TFUIFailure("app did not come to the front: state \(app.state.rawValue)", file: file, line: line)
+        }
+        guard app.windows.firstMatch.waitForExistence(timeout: TFUI.launchPatience),
+              element("tf.layout", in: app).waitForExistence(timeout: TFUI.launchPatience) else {
+            throw TFUIFailure("app showed no window or tf.layout readout in demo mode", file: file, line: line)
+        }
+        return app
+    }
+
+    /// Registered as a teardown block, not a `defer`: it also runs when a failed assertion aborts the test.
+    @MainActor
+    func restoreClosedPortraitAfterTest() {
+        addTeardownBlock { @MainActor [self] in
+            restoreClosedPortrait()
+        }
+    }
+
+    @MainActor
+    func restoreUprightAfterTest() {
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.orientation = .portrait
+        }
     }
 
     /// Skips the test cleanly on a simulator or phone without a hinge, and on systems before XCUIHinge.
@@ -130,11 +171,82 @@ extension XCTestCase {
         XCTAssertEqual(readout.value as? String, expected, "\(context): \(identifier)", file: file, line: line)
     }
 
+    /// Whether the element can take a touch now. A missing element or one without a frame is answered from a
+    /// snapshot, which throws, so XCTest is not asked to compute a hit point for it.
+    @MainActor
+    func isReachable(_ element: XCUIElement) -> Bool {
+        guard let snapshot = try? element.snapshot() else { return false }
+        let frame = snapshot.frame
+        guard !frame.isNull, !frame.isInfinite, frame.width > 0, frame.height > 0 else { return false }
+        return element.isHittable
+    }
+
     @MainActor
     func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = TFUI.patience) -> Bool {
-        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"),
-                                                 object: element)
-        return XCTWaiter().wait(for: [hittable], timeout: timeout) == .completed
+        poll(timeout) { isReachable(element) }
+    }
+
+    @MainActor
+    func waitUntilUnreachable(_ element: XCUIElement, timeout: TimeInterval = TFUI.patience) -> Bool {
+        poll(timeout) { !isReachable(element) }
+    }
+
+    @MainActor
+    func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = TFUI.patience) -> Bool {
+        poll(timeout) { !element.exists }
+    }
+
+    /// Returns the element once it can take a touch, and ends the test with an ordinary error if it never can.
+    @MainActor
+    @discardableResult
+    func requireHittable(_ element: XCUIElement, _ what: String,
+                         file: StaticString = #filePath, line: UInt = #line) throws -> XCUIElement {
+        guard waitUntilHittable(element) else {
+            let state = (try? element.snapshot()).map { "frame \($0.frame)" } ?? "not in the accessibility tree"
+            throw TFUIFailure("\(what) is not hittable: \(state)", file: file, line: line)
+        }
+        return element
+    }
+
+    @MainActor
+    func tapWhenReady(_ element: XCUIElement, _ what: String,
+                      file: StaticString = #filePath, line: UInt = #line) throws {
+        try requireHittable(element, what, file: file, line: line).tap()
+    }
+
+    /// For a control that may be below the fold of its scroll view: waits until it has a frame, then lets `tap()`
+    /// scroll to it.
+    @MainActor
+    func tapWhenPresent(_ element: XCUIElement, _ what: String,
+                        file: StaticString = #filePath, line: UInt = #line) throws {
+        let present = poll(TFUI.patience) {
+            guard let frame = (try? element.snapshot())?.frame else { return false }
+            return !frame.isNull && !frame.isInfinite && frame.width > 0 && frame.height > 0
+        }
+        guard present else {
+            throw TFUIFailure("\(what) is not in the accessibility tree", file: file, line: line)
+        }
+        element.tap()
+    }
+
+    /// The text of a field or text view that must be on screen.
+    @MainActor
+    func requireText(of element: XCUIElement, _ what: String,
+                     file: StaticString = #filePath, line: UInt = #line) throws -> String {
+        guard element.waitForExistence(timeout: TFUI.patience), let text = element.value as? String else {
+            throw TFUIFailure("\(what) has no text value", file: file, line: line)
+        }
+        return text
+    }
+
+    @MainActor
+    private func poll(_ timeout: TimeInterval, until condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return true
     }
 
     @MainActor

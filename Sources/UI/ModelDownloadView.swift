@@ -215,7 +215,7 @@ struct ModelDownloadView: View {
 
     @ViewBuilder private func progress(_ s: ModelDownloader.Snapshot) -> some View {
         TFCard(title: progressTitle(s)) {
-            TFDownloadActivity(snapshot: s)
+            TFDownloadActivity(snapshot: s, canResume: space?.allowsStart != false)
             if s.phase == .downloading, let name = s.currentFile {
                 Text("File \(s.currentFileNumber) of \(s.fileCount): \(name)")
                     .font(TFType.caption)

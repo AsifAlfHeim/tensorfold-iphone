@@ -165,7 +165,7 @@ private extension View {
     func paneVisible(_ visible: Bool) -> some View {
         opacity(visible ? 1 : 0)
             .allowsHitTesting(visible)
-            .accessibilityHidden(!visible)
+            .tfAccessibilityHidden(when: !visible)
     }
 }
 
