@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UIKit
 
 /// Where the user is, kept out of the views.
 ///
@@ -57,14 +58,30 @@ final class TFPlaceState: ObservableObject {
 /// The composer's text. Apart from `TFPlaceState` so that a keystroke redraws the composer and not the conversation.
 @MainActor
 final class TFComposerState: ObservableObject {
-    @Published var draft = TFComposerDraft()
+    @Published var draft = TFComposerDraft() {
+        didSet {
+            if !isFocused, draft.text != oldValue.text { caretBelongsAtEnd = true }
+        }
+    }
     /// An attached PDF or text file is being read. Shown in the composer, so in every layout.
     @Published var readingDocument = false
-    /// Whether the composer has the keyboard. Not published: only the choice of layout asks for it.
+    /// Whether the composer has the keyboard. Not published: the choice of layout and the caret ask for it.
     var isFocused = false
+    /// The app put text into the field while nobody was editing it, as with words the microphone heard but did not
+    /// send. The text view keeps the selection it had when it was empty, so typing would go in front of that text.
+    private var caretBelongsAtEnd = false
 
     var text: String {
         get { draft.text }
         set { draft.edit(newValue) }
+    }
+
+    /// Once, when editing begins after such a change. Every other caret is the user's and stays where it is.
+    func editingBegan(in field: UIResponder & UITextInput) {
+        guard caretBelongsAtEnd, field.isFirstResponder,
+              let all = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument),
+              field.text(in: all) == text else { return }
+        caretBelongsAtEnd = false
+        field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
     }
 }
