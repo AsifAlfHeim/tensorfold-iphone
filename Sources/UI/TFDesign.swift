@@ -268,3 +268,17 @@ enum TFFormat {
         "\(Int((max(0, min(1, fraction)) * 100).rounded(.down))) %"
     }
 }
+
+extension View {
+    /// Hides the view from accessibility while `hidden` is true and says nothing otherwise. On iOS 27.3 an explicit
+    /// `accessibilityHidden(false)` on a container gives the controls inside it a {-1, -1} hit point.
+    /// One modifier in both states, so the view keeps its identity (scroll position, focus) when `hidden` changes.
+    @ViewBuilder
+    func tfAccessibilityHidden(when hidden: Bool) -> some View {
+        if #available(iOS 18.0, *) {
+            accessibilityHidden(true, isEnabled: hidden)
+        } else {
+            accessibilityHidden(hidden)
+        }
+    }
+}
