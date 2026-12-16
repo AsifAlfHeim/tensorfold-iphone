@@ -14,8 +14,7 @@ struct DuoLinkPresentation: ViewModifier {
     private var title: String { link.role == .thinker ? "Pair iPad" : "Be the voice" }
 
     func body(content: Content) -> some View {
-        content
-            .accessibilityHidden(coordinator.isPresented)
+        workspace(content)
             .allowsHitTesting(!coordinator.isPresented)
             .overlay {
                 if coordinator.isPresented {
@@ -35,6 +34,16 @@ struct DuoLinkPresentation: ViewModifier {
                     .accessibilityIdentifier("tf.duolink.open")
                 }
             }
+    }
+
+    @ViewBuilder
+    private func workspace(_ content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            // An explicit accessibilityHidden(false) here interferes with hit testing inside the workspace.
+            content.accessibilityHidden(true, isEnabled: coordinator.isPresented)
+        } else {
+            content.accessibilityHidden(coordinator.isPresented)
+        }
     }
 }
 
