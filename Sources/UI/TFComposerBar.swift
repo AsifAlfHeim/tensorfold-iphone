@@ -13,6 +13,7 @@ struct TFComposerBar: View {
     let assistant: Bool
     let isVisible: Bool
     let contentMaxWidth: CGFloat
+    let horizontalPadding: CGFloat
     @ObservedObject private var chat: ChatSession
     @ObservedObject private var voice: VoiceChat
     @ObservedObject private var composer: TFComposerState
@@ -20,13 +21,14 @@ struct TFComposerBar: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     init(model: AppModel, isCompact: Bool, showsMic: Bool, assistant: Bool, isVisible: Bool,
-         contentMaxWidth: CGFloat = .infinity) {
+         contentMaxWidth: CGFloat, horizontalPadding: CGFloat) {
         self.model = model
         self.isCompact = isCompact
         self.showsMic = showsMic
         self.assistant = assistant
         self.isVisible = isVisible
         self.contentMaxWidth = contentMaxWidth
+        self.horizontalPadding = horizontalPadding
         _chat = ObservedObject(wrappedValue: model.chat)
         _voice = ObservedObject(wrappedValue: model.voice)
         _composer = ObservedObject(wrappedValue: model.composer)
@@ -54,7 +56,7 @@ struct TFComposerBar: View {
                 }
 
                 TextField(placeholder, text: $composer.text, axis: .vertical)
-                    .lineLimit(1...(textSize.isAccessibilitySize ? 3 : 5))
+                    .lineLimit(1...(textSize >= .xxLarge ? 3 : 5))
                     .font(TFType.message)
                     .foregroundStyle(.white)
                     .tint(TFTheme.hotpink)
@@ -108,7 +110,7 @@ struct TFComposerBar: View {
             .background(TFTheme.surface, in: shape)
             .overlay(shape.stroke(focused ? TFTheme.hotpink.opacity(0.55) : TFTheme.border, lineWidth: 1))
         }
-        .padding(.horizontal, isCompact ? TFSpace.x3 : TFSpace.x4)
+        .padding(.horizontal, horizontalPadding)
         .padding(.vertical, TFSpace.x2)
         .frame(maxWidth: contentMaxWidth)
         .frame(maxWidth: .infinity)

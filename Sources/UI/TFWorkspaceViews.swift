@@ -10,21 +10,16 @@ struct TFWorkspaceHeading: View {
                 .font(.title2)
                 .foregroundStyle(TFTheme.lavender)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: TFSpace.x1) {
-                Text(assistant ? "Assistant" : "TensorFold")
-                    .font(TFType.display)
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                Text(assistant ? "A conversation with your saved context" : "Space to think. Entirely on device.")
-                    .font(TFType.note)
-                    .foregroundStyle(TFTheme.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(assistant ? "Assistant" : "TensorFold")
+                .font(TFType.display)
+                .foregroundStyle(.white)
+                .accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, TFSpace.x5)
         .padding(.vertical, TFSpace.x4)
-        .frame(maxWidth: 720, alignment: .leading)
+        .frame(maxWidth: CGFloat(TFLayoutMetrics.workspaceContentMaxWidth), alignment: .leading)
         .frame(maxWidth: .infinity)
     }
 }
@@ -36,7 +31,7 @@ struct TFWorkspaceShelf: View {
 
     var body: some View {
         GeometryReader { room in
-            let columns = textSize.isAccessibilitySize
+            let columns = textSize >= .xxLarge
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: TFSpace.x4))
                 : AnyLayout(HStackLayout(alignment: .top, spacing: TFSpace.x4))
             ScrollView {
@@ -69,18 +64,19 @@ struct TFMemorySummaryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpace.x3) {
-            Label("Your memory", systemImage: "tray.full")
+            Label("Memory", systemImage: "tray.full")
                 .font(TFType.title)
                 .foregroundStyle(TFTheme.lavender)
                 .accessibilityAddTraits(.isHeader)
-            Text("Keep facts, preferences, and notes close to the conversation.")
-                .font(TFType.body)
-                .foregroundStyle(TFTheme.textSoft)
-                .fixedSize(horizontal: false, vertical: true)
-            if memory.hasLoaded {
-                Text(memory.items.isEmpty ? "Ready for your first note" : "\(memory.items.count) saved items")
+            if memory.hasLoaded, !memory.items.isEmpty {
+                Text("\(memory.items.count) saved items")
                     .font(TFType.note)
                     .foregroundStyle(TFTheme.textMuted)
+            } else {
+                Text("Save facts, preferences, and notes for Assistant.")
+                    .font(TFType.body)
+                    .foregroundStyle(TFTheme.textSoft)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Button {
                 model.openAssistant(.memory)

@@ -34,9 +34,9 @@ private struct TFDuoPreview: View {
     TFDuoPreview(.closed)
 }
 
-#Preview("Folded portrait AX1 · 466 × 678", traits: .fixedLayout(width: 466, height: 678)) {
+#Preview("Folded portrait XXL · 466 × 678", traits: .fixedLayout(width: 466, height: 678)) {
     TFDuoPreview(.closed, showConversation: true)
-        .dynamicTypeSize(.accessibility1)
+        .dynamicTypeSize(.xxLarge)
 }
 
 #Preview("Unfolded landscape · 951 × 669", traits: .fixedLayout(width: 951, height: 669)) {

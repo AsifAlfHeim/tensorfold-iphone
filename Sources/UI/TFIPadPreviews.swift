@@ -60,6 +60,10 @@ private struct TFIPadPreview: View {
     TFIPadPreview().dynamicTypeSize(.accessibility3)
 }
 
+#Preview("iPad 13-inch landscape · XXL", traits: .fixedLayout(width: 1376, height: 1032)) {
+    TFIPadPreview().dynamicTypeSize(.xxLarge)
+}
+
 // Tabletop is the tall half-open layout and needs a hinge in the app. This fixture exercises its geometry on a larger canvas;
 // a flat iPad always uses the live window's portrait or landscape layout, with no manual posture menu.
 #Preview("Large tabletop · hinge fixture", traits: .fixedLayout(width: 1032, height: 1376)) {

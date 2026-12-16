@@ -51,7 +51,15 @@ final class TensorFoldIPadTests: XCTestCase {
         }
         // A retained draft is not enough: the original field must still own the keyboard/caret.
         composer.typeText(" still focused")
-        XCTAssertEqual(composer.value as? String, draft + " still focused")
+        let focusedDraft = draft + " still focused"
+        XCTAssertEqual(composer.value as? String, focusedDraft)
+        for _ in "focused" {
+            composer.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: .shift)
+        }
+        rotate(.landscapeLeft, app: app)
+        rotate(.portrait, app: app)
+        composer.typeText("selected")
+        XCTAssertEqual(composer.value as? String, draft + " still selected")
     }
 
     @MainActor

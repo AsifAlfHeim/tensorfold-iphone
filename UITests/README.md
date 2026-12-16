@@ -27,6 +27,8 @@ so the launch argument does nothing there.
   the app settled on (`TFPlaceState.posture`, half open after its 0.6 s hold): it shows what the layout used.
 - Always there: `tf.conversation` (the conversation's scroll view) and `tf.composer` (the text field).
 - Add `-tfUIDemoBanners` to seed the heat, low-memory, and zero-volume notices without changing system settings.
+- Add `-tfUIDemoScreen empty`, `-tfUIDemoScreen downloading` or `-tfUIDemoScreen stalled` to open those states directly.
+  Download fixtures use bundled manifest metadata and fixed progress. Demo mode creates no background download sessions.
 
 ## Engine library in the Simulator
 
@@ -72,9 +74,18 @@ and dismissing one banner must keep the others visible.
 
 ## Place (`TensorFoldPlaceTests`)
 
-On the cover screen, drag "Demo 20" toward the top of the conversation, then type into the composer. Then go through
-open landscape, folded portrait, tabletop and back to open landscape. Check each window and layout, that the message
-remains hittable, the draft matches exactly, and the message returns to the same position in open landscape.
+On the cover screen, drag "Demo 20" toward the top of the conversation, type into the composer, and select the final word
+with Shift–Left Arrow. Visit all six postures and return to the cover. Check the window, layout, hinge, visible message,
+unchanged draft, reading offsets on both displays, and that typing replaces the selected word on return.
+
+`TensorFoldAssistantLayoutTests.testOpenMemoryEditorAndSelectionSurviveFolding` keeps a Memory sheet open while moving
+between the cover, inner display and both half-open orientations. It checks the editor’s `tf.editor.hinge` readout, the
+unsaved text, and the selected row and its reading offset after Cancel. Attachments are named `memory-editor-<step>-<posture>`.
+
+## Empty chat and downloads (`TensorFoldStateTests`)
+
+Capture `state-empty-chat`, `state-downloading`, `state-stalled` and the corresponding Download Options screens.
+The transfer tests check that the saved progress and Pause are available, including while waiting for data.
 
 ## Non-folding iPhone (`TensorFoldPhoneOrientationTests`)
 
@@ -82,10 +93,9 @@ Two tests cover portrait and landscape with no hinge, checking the window, layou
 
 ## iPad (`TensorFoldIPadTests`)
 
-Three tests cover the 13-inch 1032 × 1376 and 1024 × 1366 window sizes: all four orientations, the portrait shelf
+Four tests cover the 13-inch 1032 × 1376 and 1024 × 1366 window sizes: all four orientations, the portrait shelf
 and landscape rail, conversation position with a focused draft, and Memory selection plus an unsaved editor
-through rotation. Other devices skip these tests. The tests are compiled by `build-for-testing`; they have not
-been run in the iPad lane. Run them only with an exclusively reserved, already available Simulator.
+through rotation or after reopening Assistant. Other devices skip these tests. Run them with the simulator gate.
 
 For build-only validation with Xcode 27.3, without booting or selecting a Simulator:
 

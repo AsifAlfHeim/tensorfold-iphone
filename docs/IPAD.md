@@ -17,7 +17,7 @@ not a device model, screen orientation flag, size class, or user-selected layout
 
 Workspace geometry starts at a 760-point window short side and at least 760 available points across. Keyboard
 height reduces available content, not the window used to select the layout. The portrait shelf yields before
-the composer and can scroll. Accessibility text stacks shelf cards; the landscape rail widens. Actions have
+the composer and can scroll. At XXL and above, shelf cards stack and the landscape rail widens. Actions have
 44-point minimum targets. The 320-point boundary enters compact even when resizing from a larger window.
 
 Both full-size iPad orientations use a 720-point maximum transcript width, 20-point margins, and identical
@@ -28,7 +28,7 @@ new chat, and Command-J opens or closes Assistant, subject to the existing enabl
 
 Conversation and composer retain their positions in the same SwiftUI `Layout` child list. Memory remains in
 the same child position when moving from tabs to shelf to rail. App-owned state retains drafts, reading anchors,
-selected memory, attached documents, and presented sheets; the editor owns its unsaved draft outside the layout.
+selected memory, attached documents, and presented sheets. The Memory library holds the open editor and its unsaved draft.
 The model, voice session, and memory store are never recreated by rotation or resizing.
 
 The scroll keeper now restores after a height-only resize as well as text reflow. This fixes the case where a

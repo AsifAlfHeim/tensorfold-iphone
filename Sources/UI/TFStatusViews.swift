@@ -18,7 +18,9 @@ private struct TFPhaseLabel: View {
 
     private var title: String {
         if chat.isModelMissing {
-            switch downloads.snapshot(chat.selectedModel).phase {
+            let snapshot = downloads.snapshot(chat.selectedModel)
+            if snapshot.isStalled { return "Download waiting for data" }
+            switch snapshot.phase {
             case .downloading: return "Downloading model"
             case .checking: return "Checking download"
             case .paused: return "Download paused"
@@ -38,7 +40,9 @@ private struct TFPhaseLabel: View {
 
     private var tone: TFTone {
         if chat.isModelMissing {
-            switch downloads.snapshot(chat.selectedModel).phase {
+            let snapshot = downloads.snapshot(chat.selectedModel)
+            if snapshot.isStalled { return .warning }
+            switch snapshot.phase {
             case .downloading, .checking: return .progress
             case .paused: return .warning
             case .failed: return .critical
@@ -157,14 +161,23 @@ struct TFTelemetryBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: TFSpace.x1) {
-            TFPhaseLabel(chat: chat, downloads: downloads)
-            if !chat.isModelMissing {
-                if chat.phase == .ready || chat.phase == .generating, !chat.status.isEmpty {
-                    Text(TFStatusText.short(chat.status))
-                        .font(TFType.mono)
-                        .foregroundStyle(TFTheme.textMuted)
+            ViewThatFits(in: .horizontal) {
+                if !chat.isModelMissing {
+                    HStack(spacing: TFSpace.x3) {
+                        phase.fixedSize()
+                        Spacer(minLength: TFSpace.x3)
+                        TFMemoryLabel().fixedSize()
+                    }
                 }
-                TFMemoryLabel()
+                VStack(alignment: .leading, spacing: TFSpace.x1) {
+                    phase
+                    if !chat.isModelMissing { TFMemoryLabel(isShort: true) }
+                }
+            }
+            if chat.phase == .ready || chat.phase == .generating, !chat.status.isEmpty {
+                Text(TFStatusText.short(chat.status))
+                    .font(TFType.mono)
+                    .foregroundStyle(TFTheme.textMuted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -174,6 +187,8 @@ struct TFTelemetryBar: View {
         .overlay(alignment: .top) { TFTheme.border.frame(height: 1) }
         .accessibilityElement(children: .combine)
     }
+
+    private var phase: some View { TFPhaseLabel(chat: chat, downloads: downloads) }
 }
 
 struct TFModelStatusCard: View {

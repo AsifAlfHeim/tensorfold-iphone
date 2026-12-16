@@ -7,6 +7,7 @@ struct Bubble: View {
     let modelName: String
     let isStreaming: Bool
     var saveResult: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         switch message.role {
@@ -15,17 +16,19 @@ struct Bubble: View {
                 .font(TFType.caption)
                 .foregroundStyle(TFTheme.textMuted)
                 .padding(.horizontal, TFSpace.x3).padding(.vertical, TFSpace.x2)
-                .background(TFTheme.surfaceRaised.opacity(0.85), in: Capsule())
-                .overlay(Capsule().stroke(TFTheme.border, lineWidth: 1))
+                .background(TFTheme.surfaceRaised.opacity(0.85),
+                            in: RoundedRectangle(cornerRadius: TFRadius.control))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, TFSpace.x1)
         case .user:
             HStack(spacing: 0) {
-                Spacer(minLength: TFSpace.x8)
+                Spacer(minLength: textSize >= .xxLarge ? TFSpace.x4 : TFSpace.x8)
                 Text(message.text)
                     .font(TFType.message)
+                    .lineSpacing(TFSpace.x1)
                     .foregroundStyle(.white)
                     .textSelection(.enabled)
+                    .accessibilityLabel("You. \(message.text)")
                     .padding(.horizontal, TFSpace.x4).padding(.vertical, TFSpace.x3)
                     .background(TFTheme.userBubbleGradient, in: RoundedRectangle(cornerRadius: TFRadius.card))
                     .overlay(RoundedRectangle(cornerRadius: TFRadius.card).stroke(Color.white.opacity(0.14), lineWidth: 1))
@@ -37,6 +40,7 @@ struct Bubble: View {
                         Text(modelName)
                             .font(TFType.label)
                             .foregroundStyle(TFTheme.lavender.opacity(0.9))
+                            .accessibilityHidden(true)
                         if isStreaming {
                             ProgressView()
                                 .accessibilityHidden(true)
@@ -49,12 +53,14 @@ struct Bubble: View {
                             .font(TFType.message)
                             .foregroundStyle(TFTheme.textMuted)
                             .italic()
+                            .accessibilityLabel("\(modelName) is preparing a reply")
                     } else {
                         Text(message.text)
                             .font(TFType.message)
                             .lineSpacing(TFSpace.x1)
                             .foregroundStyle(TFTheme.textSoft)
                             .textSelection(.enabled)
+                            .accessibilityLabel("\(modelName). \(message.text)")
                     }
                 }
                 .padding(.horizontal, TFSpace.x4).padding(.vertical, TFSpace.x3)
@@ -72,7 +78,7 @@ struct Bubble: View {
                         }
                     }
                 }
-                Spacer(minLength: TFSpace.x6)
+                Spacer(minLength: textSize >= .xxLarge ? TFSpace.x4 : TFSpace.x6)
             }
         }
     }
@@ -152,6 +158,8 @@ struct ContentView: View {
                         }
                         .disabled(chat.phase == .generating || chat.phase == .loading)
                         .accessibilityLabel("Model \(chat.selectedModel.displayName). Choose model")
+                        .accessibilityValue(chat.availableModels.contains(chat.selectedModel)
+                                            ? "Installed" : downloads.pickerNote(chat.selectedModel))
                     }
                     ToolbarItem(placement: .topBarLeading) {
                         Button {

@@ -40,7 +40,7 @@ struct TFLayoutHost: View {
             let choice = choose(TFWindowSize(width: Double(windowBounds.width), height: Double(windowBounds.height)),
                                 posture: posture)
             let input = TFLayoutPlan.Input(kind: choice.kind, room: room, insets: insets, window: choice.window,
-                                           posture: posture, largeText: textSize.isAccessibilitySize)
+                                           posture: posture, largeText: textSize >= .xxLarge)
             let metrics = TFLayoutMetrics.forLayout(choice.kind, workspace: input.isWorkspace)
             let assistant = place.showAssistant
             let avatar = assistant && place.avatarEnabled
@@ -50,14 +50,15 @@ struct TFLayoutHost: View {
 
             TFArrangement(input: input, assistant: assistant, avatar: avatar) {
                 TFConversationPane(model: model, metrics: metrics, isCompact: choice.kind == .compact, assistant: assistant)
-                    .environment(\.tfUsesDenseCards, choice.kind == .tabletop && !textSize.isAccessibilitySize)
+                    .environment(\.tfUsesDenseCards, choice.kind == .tabletop && textSize < .xxLarge)
                     .paneVisible(showsChat)
                     .accessibilitySortPriority(3)
                     .layoutValue(key: TFRegionKey.self, value: .conversation)
                 TFComposerBar(model: model, isCompact: choice.kind == .compact,
                               showsMic: choice.kind != .tabletop && !assistant,
                               assistant: assistant, isVisible: showsChat,
-                              contentMaxWidth: input.isWorkspace ? CGFloat(metrics.contentMaxWidth) : .infinity)
+                              contentMaxWidth: CGFloat(metrics.contentMaxWidth),
+                              horizontalPadding: CGFloat(metrics.horizontalPadding))
                     .paneVisible(showsChat)
                     .accessibilitySortPriority(2)
                     .layoutValue(key: TFRegionKey.self, value: .composer)
@@ -282,11 +283,11 @@ struct TFTabletopDeck: View {
         GeometryReader { room in
             ScrollView {
                 VStack(spacing: TFSpace.x3) {
-                    TFCardRow(stacked: textSize.isAccessibilitySize) {
+                    TFCardRow(stacked: textSize >= .xxLarge) {
                         TFVoiceCard(voice: model.voice, chat: model.chat, showsMic: true, fillsHeight: true)
                         TFModelStatusCard(model: model, fillsHeight: true)
                     }
-                    TFQuickActions(chat: model.chat, place: model.place, sideBySide: !textSize.isAccessibilitySize)
+                    TFQuickActions(chat: model.chat, place: model.place, sideBySide: textSize < .xxLarge)
                 }
                 .frame(maxWidth: 640)
                 .padding(TFSpace.x4)
