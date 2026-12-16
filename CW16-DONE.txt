@@ -39,3 +39,4 @@ duo=ED6CFD3B-532A-483B-BED5-99DA03EEF8DA
 ipad=A56E689D-3CAE-4A2D-99A4-BD819ADE56C1
 max=D09D162E-61EE-4551-B102-751997D425E3
 options=(-project TensorFold.xcodeproj -scheme TensorFold -configuration Debug -derivedDataPath ./.dd CODE_SIGNING_ALLOWED=NO)
+TFDD tf2/dual-device re-gate 2026-12-16 14:50:25 EST (ADM-201): previous gate failures at bcaaac7 were test-runner crashes under 3 concurrent simulators; the gate now runs simulators one at a time.
