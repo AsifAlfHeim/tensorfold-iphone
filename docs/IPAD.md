@@ -52,3 +52,5 @@ Signing settings and entitlements are unchanged.
 No simulator was booted, erased, deleted, or used to run tests in this lane. No physical-device execution, live
 window-manager resizing, screenshot review, VoiceOver interaction, hardware-keyboard use, real-model inference,
 microphone/speech behavior, or model download was verified. Preview fixtures use only in-memory sample notes.
+
+The optional native Assistant avatar is described in [AVATAR.md](AVATAR.md).

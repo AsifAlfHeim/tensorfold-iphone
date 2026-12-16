@@ -54,11 +54,27 @@ public protocol AssistantEngine: AnyObject {
     func submit(_ request: AssistantRequest) throws
 }
 
+public enum AssistantPersonality: Sendable {
+    case standard, tensorFold
+
+    var instruction: String {
+        switch self {
+        case .standard: return ""
+        case .tensorFold: return """
+        You are TensorFold, a curious, quietly playful AI companion. Be warm, concise, and practical.
+        Help the user find one useful next step. Be candid about uncertainty. You have no senses or awareness
+        beyond this conversation and the supplied saved context. Never claim to see or hear the user.
+
+        """
+        }
+    }
+}
+
 public enum MemoryAssistant {
     public static let maximumMemoryBytes = 1_200
     private static let maximumExcerptBytes = 190
 
-    public static func compose(message: String, memory: [MemoryItem]) throws -> AssistantRequest {
+    public static func compose(message: String, memory: [MemoryItem], personality: AssistantPersonality = .standard) throws -> AssistantRequest {
         let question = message.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "\0", with: "\u{FFFD}")
         guard !question.isEmpty else { throw AssistantError.emptyMessage }
@@ -82,13 +98,14 @@ public enum MemoryAssistant {
             ids.append(item.id)
         }
         let prompt = ids.isEmpty ? question : context + "\nCurrent user message:\n" + question
-        return AssistantRequest(userMessage: question, prompt: prompt, memoryIDs: ids)
+        return AssistantRequest(userMessage: question, prompt: personality.instruction + prompt, memoryIDs: ids)
     }
 
     @MainActor
     @discardableResult
-    public static func send(message: String, memory: [MemoryItem], engine: AssistantEngine) throws -> AssistantRequest {
-        let request = try compose(message: message, memory: memory)
+    public static func send(message: String, memory: [MemoryItem], engine: AssistantEngine,
+                            personality: AssistantPersonality = .standard) throws -> AssistantRequest {
+        let request = try compose(message: message, memory: memory, personality: personality)
         try engine.submit(request)
         return request
     }

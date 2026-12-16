@@ -26,6 +26,7 @@ public struct TFRect: Equatable, Sendable {
 /// them and never builds new ones. That is what keeps the keyboard, the caret and a text selection alive in a fold.
 public enum TFRegion: String, CaseIterable, Sendable {
     case conversation
+    case avatar
     case composer
     /// The one-line header in compact, the telemetry strip in portrait.
     case status
@@ -37,6 +38,7 @@ public enum TFRegion: String, CaseIterable, Sendable {
 
 /// Where every part goes. A part that is not shown has an empty rectangle.
 public struct TFLayoutPlan: Equatable, Sendable {
+    public var avatar = TFRect.zero
     public var conversation = TFRect.zero
     public var composer = TFRect.zero
     public var status = TFRect.zero
@@ -45,6 +47,7 @@ public struct TFLayoutPlan: Equatable, Sendable {
 
     public subscript(region: TFRegion) -> TFRect {
         switch region {
+        case .avatar: return avatar
         case .conversation: return conversation
         case .composer: return composer
         case .status: return status
@@ -125,6 +128,61 @@ public struct TFLayoutPlan: Equatable, Sendable {
         plan.conversation = TFRect(x: 0, y: paneTop, width: room.width, height: paneHeight - composer)
         plan.composer = TFRect(x: 0, y: plan.conversation.maxY, width: room.width, height: composer)
         return plan
+    }
+
+    /// A stage shorter than this can't show the character and a 44-point button, so it takes no room at all.
+    public static let leastAvatar: Double = 56
+    /// The character stands beside the transcript on the upright half only if the half is at least this wide.
+    public static let leastTabletopAvatarRoom: Double = 480
+
+    /// Avatar is an additional region; the transcript, composer, and Memory keep their view identities.
+    /// It yields to the composer and reading room when a keyboard leaves little space.
+    public static func avatar(_ input: Input, height: (TFRegion, Double) -> Double) -> TFLayoutPlan {
+        var plan = assistant(input, height: height)
+        switch input.kind {
+        case .compact:
+            let free = plan.conversation.height - leastConversation
+            carveTop(min(84, free), from: &plan)
+        case .portrait where input.isWorkspace:
+            // The shelf has already taken its share of the height. The character shares the shelf with Memory,
+            // so the transcript is exactly as tall as in text Assistant, on either side of the workspace threshold.
+            guard plan.side.height >= leastAvatar else { break }
+            let width = min(280, (plan.side.width * 0.32).rounded(.down))
+            plan.avatar = TFRect(x: plan.side.x, y: plan.side.y, width: width, height: plan.side.height)
+            plan.side.x += width
+            plan.side.width -= width
+        case .portrait:
+            // A centred stage that scales with the window, so the transcript always keeps most of it.
+            let free = plan.conversation.height - leastConversation
+            carveTop(min(208, (plan.conversation.height * 0.30).rounded(.down), free), from: &plan)
+        case .landscape:
+            // The character shares the companion rail with Memory, leaving the reading width unchanged.
+            let stage = min(320, plan.side.height * 0.45)
+            guard stage >= leastAvatar else { break }
+            plan.avatar = TFRect(x: plan.side.x, y: plan.side.y, width: plan.side.width, height: stage)
+            plan.side.y += stage
+            plan.side.height -= stage
+        case .tabletop:
+            // Character and transcript stay above the physical fold. Input and Memory stay on the deck.
+            // Decided by width alone: a keyboard changes the height, and must not change the line breaks too.
+            guard plan.conversation.width >= leastTabletopAvatarRoom else { break }
+            let stage = min(300, plan.conversation.width * 0.30)
+            if plan.conversation.height >= leastAvatar {
+                plan.avatar = TFRect(x: plan.conversation.x, y: plan.conversation.y,
+                                     width: stage, height: plan.conversation.height)
+            }
+            plan.conversation.x += stage
+            plan.conversation.width -= stage
+        }
+        return plan
+    }
+
+    private static func carveTop(_ stage: Double, from plan: inout TFLayoutPlan) {
+        guard stage >= leastAvatar else { return }
+        plan.avatar = TFRect(x: plan.conversation.x, y: plan.conversation.y,
+                             width: plan.conversation.width, height: stage)
+        plan.conversation.y += stage
+        plan.conversation.height -= stage
     }
 
     /// A reading desk in portrait: a bounded transcript and composer above a companion shelf. Memory stays
@@ -240,6 +298,31 @@ public struct TFLayoutMetrics: Equatable, Sendable {
         case .portrait, .tabletop:
             return TFLayoutMetrics(contentMaxWidth: 700, horizontalPadding: 16, bubbleSpacing: 12)
         case .landscape: return TFLayoutMetrics(contentMaxWidth: 760, horizontalPadding: 16, bubbleSpacing: 12)
+        }
+    }
+}
+
+/// How the avatar presents itself in the room its layout gave it.
+public enum TFAvatarPresentation: String, CaseIterable, Sendable {
+    /// One row: small character, state, icon button. Compact, and any layout that has become short.
+    case strip
+    /// Centred and open above the transcript. Portrait.
+    case stage
+    /// Framed, at the head of the companion space it shares with Memory. Landscape, and the portrait workspace.
+    case card
+    /// A tall figure standing on the fold, beside the transcript. Tabletop.
+    case standing
+
+    /// Less height than this can't stack a character, its state and a button.
+    public static let leastUprightHeight: Double = 188
+
+    public static func choose(kind: TFLayoutKind, workspace: Bool, height: Double) -> TFAvatarPresentation {
+        guard kind != .compact, height >= leastUprightHeight else { return .strip }
+        switch kind {
+        case .compact: return .strip
+        case .portrait: return workspace ? .card : .stage
+        case .landscape: return .card
+        case .tabletop: return .standing
         }
     }
 }

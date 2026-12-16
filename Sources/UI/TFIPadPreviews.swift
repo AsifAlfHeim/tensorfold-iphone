@@ -6,7 +6,7 @@ private struct TFIPadPreview: View {
     @State private var model: AppModel
     let posture: TFHingePosture
 
-    init(assistant: Bool = false, posture: TFHingePosture = .open, empty: Bool = false) {
+    init(assistant: Bool = false, avatar: Bool = false, posture: TFHingePosture = .open, empty: Bool = false) {
         let model = AppModel(memoryStore: InMemoryStore(items: [
             MemoryItem(text: "Leave the first hour of the morning free for focused work.", kind: .preference, pinned: true),
             MemoryItem(text: "Project notes: review the draft, pick one next step, then share the outline.", kind: .note)
@@ -21,7 +21,8 @@ private struct TFIPadPreview: View {
                         + "can hold the details while the conversation helps you decide what to do next.")
         ]
         model.composer.text = "Let’s work through the first step."
-        model.place.showAssistant = assistant
+        model.place.showAssistant = assistant || avatar
+        model.place.avatarEnabled = avatar
         self.posture = posture
         _model = State(initialValue: model)
     }
@@ -63,5 +64,24 @@ private struct TFIPadPreview: View {
 // a flat iPad always uses the live window's portrait or landscape layout, with no manual posture menu.
 #Preview("Large tabletop · hinge fixture", traits: .fixedLayout(width: 1376, height: 1032)) {
     TFIPadPreview(posture: .halfOpen)
+}
+#Preview("Avatar · compact", traits: .fixedLayout(width: 320, height: 1000)) {
+    TFIPadPreview(avatar: true)
+}
+
+#Preview("Avatar · portrait", traits: .fixedLayout(width: 1032, height: 1376)) {
+    TFIPadPreview(avatar: true)
+}
+
+#Preview("Avatar · landscape", traits: .fixedLayout(width: 1376, height: 1032)) {
+    TFIPadPreview(avatar: true)
+}
+
+#Preview("Avatar · tabletop", traits: .fixedLayout(width: 951, height: 669)) {
+    TFIPadPreview(avatar: true, posture: .halfOpen)
+}
+
+#Preview("Avatar · AX3", traits: .fixedLayout(width: 1032, height: 1376)) {
+    TFIPadPreview(avatar: true).dynamicTypeSize(.accessibility3)
 }
 #endif

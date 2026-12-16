@@ -9,6 +9,7 @@ import Foundation
 final class AppModel: ObservableObject {
     let chat = ChatSession()
     let voice = VoiceChat()
+    let avatarSpeech = TFAvatarSpeech()
     let place = TFPlaceState()
     let composer = TFComposerState()
     let downloads = ModelDownloadCenter.shared
@@ -40,10 +41,19 @@ final class AppModel: ObservableObject {
             .sink { [weak self] words in self?.composer.draft.hear(words) }
             .store(in: &subscriptions)
 
+        chat.$phase
+            .sink { [weak self] phase in
+                if phase != .ready { self?.avatarSpeech.stop() }
+            }
+            .store(in: &subscriptions)
+
         // A new chat and a change of model both empty the conversation. The place in the old one goes with it.
         chat.$messages
             .filter { $0.isEmpty }
-            .sink { [weak self] _ in self?.place.readingPosition.keeper.reset(startsAtTop: true) }
+            .sink { [weak self] _ in
+                self?.place.readingPosition.keeper.reset(startsAtTop: true)
+                self?.avatarSpeech.stop()
+            }
             .store(in: &subscriptions)
     }
 
@@ -69,7 +79,8 @@ final class AppModel: ObservableObject {
             memory.loadIfNeeded()
             guard memory.hasLoaded else { return }
             do {
-                try MemoryAssistant.send(message: composer.text, memory: memory.items, engine: chat)
+                try MemoryAssistant.send(message: composer.text, memory: memory.items, engine: chat,
+                                         personality: place.avatarEnabled ? .tensorFold : .standard)
                 composer.draft.clear()
             } catch {
                 chat.messages.append(ChatMessage(role: .note, text: error.localizedDescription))
@@ -93,7 +104,13 @@ final class AppModel: ObservableObject {
         place.showAssistant = true
     }
 
+    func setAvatarEnabled(_ enabled: Bool) {
+        place.avatarEnabled = enabled
+        if enabled { place.assistantPane = .chat } else { avatarSpeech.stop() }
+    }
+
     func closeAssistant() {
+        avatarSpeech.stop()
         place.showAssistant = false
         voice.setAssistantActive(false)
     }

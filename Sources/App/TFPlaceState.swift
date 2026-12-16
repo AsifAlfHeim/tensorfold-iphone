@@ -10,6 +10,8 @@ final class TFPlaceState: ObservableObject {
     enum AssistantPane { case chat, memory }
 
     @Published var showAssistant = false
+    /// A presentation choice, retained through window changes and visits to Memory or regular chat.
+    @Published var avatarEnabled = false
     @Published var assistantPane: AssistantPane = .chat
 
     // A sheet belongs to the place and not to a layout: folding the phone must not close the download screen.
