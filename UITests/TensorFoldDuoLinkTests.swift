@@ -9,8 +9,9 @@ final class TensorFoldDuoLinkTests: XCTestCase {
     func testDuoLockedMatrixKeepsPairingSelectionAndDraft() throws {
         try requireSimulator()
         try requireHinge()
-        let app = launchDemoApp()
-        defer { restoreClosedPortrait() }
+        restoreClosedPortrait()
+        restoreClosedPortraitAfterTest()
+        let app = try launchReadyDemoApp()
         let matrix: [DuoPosture] = [
             .closedPortrait, .closedLandscape,
             // These labels and orientations follow the requested radian matrix.
@@ -20,19 +21,20 @@ final class TensorFoldDuoLinkTests: XCTestCase {
                        window: CGSize(width: 669, height: 951), hinge: "2@1", layout: "tabletop"),
             .openLandscape, .openPortrait,
         ]
-        go(to: .closedPortrait)
+        assertWindow(app, is: .closedPortrait)
+        try assertHingeAngle(.closedPortrait)
+        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "DuoLink start")
         let composer = element("tf.composer", in: app)
-        XCTAssertTrue(composer.waitForExistence(timeout: TFUI.patience))
-        let draft = try XCTUnwrap(composer.value as? String)
+        let draft = try requireText(of: composer, "composer")
         XCTAssertEqual(draft, "Draft from the UI test")
 
-        app.buttons["tf.duolink.open"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.open"], "DuoLink open")
         assertStatus("Ready to pair", in: app)
-        app.buttons["tf.duolink.search"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.search"], "DuoLink search")
         let peer = app.buttons["tf.duolink.peer"]
         XCTAssertTrue(peer.waitForExistence(timeout: TFUI.patience))
         assertStatus("Found", in: app)
-        peer.tap()
+        try tapWhenPresent(peer, "DuoLink peer")
 
         for posture in matrix {
             go(to: posture)
@@ -40,36 +42,36 @@ final class TensorFoldDuoLinkTests: XCTestCase {
             try assertHingeAngle(posture)
             assertReadout("tf.hinge", in: app, is: posture.hinge, posture.name)
             XCTAssertTrue(app.buttons["tf.duolink.accept"].waitForExistence(timeout: TFUI.patience), "\(posture.name): pairing card and peer selection")
+            XCTAssertTrue(peer.waitForExistence(timeout: TFUI.patience), "\(posture.name): Demo iPad is gone")
             XCTAssertTrue(peer.isSelected, "\(posture.name): selected Demo iPad")
             attachScreenshot("duolink-duo-\(posture.name)")
         }
 
-        app.buttons["tf.duolink.accept"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.accept"], "DuoLink accept")
         assertStatus("Connected", in: app)
         XCTAssertTrue(app.staticTexts["Demo iPad"].exists)
-        app.buttons["tf.duolink.ping"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.ping"], "DuoLink ping")
         XCTAssertTrue(app.staticTexts["tf.duolink.latency"].waitForExistence(timeout: TFUI.patience))
         attachScreenshot("duolink-duo-connected")
-        app.buttons["tf.duolink.close"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.close"], "DuoLink close")
         XCTAssertTrue(composer.waitForExistence(timeout: TFUI.patience))
         XCTAssertEqual(composer.value as? String, draft)
-        app.buttons["tf.duolink.open"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.open"], "DuoLink open")
         assertStatus("Connected", in: app)
-        app.buttons["tf.duolink.disconnect"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.disconnect"], "DuoLink disconnect")
         assertStatus("Ready to pair", in: app)
     }
 
     @MainActor
     func testIPadAcceptsAndShowsAvatarCaptionsAndMuteAcrossRotation() throws {
         let app = try launchIPad()
-        defer { XCUIDevice.shared.orientation = .portrait }
-        app.buttons["tf.duolink.open"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.open"], "DuoLink open")
         assertStatus("Ready to pair", in: app)
         XCTAssertTrue(app.staticTexts["Be the voice"].exists)
-        app.buttons["tf.duolink.search"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.search"], "DuoLink search")
         XCTAssertTrue(waitUntilHittable(app.buttons["tf.duolink.accept"]))
         assertStatus("Found", in: app)
-        app.buttons["tf.duolink.accept"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.accept"], "DuoLink accept")
         assertStatus("Connected", in: app)
 
         let avatar = element("tf.duolink.avatar", in: app)
@@ -87,8 +89,7 @@ final class TensorFoldDuoLinkTests: XCTestCase {
         XCTAssertTrue(avatar.exists)
         XCTAssertEqual(captions.label, reply)
         let mute = app.switches["tf.duolink.mute"]
-        XCTAssertTrue(waitUntilHittable(mute))
-        mute.tap()
+        try tapWhenReady(mute, "DuoLink mute")
         XCTAssertEqual(mute.value as? String, "1")
         XCTAssertEqual(captions.label, reply)
         XCTAssertTrue(app.staticTexts["Voice is muted."].exists)
@@ -98,17 +99,23 @@ final class TensorFoldDuoLinkTests: XCTestCase {
     @MainActor
     func testIPadBackgroundReturnsToPairedStage() throws {
         let app = try launchIPad()
-        app.buttons["tf.duolink.open"].tap()
-        app.buttons["tf.duolink.search"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.open"], "DuoLink open")
+        try tapWhenPresent(app.buttons["tf.duolink.search"], "DuoLink search")
         XCTAssertTrue(waitUntilHittable(app.buttons["tf.duolink.accept"]))
-        app.buttons["tf.duolink.accept"].tap()
+        try tapWhenPresent(app.buttons["tf.duolink.accept"], "DuoLink accept")
         assertStatus("Connected", in: app)
+        let window = app.windows.firstMatch.frame
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: TFUI.patience)
                       || app.state == .runningBackgroundSuspended)
         app.activate()
+        guard app.wait(for: .runningForeground, timeout: TFUI.launchPatience) else {
+            throw TFUIFailure("app did not return to the front: state \(app.state.rawValue)", file: #filePath, line: #line)
+        }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: TFUI.patience))
+        XCTAssertEqual(app.windows.firstMatch.frame, window)
         assertStatus("Connected", in: app)
-        XCTAssertTrue(element("tf.duolink.avatar", in: app).exists)
+        XCTAssertTrue(element("tf.duolink.avatar", in: app).waitForExistence(timeout: TFUI.patience))
     }
 
     @MainActor
@@ -116,7 +123,8 @@ final class TensorFoldDuoLinkTests: XCTestCase {
         try requireSimulator()
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires an iPad Simulator.") }
         XCUIDevice.shared.orientation = .portrait
-        return launchDemoApp()
+        restoreUprightAfterTest()
+        return try launchReadyDemoApp()
     }
 
     private func requireSimulator() throws {

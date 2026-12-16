@@ -9,14 +9,13 @@ final class TensorFoldIPadTests: XCTestCase {
     @MainActor
     func testThirteenInchPortraitAndLandscapeShowNativeWorkspace() throws {
         let app = try launchIPad()
-        defer { XCUIDevice.shared.orientation = .portrait }
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft, .portraitUpsideDown, .landscapeRight] {
             rotate(orientation, app: app)
             let conversation = element("tf.conversation", in: app)
             let composer = element("tf.composer", in: app)
             XCTAssertTrue(waitUntilHittable(composer))
             XCTAssertTrue(conversation.exists)
-            XCTAssertTrue(app.buttons["tf.workspace.memory"].isHittable)
+            XCTAssertTrue(waitUntilHittable(app.buttons["tf.workspace.memory"]))
             if orientation.isPortrait {
                 let shelf = element("tf.workspace.shelf", in: app)
                 XCTAssertTrue(shelf.exists)
@@ -31,15 +30,16 @@ final class TensorFoldIPadTests: XCTestCase {
     @MainActor
     func testReadingPositionAndFocusedDraftSurviveRotation() throws {
         let app = try launchIPad()
-        defer { XCUIDevice.shared.orientation = .portrait }
         let conversation = element("tf.conversation", in: app)
         let message = demoMessage(20, in: app)
         XCTAssertTrue(message.waitForExistence(timeout: TFUI.patience))
+        try requireHittable(conversation, "conversation")
         bringNearTop(message, in: conversation)
+        try requireHittable(message, "demo message 20 after scrolling to it")
         let composer = element("tf.composer", in: app)
-        composer.tap()
+        try tapWhenReady(composer, "composer")
         composer.typeText(" kept on iPad")
-        let draft = try XCTUnwrap(composer.value as? String)
+        let draft = try requireText(of: composer, "composer")
         XCTAssertTrue(draft.hasSuffix(" kept on iPad"))
         let offset = message.frame.minY - conversation.frame.minY
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
@@ -57,33 +57,32 @@ final class TensorFoldIPadTests: XCTestCase {
     @MainActor
     func testAssistantMemorySelectionAndUnsavedEditorSurviveRotation() throws {
         let app = try launchIPad()
-        defer { XCUIDevice.shared.orientation = .portrait }
-        app.buttons["tf.workspace.memory"].tap()
+        try tapWhenReady(app.buttons["tf.workspace.memory"], "Memory button")
         let memory = element("tf.memory", in: app)
         let composer = element("tf.composer", in: app)
-        XCTAssertTrue(waitUntilHittable(memory))
-        XCTAssertTrue(composer.isHittable)
+        try requireHittable(memory, "Memory list")
+        XCTAssertTrue(waitUntilHittable(composer))
         XCTAssertFalse(app.buttons["tf.assistant.memoryTab"].exists)
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Memory 10 ·")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: TFUI.patience))
         bringNearTop(row, in: memory)
+        try requireHittable(row, "memory 10")
         let offset = row.frame.minY - memory.frame.minY
-        row.tap()
+        try tapWhenReady(row, "memory 10")
         let editor = app.textViews["tf.memory.text"]
-        XCTAssertTrue(waitUntilHittable(editor))
-        editor.tap()
+        try tapWhenReady(editor, "memory editor")
         editor.typeText(" — edited on iPad")
-        let text = try XCTUnwrap(editor.value as? String)
+        let text = try requireText(of: editor, "memory editor")
         rotate(.landscapeLeft, app: app)
         XCTAssertTrue(waitUntilHittable(editor))
         XCTAssertEqual(editor.value as? String, text)
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(waitUntilHittable(row))
+        try tapWhenReady(app.buttons["Cancel"], "editor Cancel")
+        try requireHittable(row, "memory 10 after the editor closed")
         XCTAssertTrue(row.isSelected)
         let conversation = element("tf.conversation", in: app)
         XCTAssertLessThanOrEqual(conversation.frame.maxX, memory.frame.minX)
         rotate(.portrait, app: app)
-        XCTAssertTrue(waitUntilHittable(row))
+        try requireHittable(row, "memory 10 back in portrait")
         XCTAssertTrue(row.isSelected)
         XCTAssertEqual(row.frame.minY - memory.frame.minY, offset, accuracy: 2)
         XCTAssertEqual(composer.value as? String, testDraft)
@@ -93,20 +92,20 @@ final class TensorFoldIPadTests: XCTestCase {
     func testMemoryReadingOffsetSurvivesClosingAndReopeningAssistant() throws {
         let app = try launchIPad()
         let assistant = app.buttons["tf.assistant.open"]
-        assistant.tap()
+        try tapWhenReady(assistant, "Assistant button")
         let memory = element("tf.memory", in: app)
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Memory 10 ·")).firstMatch
-        XCTAssertTrue(waitUntilHittable(memory))
+        try requireHittable(memory, "Memory list")
         XCTAssertTrue(row.waitForExistence(timeout: TFUI.patience))
         bringNearTop(row, in: memory)
-        XCTAssertTrue(waitUntilHittable(row))
+        try requireHittable(row, "memory 10")
         let offset = row.frame.minY - memory.frame.minY
         XCTAssertEqual(offset, 28, accuracy: 20)
 
-        assistant.tap()
-        XCTAssertFalse(memory.exists)
-        assistant.tap()
-        XCTAssertTrue(waitUntilHittable(row))
+        try tapWhenReady(assistant, "Assistant button, to close")
+        XCTAssertTrue(waitUntilGone(memory), "Memory stayed up after Assistant closed")
+        try tapWhenReady(assistant, "Assistant button, to reopen")
+        try requireHittable(row, "memory 10 after reopening")
         XCTAssertEqual(row.frame.minY - memory.frame.minY, offset, accuracy: 2)
     }
 
@@ -119,8 +118,8 @@ final class TensorFoldIPadTests: XCTestCase {
         #else
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires an iPad Simulator.") }
         XCUIDevice.shared.orientation = .portrait
-        let app = launchDemoApp()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: TFUI.patience))
+        restoreUprightAfterTest()
+        let app = try launchReadyDemoApp()
         let size = app.windows.firstMatch.frame.size
         guard [1024.0, 1032.0].contains(Double(min(size.width, size.height))),
               [1366.0, 1376.0].contains(Double(max(size.width, size.height))) else {
@@ -137,6 +136,8 @@ final class TensorFoldIPadTests: XCTestCase {
         Thread.sleep(forTimeInterval: TFUI.settle)
         assertReadout("tf.layout", in: app, is: orientation.isLandscape ? "landscape" : "portrait", "iPad rotation")
         assertReadout("tf.workspace", in: app, is: "expanded", "iPad rotation")
+        let size = app.windows.firstMatch.frame.size
+        XCTAssertEqual(size.width > size.height, orientation.isLandscape, "iPad rotation: window is \(size)")
     }
 
     @MainActor
@@ -144,7 +145,7 @@ final class TensorFoldIPadTests: XCTestCase {
         for _ in 0..<16 {
             let viewport = scroll.frame
             let distance = row.frame.minY - viewport.minY - 28
-            if abs(distance) < 20, row.isHittable { return }
+            if abs(distance) < 20, isReachable(row) { return }
             let step = max(-viewport.height * 0.55, min(viewport.height * 0.55, distance))
             let middle = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             middle.withOffset(CGVector(dx: 0, dy: step / 2)).press(
