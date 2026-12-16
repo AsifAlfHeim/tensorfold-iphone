@@ -4,12 +4,10 @@ struct DuoLinkPresentation: ViewModifier {
     @ObservedObject var coordinator: DuoLinkCoordinator
     @ObservedObject var link: DuoLinkSession
     let kind: TFLayoutKind
-    let posture: TFHingePosture?
 
     init(coordinator: DuoLinkCoordinator, window: CGRect, posture: TFHingePosture?) {
         self.coordinator = coordinator
         link = coordinator.link
-        self.posture = posture
         kind = TFLayoutResolver.resolve(window: TFWindowSize(width: window.width, height: window.height), posture: posture)
     }
 
@@ -22,9 +20,6 @@ struct DuoLinkPresentation: ViewModifier {
             .overlay {
                 if coordinator.isPresented {
                     DuoLinkCard(coordinator: coordinator, link: link, speech: coordinator.speech, kind: kind, title: title)
-                        .overlay(alignment: .bottomTrailing) {
-                            TFUITestReadouts(layout: kind, posture: posture)
-                        }
                 }
             }
             .toolbar {
