@@ -231,14 +231,157 @@ extension XCTestCase {
         element.tap()
     }
 
-    /// The text of a field or text view that must be on screen.
+    /// The text of a field or text view that must be on screen. Read from a snapshot, so an element that has just
+    /// left the accessibility tree gives an ordinary error instead of an XCTest failure.
     @MainActor
     func requireText(of element: XCUIElement, _ what: String,
                      file: StaticString = #filePath, line: UInt = #line) throws -> String {
-        guard element.waitForExistence(timeout: TFUI.patience), let text = element.value as? String else {
+        var found: String?
+        guard poll(TFUI.patience, until: { found = stringValue(of: element); return found != nil }), let text = found else {
             throw TFUIFailure("\(what) has no text value", file: file, line: line)
         }
         return text
+    }
+
+    // MARK: Checks that throw
+
+    // With `continueAfterFailure = false`, XCTAssert*, XCTFail and any read of `.frame`, `.value` or `.isSelected` on
+    // an element that is not in the accessibility tree raise an Objective-C exception, which can take the whole
+    // `xctest` process down ("Critical process xctest crashed"). These helpers keep the same checks but throw a
+    // Swift error, so the test fails with a message and teardown still runs.
+
+    @MainActor
+    func check(_ condition: @autoclosure () -> Bool, _ message: @autoclosure () -> String,
+               file: StaticString = #filePath, line: UInt = #line) throws {
+        guard condition() else { throw TFUIFailure(message(), file: file, line: line) }
+    }
+
+    @MainActor
+    func checkEqual<T: Equatable>(_ actual: T, _ expected: T, _ what: String,
+                                  file: StaticString = #filePath, line: UInt = #line) throws {
+        guard actual == expected else {
+            throw TFUIFailure("\(what): expected \(expected), got \(actual)", file: file, line: line)
+        }
+    }
+
+    @MainActor
+    func checkClose(_ actual: CGFloat, _ expected: CGFloat, accuracy: CGFloat, _ what: String,
+                    file: StaticString = #filePath, line: UInt = #line) throws {
+        guard abs(actual - expected) <= accuracy else {
+            throw TFUIFailure("\(what): expected \(expected) ± \(accuracy), got \(actual)", file: file, line: line)
+        }
+    }
+
+    @MainActor
+    func checkAtMost(_ actual: CGFloat, _ limit: CGFloat, _ what: String,
+                     file: StaticString = #filePath, line: UInt = #line) throws {
+        guard actual <= limit else {
+            throw TFUIFailure("\(what): \(actual) is more than \(limit)", file: file, line: line)
+        }
+    }
+
+    @MainActor
+    func checkMoreThan(_ actual: CGFloat, _ limit: CGFloat, _ what: String,
+                       file: StaticString = #filePath, line: UInt = #line) throws {
+        guard actual > limit else {
+            throw TFUIFailure("\(what): \(actual) is not more than \(limit)", file: file, line: line)
+        }
+    }
+
+    /// The element's frame from a snapshot, or nil if it is missing or has no usable frame.
+    @MainActor
+    func snapshotFrame(of element: XCUIElement) -> CGRect? {
+        guard let frame = (try? element.snapshot())?.frame,
+              !frame.isNull, !frame.isInfinite, frame.width > 0, frame.height > 0 else { return nil }
+        return frame
+    }
+
+    @MainActor
+    func requireFrame(of element: XCUIElement, _ what: String,
+                      file: StaticString = #filePath, line: UInt = #line) throws -> CGRect {
+        guard let frame = snapshotFrame(of: element) else {
+            throw TFUIFailure("\(what) has no frame: not in the accessibility tree", file: file, line: line)
+        }
+        return frame
+    }
+
+    /// The element's value as text from a snapshot; nil if it is missing or has no text value.
+    @MainActor
+    func stringValue(of element: XCUIElement) -> String? {
+        (try? element.snapshot())?.value as? String
+    }
+
+    /// Whether the element is selected, from a snapshot; nil if it is missing.
+    @MainActor
+    func selectedState(of element: XCUIElement) -> Bool? {
+        (try? element.snapshot()).map(\.isSelected)
+    }
+
+    /// Waits for the element's text value to equal `expected`, then throws if it never does.
+    @MainActor
+    func requireValue(of element: XCUIElement, equals expected: String, _ what: String,
+                      file: StaticString = #filePath, line: UInt = #line) throws {
+        guard poll(TFUI.patience, until: { stringValue(of: element) == expected }) else {
+            let shown = stringValue(of: element).map { "\"\($0)\"" } ?? "nothing"
+            throw TFUIFailure("\(what): expected \"\(expected)\", showing \(shown)", file: file, line: line)
+        }
+    }
+
+    /// Waits for the element to be selected, then throws if it never is.
+    @MainActor
+    func requireSelected(_ element: XCUIElement, _ what: String,
+                         file: StaticString = #filePath, line: UInt = #line) throws {
+        guard poll(TFUI.patience, until: { selectedState(of: element) == true }) else {
+            throw TFUIFailure("\(what) is not selected", file: file, line: line)
+        }
+    }
+
+    /// Waits for a readout to show `expected`; throws if it is missing, duplicated or shows something else.
+    @MainActor
+    func requireReadout(_ identifier: String, in app: XCUIApplication, is expected: String, _ context: String,
+                        file: StaticString = #filePath, line: UInt = #line) throws {
+        let matches = app.descendants(matching: .any).matching(identifier: identifier)
+        let readout = matches.firstMatch
+        guard poll(TFUI.patience, until: { stringValue(of: readout) == expected }) else {
+            let shown = stringValue(of: readout).map { "\"\($0)\"" } ?? "nothing (not in the accessibility tree)"
+            throw TFUIFailure("\(context): \(identifier) shows \(shown), expected \"\(expected)\"", file: file, line: line)
+        }
+        try checkEqual(matches.count, 1, "\(context): number of \(identifier) readouts", file: file, line: line)
+    }
+
+    /// The frame of the app's own window. Never `windows.firstMatch`: while a sheet is up that can resolve the
+    /// sheet's window, and reading `.frame` of a window that has just gone throws an XCTest failure. Takes the
+    /// largest window, and reads every candidate from a snapshot.
+    @MainActor
+    func appWindowFrame(_ app: XCUIApplication) -> CGRect? {
+        app.windows.allElementsBoundByIndex
+            .compactMap { snapshotFrame(of: $0) }
+            .max { $0.width * $0.height < $1.width * $1.height }
+    }
+
+    /// Waits for the app window and returns its frame; throws if there is none.
+    @MainActor
+    func requireWindowFrame(_ app: XCUIApplication, _ context: String,
+                            file: StaticString = #filePath, line: UInt = #line) throws -> CGRect {
+        var found: CGRect?
+        guard poll(TFUI.patience, until: { found = appWindowFrame(app); return found != nil }), let frame = found else {
+            throw TFUIFailure("\(context): no app window", file: file, line: line)
+        }
+        return frame
+    }
+
+    /// Waits for the app window to be the posture's size, then throws if it is not.
+    @MainActor
+    func requireWindow(_ app: XCUIApplication, is posture: DuoPosture,
+                       file: StaticString = #filePath, line: UInt = #line) throws {
+        var size = CGSize.zero
+        let settled = poll(TFUI.patience) {
+            size = appWindowFrame(app)?.size ?? .zero
+            return Self.matches(size, posture.window)
+        }
+        guard settled else {
+            throw TFUIFailure("\(posture.name): window is \(size), expected \(posture.window)", file: file, line: line)
+        }
     }
 
     @MainActor
@@ -259,7 +402,7 @@ extension XCTestCase {
         add(shot)
     }
 
-    private static func matches(_ size: CGSize, _ expected: CGSize) -> Bool {
+    fileprivate static func matches(_ size: CGSize, _ expected: CGSize) -> Bool {
         abs(size.width - expected.width) <= TFUI.tolerance && abs(size.height - expected.height) <= TFUI.tolerance
     }
 }
