@@ -40,10 +40,25 @@ iphonesimulator slice. Upstream already handles this and this branch keeps it as
   stub contract is not the engine ABI. Hardware still includes the pinned engine's `vendor/ios/tfqwen4.h`.
   A generic Simulator build needs no external checkout, library, or model.
 
+## Writing checks that cannot crash the runner
+
+With `continueAfterFailure = false`, a failed `XCTAssert*`, an `XCTFail`, or a read of `.frame`, `.value` or `.isSelected`
+on an element that is not in the accessibility tree raises an Objective-C exception. That can end the run as
+"Critical process xctest crashed" instead of one failed test. In those tests (all but `TensorFoldPostureTests` and
+`TensorFoldPhoneOrientationTests`, which keep going after a failure) use the throwing helpers in `TFUITestSupport.swift`:
+`ensure`, `checkEqual`, `checkClose`, `requireValue`, `requireSelected`, `requireFrame`, `requireReadout`, `requireWindow`,
+`requireHittable`. They read from snapshots and throw `TFUIFailure`, so the test fails with a message and teardown runs.
+
+- Never use `app.windows.firstMatch` for the app's size: with a sheet up it can be the sheet's window. Use
+  `appWindowFrame` / `requireWindowFrame` (the largest window).
+- The `tf.layout`, `tf.hinge` and `tf.workspace` readouts live in the workspace behind a sheet, so they are not in the
+  accessibility tree while the memory editor is up. Check them again after the sheet closes.
+- Press the editor's Cancel through `editorCancelButton(in:)` (navigation bar), not `app.buttons["Cancel"]`.
+
 ## Postures (`TensorFoldPostureTests`, one test per row)
 
 Locked protocol (HANDBOOK, 15 Dec 2026): `XCUIDevice.shared.hinge.angle` in radians, then
-`XCUIDevice.shared.orientation`, 1.5 s pause after each, then assert `app.windows.firstMatch.frame` (0.5 pt tolerance),
+`XCUIDevice.shared.orientation`, 1.5 s pause after each, then assert the app window's frame (the largest window, 0.5 pt tolerance),
 the hinge angle, `tf.hinge`, `tf.layout`, and a screenshot. Never simctl fold/rotate, duoctl or private HID. Each test ends closed, upright.
 
 | Test | Hinge | Orientation | Window | tf.hinge | tf.layout |
