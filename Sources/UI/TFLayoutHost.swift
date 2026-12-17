@@ -95,7 +95,7 @@ struct TFLayoutHost: View {
                 TFUITestReadouts(layout: choice.kind, posture: posture, workspace: input.isWorkspace)
             }
             .overlay(alignment: .topLeading) {
-                if TFUITesting.isOn {
+                if TFUITesting.probesSelection {
                     // UI tests select the last word through this control; Shift-Left key events depend on a hardware keyboard.
                     Button { model.composer.selectLastWord() } label: {
                         Color.white.opacity(0.02)
@@ -105,6 +105,16 @@ struct TFLayoutHost: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Select last word")
                     .accessibilityIdentifier("tf.composer.selectLastWord")
+                }
+            }
+            .overlay(alignment: .top) {
+                if TFUITesting.probesSelection {
+                    // UIKit does not publish its selection, so the readout samples it.
+                    TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                        TFUITestReadout(id: "tf.composer.selection", value: TFComposerState.selectionReadout())
+                    }
+                    .frame(width: TFSpace.x1, height: TFSpace.x1)
+                    .allowsHitTesting(false)
                 }
             }
             .transaction { transaction in

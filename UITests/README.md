@@ -75,7 +75,9 @@ and dismissing one banner must keep the others visible.
 ## Place (`TensorFoldPlaceTests`)
 
 On the cover screen, drag "Demo 20" toward the top of the conversation, type into the composer, and select the final word
-through the UI-testing `tf.composer.selectLastWord` control (Shift–Left key events need a hardware keyboard). Visit all
+through the `tf.composer.selectLastWord` control (Shift–Left key events need a hardware keyboard). The control and the
+`tf.composer.selection` readout (`location+length:text`, UTF-16) exist only with `-tfUISelectionProbe`. The selection is
+asserted before the first fold and again in every posture, so a failure names the step that lost it. Visit all
 six postures and return to the cover. Check the window, layout, hinge, visible message, unchanged draft, reading offsets
 on both displays, and that typing replaces the selected word on return.
 

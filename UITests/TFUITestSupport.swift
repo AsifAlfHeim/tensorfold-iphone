@@ -31,6 +31,8 @@ struct DuoPosture {
 enum TFUI {
     /// Makes the app skip the engine, the model and every permission prompt, and open on a demo conversation.
     static let launchArgument = "-tfUITesting"
+    /// Adds `tf.composer.selectLastWord` and the `tf.composer.selection` readout.
+    static let selectionProbeArgument = "-tfUISelectionProbe"
     /// Pause after each hinge or orientation change, so the cover-to-inner display handoff can finish.
     static let settle: TimeInterval = 1.5
     /// How long an assertion keeps looking before it fails, on top of `settle`.

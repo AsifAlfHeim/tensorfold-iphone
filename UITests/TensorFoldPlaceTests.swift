@@ -15,7 +15,7 @@ final class TensorFoldPlaceTests: XCTestCase {
         // Set up on the cover display before the first handoff. XCUITest waits for animation completion
         // before every gesture on the inner display, even after the new layout has settled.
         restoreClosedPortrait()
-        let app = launchDemoApp()
+        let app = launchDemoApp(arguments: [TFUI.selectionProbeArgument])
         defer { restoreClosedPortrait() }
         assertWindow(app, is: .closedPortrait)
         try assertHingeAngle(.closedPortrait)
@@ -39,6 +39,10 @@ final class TensorFoldPlaceTests: XCTestCase {
         let selectLastWord = element("tf.composer.selectLastWord", in: app)
         XCTAssertTrue(selectLastWord.waitForExistence(timeout: TFUI.patience), "no select-last-word control")
         selectLastWord.tap()
+        // Prove the selection took before the first handoff, so a selection that never existed
+        // cannot be mistaken for one that a fold lost.
+        let selection = "\(draft.utf16.count - "folds".utf16.count)+5:folds"
+        assertReadout("tf.composer.selection", in: app, is: selection, "before folding")
         XCTAssertTrue(waitUntilHittable(message), "the keyboard covered demo message \(middle)")
         attachScreenshot("place-start")
 
@@ -55,6 +59,7 @@ final class TensorFoldPlaceTests: XCTestCase {
             assertReadout("tf.layout", in: app, is: posture.layout, posture.name)
             XCTAssertTrue(waitUntilHittable(message), "\(posture.name): demo message \(middle) is no longer on screen")
             XCTAssertEqual(composer.value as? String, draft, "\(posture.name): the draft changed")
+            assertReadout("tf.composer.selection", in: app, is: selection, posture.name)
             if posture.name == DuoPosture.closedPortrait.name {
                 XCTAssertEqual(message.frame.minY - conversation.frame.minY, coverOffset, accuracy: 8,
                                "Reading position changed after returning to the cover")
@@ -71,7 +76,9 @@ final class TensorFoldPlaceTests: XCTestCase {
         }
         // Replacing only the selected word verifies the same caret and selection after both display handoffs.
         composer.typeText("layouts")
-        XCTAssertEqual(composer.value as? String, String(draft.dropLast("folds".count)) + "layouts")
+        let replaced = String(draft.dropLast("folds".count)) + "layouts"
+        XCTAssertEqual(composer.value as? String, replaced)
+        assertReadout("tf.composer.selection", in: app, is: "\(replaced.utf16.count)+0:", "caret after replacing")
     }
 
     /// Positions the message near the top so it still fits when the keyboard appears. Short drags prevent a fling.

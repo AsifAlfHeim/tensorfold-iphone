@@ -30,7 +30,7 @@ final class TensorFoldIPadTests: XCTestCase {
 
     @MainActor
     func testReadingPositionAndFocusedDraftSurviveRotation() throws {
-        let app = try launchIPad()
+        let app = try launchIPad(arguments: [TFUI.selectionProbeArgument])
         defer { XCUIDevice.shared.orientation = .portrait }
         let conversation = element("tf.conversation", in: app)
         let message = demoMessage(20, in: app)
@@ -56,10 +56,16 @@ final class TensorFoldIPadTests: XCTestCase {
         let selectLastWord = element("tf.composer.selectLastWord", in: app)
         XCTAssertTrue(selectLastWord.waitForExistence(timeout: TFUI.patience), "no select-last-word control")
         selectLastWord.tap()
+        let selection = "\(focusedDraft.utf16.count - "focused".utf16.count)+7:focused"
+        assertReadout("tf.composer.selection", in: app, is: selection, "before rotating")
         rotate(.landscapeLeft, app: app)
+        assertReadout("tf.composer.selection", in: app, is: selection, "landscape")
         rotate(.portrait, app: app)
+        assertReadout("tf.composer.selection", in: app, is: selection, "portrait again")
         composer.typeText("selected")
-        XCTAssertEqual(composer.value as? String, draft + " still selected")
+        let replaced = draft + " still selected"
+        XCTAssertEqual(composer.value as? String, replaced)
+        assertReadout("tf.composer.selection", in: app, is: "\(replaced.utf16.count)+0:", "caret after replacing")
     }
 
     @MainActor
@@ -121,13 +127,13 @@ final class TensorFoldIPadTests: XCTestCase {
     private let testDraft = "Draft from the UI test"
 
     @MainActor
-    private func launchIPad() throws -> XCUIApplication {
+    private func launchIPad(arguments: [String] = []) throws -> XCUIApplication {
         #if !targetEnvironment(simulator)
         throw XCTSkip("These tests are Simulator-only.")
         #else
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires an iPad Simulator.") }
         XCUIDevice.shared.orientation = .portrait
-        let app = launchDemoApp()
+        let app = launchDemoApp(arguments: arguments)
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: TFUI.patience))
         let size = app.windows.firstMatch.frame.size
         guard [1024.0, 1032.0].contains(Double(min(size.width, size.height))),

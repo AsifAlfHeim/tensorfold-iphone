@@ -17,6 +17,8 @@ enum TFUITesting {
     #endif
 
     static let showsBanners = isOn && ProcessInfo.processInfo.arguments.contains(bannersArgument)
+    /// Adds the select-last-word control and the selection readout. Only the tests that use them ask for it.
+    static let probesSelection = isOn && ProcessInfo.processInfo.arguments.contains("-tfUISelectionProbe")
 
     enum Screen: String {
         case conversation, empty, downloading, stalled

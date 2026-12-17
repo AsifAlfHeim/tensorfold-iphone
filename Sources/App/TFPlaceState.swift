@@ -80,9 +80,18 @@ final class TFComposerState: ObservableObject {
     func editingBegan(in field: UIResponder & UITextInput) {
         guard isFocused, caretBelongsAtEnd, field.isFirstResponder,
               let all = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument),
-              field.text(in: all) == text else { return }
-        caretBelongsAtEnd = false
-        field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
+              let selection = field.selectedTextRange else { return }
+        // This runs a moment after focus. A long press has selected its word by then.
+        switch TFComposerSelection.editingBegan(draft: text, fieldText: field.text(in: all),
+                                                selectedLength: field.offset(from: selection.start, to: selection.end)) {
+        case .wait:
+            return
+        case .keepSelection:
+            caretBelongsAtEnd = false
+        case .moveCaretToEnd:
+            caretBelongsAtEnd = false
+            field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
+        }
     }
 
     /// UI-testing hook: selects the final word of the focused composer, so selection checks do not depend on
@@ -91,19 +100,23 @@ final class TFComposerState: ObservableObject {
         guard let field = Self.focusedTextInput() else { return }
         let all = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
         guard let all, let fieldText = field.text(in: all) else { return }
-        var start = fieldText.endIndex
-        while start > fieldText.startIndex {
-            let previous = fieldText.index(before: start)
-            if fieldText[previous].isWhitespace { break }
-            start = previous
-        }
-        let length = fieldText.distance(from: start, to: fieldText.endIndex)
-        guard length > 0,
-              let from = field.position(from: field.endOfDocument, offset: -length),
-              let to = field.position(from: field.endOfDocument, offset: 0),
+        guard let word = TFComposerSelection.lastWord(in: fieldText),
+              let from = field.position(from: field.beginningOfDocument, offset: word.lowerBound),
+              let to = field.position(from: field.beginningOfDocument, offset: word.upperBound),
               let range = field.textRange(from: from, to: to) else { return }
         caretBelongsAtEnd = false
         field.selectedTextRange = range
+    }
+
+    /// UI-testing readout of the focused field's selection, see `TFComposerSelection.readout`. "none" without one.
+    static func selectionReadout() -> String {
+        guard let field = focusedTextInput(),
+              let all = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument),
+              let text = field.text(in: all),
+              let selection = field.selectedTextRange else { return "none" }
+        let start = field.offset(from: field.beginningOfDocument, to: selection.start)
+        let end = field.offset(from: field.beginningOfDocument, to: selection.end)
+        return TFComposerSelection.readout(text: text, selection: min(start, end)..<max(start, end))
     }
 
     private static func focusedTextInput() -> (UIResponder & UITextInput)? {
