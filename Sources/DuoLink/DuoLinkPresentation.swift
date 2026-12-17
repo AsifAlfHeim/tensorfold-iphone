@@ -8,6 +8,12 @@ struct DuoLinkPresentation: ViewModifier {
     init(coordinator: DuoLinkCoordinator, window: CGRect, posture: TFHingePosture?) {
         self.coordinator = coordinator
         link = coordinator.link
+        #if DEBUG
+        if coordinator.isDemo, coordinator.link.role == .speaker, let forced = TFDebugLayout.kind {
+            kind = forced
+            return
+        }
+        #endif
         kind = TFLayoutResolver.resolve(window: TFWindowSize(width: window.width, height: window.height), posture: posture)
     }
 
@@ -53,31 +59,30 @@ private struct DuoLinkCard: View {
             let horizontal = kind == .landscape || (kind == .compact && room.size.width >= 580)
             let columns = horizontal && !typeSize.isAccessibilitySize
             let stage = link.role == .speaker && (link.isPaired || link.status.isPaused)
+            let live = stage && coordinator.stageMode == .live
+            let wideCard = live ? sceneUsesColumns(in: room.size) : columns
             let arrangement = columns
                 ? AnyLayout(HStackLayout(alignment: .center, spacing: 24))
                 : AnyLayout(VStackLayout(alignment: .leading, spacing: kind == .compact ? 12 : 24))
             ScrollView {
                 VStack(alignment: .leading, spacing: kind == .compact ? 12 : 20) {
                     header
-                    arrangement {
-                        if stage {
-                            avatar(side: avatarSide(in: room.size, columns: columns))
-                        } else {
+                    if stage, let scene = coordinator.scene {
+                        speakerStage(scene, in: room.size, avatarColumns: columns)
+                    } else {
+                        arrangement {
                             pairingIntro
                                 .frame(maxWidth: columns ? 360 : .infinity, alignment: .leading)
                                 .frame(minHeight: kind == .tabletop ? room.size.height * 0.34 : nil,
                                        alignment: .center)
                             if kind == .tabletop { Divider().overlay(TFTheme.border) }
-                        }
-                        VStack(alignment: .leading, spacing: 16) {
                             controls
-                            if stage { captionPanel }
+                                .frame(maxWidth: columns ? 480 : .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: columns ? 480 : .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: columns ? 1_060 : 640)
+                .frame(maxWidth: wideCard ? 1_060 : 640)
                 .padding(kind == .compact ? 16 : 24)
                 .frame(maxWidth: .infinity, minHeight: room.size.height, alignment: .top)
             }
@@ -236,6 +241,74 @@ private struct DuoLinkCard: View {
         }
     }
 
+    private func speakerStage(_ scene: TFSceneState, in room: CGSize, avatarColumns: Bool) -> some View {
+        let live = coordinator.stageMode == .live
+        let columns = live ? sceneUsesColumns(in: room) : avatarColumns
+        let separateCaptions = typeSize.isAccessibilitySize || link.status.isPaused
+        return VStack(alignment: .leading, spacing: kind == .compact ? 8 : 16) {
+            modePicker
+            TFSceneStageLayout(mode: coordinator.stageMode, kind: kind, columns: columns,
+                               separateCaptions: separateCaptions, artworkHeight: sceneHeight(in: room),
+                               availableWidth: min(columns ? 1_060 : 640, room.width)) {
+                if live {
+                    TFLiveSceneStage(state: scene, speaking: speech.speaking || coordinator.receiving,
+                                     paused: link.status.isPaused, compact: kind == .compact)
+                } else {
+                    avatar(side: avatarSide(in: room, columns: columns))
+                }
+                controls
+                    .accessibilitySortPriority(2)
+                captionPanel(live: live, overlaid: live && !separateCaptions)
+                    .accessibilitySortPriority(1)
+            }
+            if live { TFSceneHistory(state: scene) }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var modePicker: some View {
+        let arrangement = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 4))
+        return arrangement {
+            ForEach(TFSceneStageMode.allCases, id: \.self) { mode in
+                let selected = coordinator.stageMode == mode
+                Button {
+                    coordinator.stageMode = mode
+                } label: {
+                    Text(mode.title)
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, kind == .compact ? 8 : 12)
+                        .foregroundStyle(selected ? .white : TFTheme.textSoft)
+                        .background(selected ? TFTheme.deepMagenta : .clear, in: Capsule())
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selected)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("tf.scene.mode.\(mode.rawValue)")
+            }
+        }
+        .padding(4)
+        .background(TFTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: 28))
+        .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(TFTheme.border).allowsHitTesting(false) }
+    }
+
+    private func sceneUsesColumns(in room: CGSize) -> Bool {
+        kind == .landscape && room.width >= 780 && !typeSize.isAccessibilitySize
+    }
+
+    private func sceneHeight(in room: CGSize) -> CGFloat {
+        if typeSize.isAccessibilitySize { return kind == .compact ? 224 : 300 }
+        switch kind {
+        case .compact: return 348
+        case .portrait: return min(688, max(444, room.height * 0.53))
+        case .landscape: return min(672, max(440, room.height * 0.70))
+        case .tabletop: return min(420, max(344, room.height * 0.42))
+        }
+    }
+
     private func avatar(side: CGFloat) -> some View {
         let still = reduceMotion || speech.reason != nil || link.status.isPaused
         return VStack(alignment: .center, spacing: 8) {
@@ -256,7 +329,7 @@ private struct DuoLinkCard: View {
         .accessibilityIdentifier("tf.duolink.avatar")
     }
 
-    private var captionPanel: some View {
+    private func captionPanel(live: Bool, overlaid: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Captions")
                 .font(.headline)
@@ -271,28 +344,38 @@ private struct DuoLinkCard: View {
                     .font(.subheadline)
                     .foregroundStyle(TFTheme.lavender)
             }
-            ScrollViewReader { scroll in
-                ScrollView {
-                    Text(coordinator.captions.isEmpty ? "Replies from the Duo will appear here." : coordinator.captions)
-                        .font(.body)
-                        .foregroundStyle(coordinator.captions.isEmpty ? TFTheme.textMuted : TFTheme.textSoft)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("tf.duolink.captions")
-                    Color.clear.frame(height: 1).id("captionEnd").accessibilityHidden(true)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: kind == .compact ? 160 : 208)
-                .onChange(of: coordinator.captions) { _, _ in
-                    if coordinator.receiving { scroll.scrollTo("captionEnd", anchor: .bottom) }
+            TFAnchoredScrollView(identifier: "tf.duolink.captionScroll", position: coordinator.captionPosition,
+                                 maxWidth: 480, horizontalPadding: 0) { rows, _ in
+                VStack(spacing: 0) {
+                    rows.row(coordinator.captionTurn, length: coordinator.captions.utf16.count) {
+                        Text(coordinator.captions.isEmpty ? "Replies from the Duo will appear here." : coordinator.captions)
+                            .font(.body)
+                            .foregroundStyle(coordinator.captions.isEmpty ? TFTheme.textMuted : TFTheme.textSoft)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("tf.duolink.captions")
+                    }
+                    Color.clear.frame(height: 1).id(TFScrollMark.end).accessibilityHidden(true)
                 }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: live ? (kind == .compact || kind == .tabletop ? 116 : 152)
+                                : (kind == .compact ? 160 : 208))
             if link.status.isPaused { localPrompt }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(TFTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(TFTheme.border) }
+        .background {
+            if overlaid {
+                RoundedRectangle(cornerRadius: 20)
+                    .fill(.ultraThinMaterial)
+                    .overlay { RoundedRectangle(cornerRadius: 20).fill(Color(rgb: 0x0A1221).opacity(0.88)) }
+                    .environment(\.colorScheme, .dark)
+            } else {
+                RoundedRectangle(cornerRadius: 20).fill(TFTheme.surface)
+            }
+        }
+        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(TFTheme.border).allowsHitTesting(false) }
     }
 
     @ViewBuilder private var localPrompt: some View {

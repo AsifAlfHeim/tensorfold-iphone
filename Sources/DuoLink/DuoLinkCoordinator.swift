@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import FoundationModels
+import SwiftUI
 import UIKit
 
 /// Connects the Mode A session to the existing stream and keeps the card's state above the layout host.
@@ -9,6 +10,15 @@ final class DuoLinkCoordinator: ObservableObject {
     let link: DuoLinkSession
     let speech = DuoLinkSpeech()
     let isDemo: Bool
+    let scene: TFSceneState?
+    @AppStorage("tf.duolink.scene.mode") private var savedStageMode = TFSceneStageMode.live
+    @Published var stageMode = TFSceneStageMode.live {
+        didSet {
+            if !isDemo { savedStageMode = stageMode }
+        }
+    }
+    let captionPosition = TFReadingPosition()
+    private(set) var captionTurn = UUID()
 
     @Published var isPresented = false
     @Published private(set) var captions = ""
@@ -39,6 +49,7 @@ final class DuoLinkCoordinator: ObservableObject {
         self.avatarSpeech = avatarSpeech
         isDemo = TFUITesting.isOn
         let role: DuoLinkRole = UIDevice.current.userInterfaceIdiom == .pad ? .speaker : .thinker
+        scene = role == .speaker ? TFSceneState(demo: isDemo) : nil
         if isDemo {
             let (thinker, speaker) = LoopbackTransport.pair()
             link = DuoLinkSession(role: role, transport: role == .thinker ? thinker : speaker)
@@ -59,6 +70,7 @@ final class DuoLinkCoordinator: ObservableObject {
         } else {
             link = DuoLinkSession(role: role, transport: MultipeerTransport(deviceName: UIDevice.current.name))
         }
+        if role == .speaker && !isDemo { stageMode = savedStageMode }
         chat.onDuoLinkTurnStart = { [weak self] in self?.beginRemoteTurn() == true }
         chat.onDuoLinkPiece = { [weak self] in self?.link.stream($0) }
         chat.onDuoLinkTurnEnd = { [weak self] in self?.link.finishTurn($0) }
@@ -103,12 +115,31 @@ final class DuoLinkCoordinator: ObservableObject {
         link.disconnect()
         demoPeer?.disconnect()
         cancelLocalReply()
+        scene?.cancel()
     }
 
     func demoReply() {
         guard let demoPeer else { return }
         let thinker = link.role == .thinker ? link : demoPeer
         guard thinker.beginTurn() else { return }
+        #if DEBUG
+        if link.role == .speaker, ProcessInfo.processInfo.arguments.contains("-tfUISceneDemo") {
+            demoTask = Task {
+                thinker.stream("We’re in a pine forest at dusk, listening to the rain. ")
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                thinker.stream("A snowy peak rises into the sky at night. ")
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                thinker.stream("Now the ocean meets the sunrise beside a lighthouse.")
+                if ProcessInfo.processInfo.arguments.contains("-tfUISceneLongCaptions") {
+                    for index in 1...14 {
+                        thinker.stream("\n\nPart \(index). Thank you for being here. We can take as much time as we need to make sense of everything we have talked about.")
+                    }
+                }
+                thinker.finishTurn(.finished)
+            }
+            return
+        }
+        #endif
         thinker.stream("I’m here with you. ")
         thinker.stream("The Duo sent this reply as it was written.")
         thinker.finishTurn(.finished)
@@ -171,10 +202,13 @@ final class DuoLinkCoordinator: ObservableObject {
         case .start:
             voice?.yieldToDuoLink()
             avatarSpeech?.stop()
+            captionPosition.resetToEnd()
+            captionTurn = UUID()
             captions = ""
             receiving = true
             formattedReply = false
             speech.begin(muted: muted, foreground: foreground, dryRun: isDemo)
+            scene?.start()
         case .piece(let text):
             captions += text
             // A fence or a long list stays legible in captions.
@@ -182,15 +216,18 @@ final class DuoLinkCoordinator: ObservableObject {
                 formattedReply = captions.contains("```") || Self.hasLongList(captions)
             }
             speech.push(text, formatted: formattedReply)
+            scene?.append(text)
         case .viseme(let cue):
             speech.receive(cue)
         case .finish:
             receiving = false
             speech.finish()
+            scene?.finish()
         case .cancel:
             receiving = false
             speech.stop()
             link.speakerFinished()
+            scene?.cancel()
         }
     }
 
@@ -217,6 +254,7 @@ final class DuoLinkCoordinator: ObservableObject {
             speech.stop()
             demoTask?.cancel()
             link.setForeground(false)
+            scene?.cancel()
         case UIApplication.didBecomeActiveNotification:
             foreground = true
             link.setForeground(true)

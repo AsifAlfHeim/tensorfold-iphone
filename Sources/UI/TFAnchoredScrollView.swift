@@ -6,6 +6,12 @@ final class TFReadingPosition {
     private var viewport: Namespace.ID?
     private var restoreTask: Task<Void, Never>?
 
+    func resetToEnd() {
+        restoreTask?.cancel()
+        keeper.reset()
+        viewport = nil
+    }
+
     func record(_ sample: TFScrollSample, viewport: Namespace.ID, proxy: ScrollViewProxy) {
         guard let content = sample.content else { return }
         guard content.viewportHeight > 0, content.flow.width > 0 else {
