@@ -21,3 +21,8 @@
 ## cw20-b5-tf-dual-device-fix3
 
 - No change to the app itself in this build: it fixes the automated iPad rotation test, which could stop the whole test run instead of reporting a normal failure. The test still checks that the selected Memory and an unsaved Memory edit survive rotating the iPad.
+
+## cx25-biz2-b5-tf-ipad-live-scene
+
+- When the Duo speaks through an iPad, Live Scene illustrates the reply as it arrives. The iPad’s on-device model directs the scene when available, with offline scenes available on every supported iPad.
+- Switch between Live Scene and Lantern Avatar without losing your captions. Reduce Motion keeps each scene still, and the stage remembers your place when you rotate or resize.

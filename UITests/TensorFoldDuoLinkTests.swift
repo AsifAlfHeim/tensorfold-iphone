@@ -74,6 +74,9 @@ final class TensorFoldDuoLinkTests: XCTestCase {
         try tapWhenPresent(app.buttons["tf.duolink.accept"], "DuoLink accept")
         try requireStatus("Connected", in: app)
 
+        let liveScene = element("tf.scene.stage", in: app)
+        try ensure(liveScene.waitForExistence(timeout: TFUI.patience), "no Live Scene on the paired iPad")
+        try tapWhenPresent(app.buttons["tf.scene.mode.avatar"], "Lantern Avatar mode")
         let avatar = element("tf.duolink.avatar", in: app)
         let captions = app.staticTexts["tf.duolink.captions"]
         try ensure(avatar.waitForExistence(timeout: TFUI.patience), "no avatar on the paired iPad")
@@ -104,6 +107,9 @@ final class TensorFoldDuoLinkTests: XCTestCase {
         try requireHittable(app.buttons["tf.duolink.accept"], "DuoLink accept")
         try tapWhenPresent(app.buttons["tf.duolink.accept"], "DuoLink accept")
         try requireStatus("Connected", in: app)
+        try ensure(element("tf.scene.stage", in: app).waitForExistence(timeout: TFUI.patience),
+                   "no Live Scene on the paired iPad before backgrounding")
+        try tapWhenPresent(app.buttons["tf.scene.mode.avatar"], "Lantern Avatar mode")
         let window = try requireWindowFrame(app, "iPad before backgrounding")
         XCUIDevice.shared.press(.home)
         try ensure(app.wait(for: .runningBackground, timeout: TFUI.patience)
