@@ -1,1 +1,3 @@
-39f7c367648cfbfcb5e03b9bcd8ae7e22b6670cc
+888c10359b05de1b63750cff55493b36c0f72db4
+
+TFP3S ship/d16-tf-polish3 2026-12-16 16:49:00 EST (ADM-201): tf2/polish3 f122e21 + tf2/dual-device 8f61f76; only CW16-DONE.txt conflicted (marker file), resolved keeping both notes.

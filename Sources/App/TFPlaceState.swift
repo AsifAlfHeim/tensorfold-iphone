@@ -60,7 +60,7 @@ final class TFPlaceState: ObservableObject {
 final class TFComposerState: ObservableObject {
     @Published var draft = TFComposerDraft() {
         didSet {
-            if draft.text != oldValue.text { caretBelongsAtEnd = !isFocused }
+            if !isFocused, draft.text != oldValue.text { caretBelongsAtEnd = true }
         }
     }
     /// An attached PDF or text file is being read. Shown in the composer, so in every layout.
@@ -82,9 +82,6 @@ final class TFComposerState: ObservableObject {
               let all = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument),
               field.text(in: all) == text else { return }
         caretBelongsAtEnd = false
-        guard let selected = field.selectedTextRange,
-              field.offset(from: field.beginningOfDocument, to: selected.start) == 0,
-              field.offset(from: field.beginningOfDocument, to: selected.end) == 0 else { return }
         field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
     }
 
