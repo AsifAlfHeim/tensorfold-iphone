@@ -84,7 +84,7 @@ struct TFAvatarStage: View {
             .accessibilityLabel("TensorFold avatar")
             .accessibilityValue(speech.notice ?? state)
             .accessibilityIdentifier("tf.avatar")
-            .accessibilityHidden(!visible)
+            .tfAccessibilityHidden(when: !visible)
             .allowsHitTesting(visible)
         }
     }

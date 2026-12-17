@@ -44,7 +44,7 @@ struct TFWorkspaceShelf: View {
                 .frame(maxWidth: .infinity)
             }
             .accessibilityIdentifier("tf.workspace.shelf")
-            .accessibilityHidden(room.size.height < TFSpace.touch)
+            .tfAccessibilityHidden(when: room.size.height < TFSpace.touch)
             .allowsHitTesting(room.size.height >= TFSpace.touch)
         }
         .background(TFTheme.surface.opacity(0.45))

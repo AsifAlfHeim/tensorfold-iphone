@@ -15,6 +15,14 @@ not a device model, screen orientation flag, size class, or user-selected layout
 | Duo landscape, 951 × 669 | Existing conversation and composer beside the 324-point controls/Memory rail. Half open, the two become book pages on either side of the vertical fold. |
 | Tabletop, tall half-open window (Duo 669 × 951) | Conversation above the physical fold, composer and controls or Memory below it. Keyboard-aware geometry keeps the fold clear. A flat iPad has no hinge and does not enter this posture. |
 
+The hinge never picks a layout by itself; `TFLayoutResolver` combines the settled posture (closed, half open, open)
+with the live window. A window with a long side under 740 points or a width under 344 is compact, as is a closed phone
+whose window short side is under 600. A half-open window taller than wide is tabletop, because the Duo's fold then runs
+left to right; a half-open window wider than tall is landscape, with the fold as the gutter of a book. Everything else
+follows the window's shape. 24 points of size slack and 6% of squareness slack stop a resizing window from flickering.
+An iPad reports no hinge. In a DEBUG build, the environment variables `TF_HINGE_POSTURE` (`closed`, `halfOpen`, `open`)
+and `TF_LAYOUT` (`compact`, `portrait`, `landscape`, `tabletop`) force either input; release builds have neither.
+
 Workspace geometry starts at a 760-point window short side and at least 760 available points across. Keyboard
 height reduces available content, not the window used to select the layout. The portrait shelf yields before
 the composer and can scroll. At XXL and above, shelf cards stack and the landscape rail widens. Actions have

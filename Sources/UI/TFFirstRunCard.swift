@@ -24,6 +24,7 @@ struct TFFirstRunCard: View {
     @State private var showsCopySteps = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.tfUsesDenseCards) private var isDense
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var iconWidth: CGFloat = 20
 
     init(model: AppModel) {
@@ -308,7 +309,7 @@ struct TFFirstRunCard: View {
         let folder = manifest.map { "the \($0.folder) folder" } ?? "the model folder"
         return VStack(alignment: .leading, spacing: TFSpace.x3) {
             Button {
-                withAnimation(.snappy) { showsCopySteps.toggle() }
+                withAnimation(reduceMotion ? nil : .snappy) { showsCopySteps.toggle() }
             } label: {
                 HStack(spacing: TFSpace.x2) {
                     Image(systemName: "laptopcomputer.and.iphone")

@@ -164,8 +164,12 @@ public struct TFLayoutPlan: Equatable, Sendable {
             plan.side.height -= stage
         case .tabletop:
             // Character and transcript stay above the physical fold. Input and Memory stay on the deck.
-            // Decided by width alone: a keyboard changes the height, and must not change the line breaks too.
+            // The column is decided by the width and by the height without a keyboard. A keyboard must not change
+            // the line breaks, and a window too short to ever show the character must not give up a column to it.
             guard plan.conversation.width >= leastTabletopAvatarRoom else { break }
+            var unobstructed = input
+            unobstructed.room.height = max(input.room.height, input.window.height - input.insets.top)
+            guard assistant(unobstructed, height: height).conversation.height >= leastAvatar else { break }
             let stage = min(300, plan.conversation.width * 0.30)
             if plan.conversation.height >= leastAvatar {
                 plan.avatar = TFRect(x: plan.conversation.x, y: plan.conversation.y,
