@@ -21,3 +21,8 @@
 ## cw20-b5-tf-dual-device-fix3
 
 - No change to the app itself in this build: it fixes the automated iPad rotation test, which could stop the whole test run instead of reporting a normal failure. The test still checks that the selected Memory and an unsaved Memory edit survive rotating the iPad.
+
+## cw22-b5-tf-ship-merge
+
+- This build combines the polish 3 changes, the fix for text selection in the message box, and the dual-device fixes. Nothing new in the app beyond the lines above.
+- The automated banner, state and phone rotation tests now report a plain failure instead of stopping the whole test run.
