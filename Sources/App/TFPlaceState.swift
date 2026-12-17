@@ -60,7 +60,7 @@ final class TFPlaceState: ObservableObject {
 final class TFComposerState: ObservableObject {
     @Published var draft = TFComposerDraft() {
         didSet {
-            if !isFocused, draft.text != oldValue.text { caretBelongsAtEnd = true }
+            if draft.text != oldValue.text { caretBelongsAtEnd = !isFocused }
         }
     }
     /// An attached PDF or text file is being read. Shown in the composer, so in every layout.
@@ -82,6 +82,48 @@ final class TFComposerState: ObservableObject {
               let all = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument),
               field.text(in: all) == text else { return }
         caretBelongsAtEnd = false
+        guard let selected = field.selectedTextRange,
+              field.offset(from: field.beginningOfDocument, to: selected.start) == 0,
+              field.offset(from: field.beginningOfDocument, to: selected.end) == 0 else { return }
         field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
+    }
+
+    /// UI-testing hook: selects the final word of the focused composer, so selection checks do not depend on
+    /// hardware-keyboard Shift-Left events in the Simulator.
+    func selectLastWord() {
+        guard let field = Self.focusedTextInput() else { return }
+        let all = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+        guard let all, let fieldText = field.text(in: all) else { return }
+        var start = fieldText.endIndex
+        while start > fieldText.startIndex {
+            let previous = fieldText.index(before: start)
+            if fieldText[previous].isWhitespace { break }
+            start = previous
+        }
+        let length = fieldText.distance(from: start, to: fieldText.endIndex)
+        guard length > 0,
+              let from = field.position(from: field.endOfDocument, offset: -length),
+              let to = field.position(from: field.endOfDocument, offset: 0),
+              let range = field.textRange(from: from, to: to) else { return }
+        caretBelongsAtEnd = false
+        field.selectedTextRange = range
+    }
+
+    private static func focusedTextInput() -> (UIResponder & UITextInput)? {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows {
+                if let field = focusedTextInput(in: window) { return field }
+            }
+        }
+        return nil
+    }
+
+    private static func focusedTextInput(in view: UIView) -> (UIResponder & UITextInput)? {
+        if let field = view as? (UIResponder & UITextInput), field.isFirstResponder { return field }
+        for subview in view.subviews {
+            if let field = focusedTextInput(in: subview) { return field }
+        }
+        return nil
     }
 }

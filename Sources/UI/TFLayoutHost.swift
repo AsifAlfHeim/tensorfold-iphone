@@ -94,6 +94,19 @@ struct TFLayoutHost: View {
             .overlay(alignment: .topLeading) {
                 TFUITestReadouts(layout: choice.kind, posture: posture, workspace: input.isWorkspace)
             }
+            .overlay(alignment: .topLeading) {
+                if TFUITesting.isOn {
+                    // UI tests select the last word through this control; Shift-Left key events depend on a hardware keyboard.
+                    Button { model.composer.selectLastWord() } label: {
+                        Color.white.opacity(0.02)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Select last word")
+                    .accessibilityIdentifier("tf.composer.selectLastWord")
+                }
+            }
             .transaction { transaction in
                 if reduceMotion { transaction.disablesAnimations = true }
             }

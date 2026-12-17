@@ -75,8 +75,9 @@ and dismissing one banner must keep the others visible.
 ## Place (`TensorFoldPlaceTests`)
 
 On the cover screen, drag "Demo 20" toward the top of the conversation, type into the composer, and select the final word
-with Shift–Left Arrow. Visit all six postures and return to the cover. Check the window, layout, hinge, visible message,
-unchanged draft, reading offsets on both displays, and that typing replaces the selected word on return.
+through the UI-testing `tf.composer.selectLastWord` control (Shift–Left key events need a hardware keyboard). Visit all
+six postures and return to the cover. Check the window, layout, hinge, visible message, unchanged draft, reading offsets
+on both displays, and that typing replaces the selected word on return.
 
 `TensorFoldAssistantLayoutTests.testOpenMemoryEditorAndSelectionSurviveFolding` keeps a Memory sheet open while moving
 between the cover, inner display and both half-open orientations. It checks the editor’s `tf.editor.hinge` readout, the

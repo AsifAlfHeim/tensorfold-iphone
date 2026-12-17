@@ -53,9 +53,9 @@ final class TensorFoldIPadTests: XCTestCase {
         composer.typeText(" still focused")
         let focusedDraft = draft + " still focused"
         XCTAssertEqual(composer.value as? String, focusedDraft)
-        for _ in "focused" {
-            composer.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: .shift)
-        }
+        let selectLastWord = element("tf.composer.selectLastWord", in: app)
+        XCTAssertTrue(selectLastWord.waitForExistence(timeout: TFUI.patience), "no select-last-word control")
+        selectLastWord.tap()
         rotate(.landscapeLeft, app: app)
         rotate(.portrait, app: app)
         composer.typeText("selected")

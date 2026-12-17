@@ -36,9 +36,9 @@ final class TensorFoldPlaceTests: XCTestCase {
         composer.typeText(" kept across folds")
         let draft = composer.value as? String ?? ""
         XCTAssertTrue(draft.hasSuffix("kept across folds"), "typing did not reach the draft: \(draft)")
-        for _ in "folds" {
-            composer.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: .shift)
-        }
+        let selectLastWord = element("tf.composer.selectLastWord", in: app)
+        XCTAssertTrue(selectLastWord.waitForExistence(timeout: TFUI.patience), "no select-last-word control")
+        selectLastWord.tap()
         XCTAssertTrue(waitUntilHittable(message), "the keyboard covered demo message \(middle)")
         attachScreenshot("place-start")
 
