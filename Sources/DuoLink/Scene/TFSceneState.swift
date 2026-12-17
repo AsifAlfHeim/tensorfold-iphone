@@ -29,11 +29,14 @@ struct TFSceneDisplay: Sendable {
 final class TFSceneState: ObservableObject {
     @Published private(set) var display = TFSceneDisplay()
     private var generation = 0
+    private let director: SceneDirector
+    private let stream: AsyncStream<SceneDirector.Event>
     private let events: AsyncStream<SceneDirector.Event>.Continuation
-    private let worker: Task<Void, Never>
+    private var worker: Task<Void, Never>?
 
     init(demo: Bool) {
         let (stream, continuation) = AsyncStream.makeStream(of: SceneDirector.Event.self)
+        self.stream = stream
         events = continuation
         let inference: SceneDirector.Infer?
         if demo {
@@ -41,28 +44,34 @@ final class TFSceneState: ObservableObject {
         } else {
             inference = { await TFSceneModel.infer($0) }
         }
-        let director = SceneDirector(infer: inference)
-        worker = Task.detached(priority: .utility) { [weak self] in
-            await director.run(stream) { [weak self] generation, spec in
-                guard let self, self.generation == generation else { return }
-                self.display.show(spec, at: ProcessInfo.processInfo.systemUptime)
-            }
-        }
+        director = SceneDirector(infer: inference)
     }
 
     deinit {
         events.finish()
-        worker.cancel()
+        worker?.cancel()
     }
 
     func start() {
         generation += 1
-        events.yield(.reset(generation, display.current))
+        enqueue(.reset(generation, display.current))
     }
 
-    func append(_ text: String) { events.yield(.piece(text)) }
-    func finish() { events.yield(.finish) }
+    func append(_ text: String) { enqueue(.piece(text)) }
+    func finish() { enqueue(.finish) }
     func cancel() { start() }
+
+    private func enqueue(_ event: SceneDirector.Event) {
+        if worker == nil {
+            worker = Task.detached(priority: .utility) { [weak self, director, stream] in
+                await director.run(stream) { [weak self] generation, spec in
+                    guard let self, self.generation == generation else { return }
+                    self.display.show(spec, at: ProcessInfo.processInfo.systemUptime)
+                }
+            }
+        }
+        events.yield(event)
+    }
 }
 
 private enum TFSceneModel {
