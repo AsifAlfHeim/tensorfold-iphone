@@ -21,78 +21,78 @@ final class TensorFoldDuoLinkTests: XCTestCase {
                        window: CGSize(width: 669, height: 951), hinge: "2@1", layout: "tabletop"),
             .openLandscape, .openPortrait,
         ]
-        assertWindow(app, is: .closedPortrait)
+        try requireWindow(app, is: .closedPortrait)
         try assertHingeAngle(.closedPortrait)
-        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "DuoLink start")
+        try requireReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "DuoLink start")
         let composer = element("tf.composer", in: app)
         let draft = try requireText(of: composer, "composer")
-        XCTAssertEqual(draft, "Draft from the UI test")
+        try checkEqual(draft, "Draft from the UI test", "starting draft")
 
         try tapWhenPresent(app.buttons["tf.duolink.open"], "DuoLink open")
-        assertStatus("Ready to pair", in: app)
+        try requireStatus("Ready to pair", in: app)
         try tapWhenPresent(app.buttons["tf.duolink.search"], "DuoLink search")
         let peer = app.buttons["tf.duolink.peer"]
-        XCTAssertTrue(peer.waitForExistence(timeout: TFUI.patience))
-        assertStatus("Found", in: app)
+        try ensure(peer.waitForExistence(timeout: TFUI.patience), "Demo iPad was not found")
+        try requireStatus("Found", in: app)
         try tapWhenPresent(peer, "DuoLink peer")
 
         for posture in matrix {
             go(to: posture)
-            assertWindow(app, is: posture)
+            try requireWindow(app, is: posture)
             try assertHingeAngle(posture)
-            assertReadout("tf.hinge", in: app, is: posture.hinge, posture.name)
-            XCTAssertTrue(app.buttons["tf.duolink.accept"].waitForExistence(timeout: TFUI.patience), "\(posture.name): pairing card and peer selection")
-            XCTAssertTrue(peer.waitForExistence(timeout: TFUI.patience), "\(posture.name): Demo iPad is gone")
-            XCTAssertTrue(peer.isSelected, "\(posture.name): selected Demo iPad")
+            try requireReadout("tf.hinge", in: app, is: posture.hinge, posture.name)
+            try ensure(app.buttons["tf.duolink.accept"].waitForExistence(timeout: TFUI.patience), "\(posture.name): pairing card and peer selection")
+            try ensure(peer.waitForExistence(timeout: TFUI.patience), "\(posture.name): Demo iPad is gone")
+            try requireSelected(peer, "\(posture.name): Demo iPad")
             attachScreenshot("duolink-duo-\(posture.name)")
         }
 
         try tapWhenPresent(app.buttons["tf.duolink.accept"], "DuoLink accept")
-        assertStatus("Connected", in: app)
-        XCTAssertTrue(app.staticTexts["Demo iPad"].exists)
+        try requireStatus("Connected", in: app)
+        try ensure(app.staticTexts["Demo iPad"].exists, "the connected peer name is not showing")
         try tapWhenPresent(app.buttons["tf.duolink.ping"], "DuoLink ping")
-        XCTAssertTrue(app.staticTexts["tf.duolink.latency"].waitForExistence(timeout: TFUI.patience))
+        try ensure(app.staticTexts["tf.duolink.latency"].waitForExistence(timeout: TFUI.patience), "no latency after Test link")
         attachScreenshot("duolink-duo-connected")
         try tapWhenPresent(app.buttons["tf.duolink.close"], "DuoLink close")
-        XCTAssertTrue(composer.waitForExistence(timeout: TFUI.patience))
-        XCTAssertEqual(composer.value as? String, draft)
+        try ensure(composer.waitForExistence(timeout: TFUI.patience), "composer is missing after closing DuoLink")
+        try requireValue(of: composer, equals: draft, "draft after closing DuoLink")
         try tapWhenPresent(app.buttons["tf.duolink.open"], "DuoLink open")
-        assertStatus("Connected", in: app)
+        try requireStatus("Connected", in: app)
         try tapWhenPresent(app.buttons["tf.duolink.disconnect"], "DuoLink disconnect")
-        assertStatus("Ready to pair", in: app)
+        try requireStatus("Ready to pair", in: app)
     }
 
     @MainActor
     func testIPadAcceptsAndShowsAvatarCaptionsAndMuteAcrossRotation() throws {
         let app = try launchIPad()
         try tapWhenPresent(app.buttons["tf.duolink.open"], "DuoLink open")
-        assertStatus("Ready to pair", in: app)
-        XCTAssertTrue(app.staticTexts["Be the voice"].exists)
+        try requireStatus("Ready to pair", in: app)
+        try ensure(app.staticTexts["Be the voice"].exists, "the iPad does not offer \"Be the voice\"")
         try tapWhenPresent(app.buttons["tf.duolink.search"], "DuoLink search")
-        XCTAssertTrue(waitUntilHittable(app.buttons["tf.duolink.accept"]))
-        assertStatus("Found", in: app)
+        try requireHittable(app.buttons["tf.duolink.accept"], "DuoLink accept")
+        try requireStatus("Found", in: app)
         try tapWhenPresent(app.buttons["tf.duolink.accept"], "DuoLink accept")
-        assertStatus("Connected", in: app)
+        try requireStatus("Connected", in: app)
 
         let avatar = element("tf.duolink.avatar", in: app)
         let captions = app.staticTexts["tf.duolink.captions"]
-        XCTAssertTrue(avatar.waitForExistence(timeout: TFUI.patience))
-        XCTAssertTrue(captions.waitForExistence(timeout: TFUI.patience))
+        try ensure(avatar.waitForExistence(timeout: TFUI.patience), "no avatar on the paired iPad")
+        try ensure(captions.waitForExistence(timeout: TFUI.patience), "no captions on the paired iPad")
         let reply = "I’m here with you. The Duo sent this reply as it was written."
-        let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", reply), object: captions)
-        XCTAssertEqual(XCTWaiter().wait(for: [complete], timeout: TFUI.patience), .completed)
+        try requireLabel(of: captions, equals: reply, "captions in portrait")
         attachScreenshot("duolink-ipad-portrait")
 
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: TFUI.settle)
-        XCTAssertGreaterThan(app.windows.firstMatch.frame.width, app.windows.firstMatch.frame.height)
-        XCTAssertTrue(avatar.exists)
-        XCTAssertEqual(captions.label, reply)
+        let landscape = try requireWindowFrame(app, "iPad landscape")
+        try checkMoreThan(landscape.width, landscape.height, "landscape window width against height")
+        try ensure(avatar.exists, "avatar is gone in landscape")
+        try requireLabel(of: captions, equals: reply, "captions in landscape")
         let mute = app.switches["tf.duolink.mute"]
         try tapWhenReady(mute, "DuoLink mute")
-        XCTAssertEqual(mute.value as? String, "1")
-        XCTAssertEqual(captions.label, reply)
-        XCTAssertTrue(app.staticTexts["Voice is muted."].exists)
+        try requireValue(of: mute, equals: "1", "mute switch")
+        try requireLabel(of: captions, equals: reply, "captions after muting")
+        try ensure(app.staticTexts["Voice is muted."].exists, "no muted notice after muting")
         attachScreenshot("duolink-ipad-landscape-muted")
     }
 
@@ -101,21 +101,20 @@ final class TensorFoldDuoLinkTests: XCTestCase {
         let app = try launchIPad()
         try tapWhenPresent(app.buttons["tf.duolink.open"], "DuoLink open")
         try tapWhenPresent(app.buttons["tf.duolink.search"], "DuoLink search")
-        XCTAssertTrue(waitUntilHittable(app.buttons["tf.duolink.accept"]))
+        try requireHittable(app.buttons["tf.duolink.accept"], "DuoLink accept")
         try tapWhenPresent(app.buttons["tf.duolink.accept"], "DuoLink accept")
-        assertStatus("Connected", in: app)
-        let window = app.windows.firstMatch.frame
+        try requireStatus("Connected", in: app)
+        let window = try requireWindowFrame(app, "iPad before backgrounding")
         XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: TFUI.patience)
-                      || app.state == .runningBackgroundSuspended)
+        try ensure(app.wait(for: .runningBackground, timeout: TFUI.patience)
+                   || app.state == .runningBackgroundSuspended, "app did not go to the background: state \(app.state.rawValue)")
         app.activate()
         guard app.wait(for: .runningForeground, timeout: TFUI.launchPatience) else {
             throw TFUIFailure("app did not return to the front: state \(app.state.rawValue)", file: #filePath, line: #line)
         }
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: TFUI.patience))
-        XCTAssertEqual(app.windows.firstMatch.frame, window)
-        assertStatus("Connected", in: app)
-        XCTAssertTrue(element("tf.duolink.avatar", in: app).waitForExistence(timeout: TFUI.patience))
+        try checkEqual(try requireWindowFrame(app, "iPad after returning"), window, "window after returning from the background")
+        try requireStatus("Connected", in: app)
+        try ensure(element("tf.duolink.avatar", in: app).waitForExistence(timeout: TFUI.patience), "no avatar after returning")
     }
 
     @MainActor
@@ -133,12 +132,14 @@ final class TensorFoldDuoLinkTests: XCTestCase {
         #endif
     }
 
+    /// The pairing status line shows `expected`. Read from a snapshot, so a missing line is a thrown error.
     @MainActor
-    private func assertStatus(_ expected: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    private func requireStatus(_ expected: String, in app: XCUIApplication,
+                               file: StaticString = #filePath, line: UInt = #line) throws {
         let status = app.staticTexts["tf.duolink.status"]
-        let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label == %@", expected),
-                                                object: status)
-        XCTAssertEqual(XCTWaiter().wait(for: [matches], timeout: TFUI.patience), .completed,
-                       "Expected \(expected), found \(status.exists ? status.label : "no status")", file: file, line: line)
+        guard waitFor(until: { labelValue(of: status) == expected }) else {
+            let shown = labelValue(of: status).map { "\"\($0)\"" } ?? "no status line"
+            throw TFUIFailure("Expected status \(expected), found \(shown)", file: file, line: line)
+        }
     }
 }

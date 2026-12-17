@@ -14,12 +14,12 @@ final class TensorFoldIPadTests: XCTestCase {
             let conversation = element("tf.conversation", in: app)
             let composer = element("tf.composer", in: app)
             try requireHittable(composer, "composer")
-            try check(conversation.exists, "conversation is missing")
+            try ensure(conversation.exists, "conversation is missing")
             let memoryButton = try requireHittable(app.buttons["tf.workspace.memory"], "Memory button")
             let memoryFrame = try requireFrame(of: memoryButton, "Memory button")
             if orientation.isPortrait {
                 let shelf = element("tf.workspace.shelf", in: app)
-                try check(shelf.exists, "workspace shelf is missing")
+                try ensure(shelf.exists, "workspace shelf is missing")
                 try checkAtMost(try requireFrame(of: composer, "composer").maxY,
                                 try requireFrame(of: shelf, "shelf").minY + 1, "composer bottom against shelf top")
             } else {
@@ -35,7 +35,7 @@ final class TensorFoldIPadTests: XCTestCase {
         let app = try launchIPad()
         let conversation = element("tf.conversation", in: app)
         let message = demoMessage(20, in: app)
-        try check(message.waitForExistence(timeout: TFUI.patience), "demo message 20 is missing")
+        try ensure(message.waitForExistence(timeout: TFUI.patience), "demo message 20 is missing")
         try requireHittable(conversation, "conversation")
         try bringNearTop(message, in: conversation)
         try requireHittable(message, "demo message 20 after scrolling to it")
@@ -43,7 +43,7 @@ final class TensorFoldIPadTests: XCTestCase {
         try tapWhenReady(composer, "composer")
         composer.typeText(" kept on iPad")
         let draft = try requireText(of: composer, "composer")
-        try check(draft.hasSuffix(" kept on iPad"), "typing did not reach the draft: \(draft)")
+        try ensure(draft.hasSuffix(" kept on iPad"), "typing did not reach the draft: \(draft)")
         let offset = try requireFrame(of: message, "demo message 20").minY - requireFrame(of: conversation, "conversation").minY
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
             try rotate(orientation, app: app)
@@ -66,9 +66,9 @@ final class TensorFoldIPadTests: XCTestCase {
         let composer = element("tf.composer", in: app)
         try requireHittable(memory, "Memory list")
         try requireHittable(composer, "composer beside the Memory list")
-        try check(!app.buttons["tf.assistant.memoryTab"].exists, "compact Memory tab is showing on the iPad workspace")
+        try ensure(!app.buttons["tf.assistant.memoryTab"].exists, "compact Memory tab is showing on the iPad workspace")
         let row = memoryRow(10, in: app)
-        try check(row.waitForExistence(timeout: TFUI.patience), "memory 10 is missing")
+        try ensure(row.waitForExistence(timeout: TFUI.patience), "memory 10 is missing")
         try bringNearTop(row, in: memory)
         try requireHittable(row, "memory 10")
         let offset = try requireFrame(of: row, "memory 10").minY - requireFrame(of: memory, "Memory list").minY
@@ -84,8 +84,8 @@ final class TensorFoldIPadTests: XCTestCase {
         try rotate(.landscapeLeft, app: app, sheetUp: true)
         try requireHittable(editor, "memory editor after rotating")
         try requireValue(of: editor, equals: text, "unsaved editor text after rotating")
-        try tapWhenReady(app.navigationBars.buttons["Cancel"].firstMatch, "editor Cancel")
-        try check(waitUntilGone(editor), "the memory editor stayed up after Cancel")
+        try tapWhenReady(editorCancelButton(in: app), "editor Cancel")
+        try ensure(waitUntilGone(editor), "the memory editor stayed up after Cancel")
 
         try checkLayout(.landscapeLeft, app: app, "after the editor closed")
         try requireHittable(row, "memory 10 after the editor closed")
@@ -108,14 +108,14 @@ final class TensorFoldIPadTests: XCTestCase {
         let memory = element("tf.memory", in: app)
         let row = memoryRow(10, in: app)
         try requireHittable(memory, "Memory list")
-        try check(row.waitForExistence(timeout: TFUI.patience), "memory 10 is missing")
+        try ensure(row.waitForExistence(timeout: TFUI.patience), "memory 10 is missing")
         try bringNearTop(row, in: memory)
         try requireHittable(row, "memory 10")
         let offset = try requireFrame(of: row, "memory 10").minY - requireFrame(of: memory, "Memory list").minY
         try checkClose(offset, 28, accuracy: 20, "memory 10 offset below the top of the list")
 
         try tapWhenReady(assistant, "Assistant button, to close")
-        try check(waitUntilGone(memory), "Memory stayed up after Assistant closed")
+        try ensure(waitUntilGone(memory), "Memory stayed up after Assistant closed")
         try tapWhenReady(assistant, "Assistant button, to reopen")
         try requireHittable(row, "memory 10 after reopening")
         try checkClose(try requireFrame(of: row, "memory 10").minY - requireFrame(of: memory, "Memory list").minY,
@@ -176,19 +176,5 @@ final class TensorFoldIPadTests: XCTestCase {
         try requireReadout("tf.workspace", in: app, is: "expanded", context)
         let size = try requireWindowFrame(app, context).size
         try checkEqual(size.width > size.height, orientation.isLandscape, "\(context): window is \(size)")
-    }
-
-    @MainActor
-    private func bringNearTop(_ row: XCUIElement, in scroll: XCUIElement) throws {
-        for _ in 0..<16 {
-            let viewport = try requireFrame(of: scroll, "scroll view")
-            let distance = try requireFrame(of: row, "row").minY - viewport.minY - 28
-            if abs(distance) < 20, isReachable(row) { return }
-            let step = max(-viewport.height * 0.55, min(viewport.height * 0.55, distance))
-            let middle = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            middle.withOffset(CGVector(dx: 0, dy: step / 2)).press(
-                forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -step / 2)),
-                withVelocity: .slow, thenHoldForDuration: 0.3)
-        }
     }
 }

@@ -117,7 +117,7 @@ extension XCTestCase {
     func assertHingeAngle(_ posture: DuoPosture, file: StaticString = #filePath, line: UInt = #line) throws {
         if #available(iOS 27.3, *) {
             let hinge = try XCTUnwrap(XCUIDevice.shared.hinge, file: file, line: line)
-            XCTAssertEqual(Double(hinge.angle), posture.angle, accuracy: 0.01,
+            try checkClose(CGFloat(hinge.angle), CGFloat(posture.angle), accuracy: 0.01,
                            "\(posture.name): hinge angle in radians", file: file, line: line)
         }
     }
@@ -140,16 +140,15 @@ extension XCTestCase {
         return app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
     }
 
+    /// Records a failure instead of throwing, for tests that keep going after a failure (`continueAfterFailure =
+    /// true`) so one run reports every posture. Tests that stop at the first failure use `requireWindow`.
     @MainActor
     func assertWindow(_ app: XCUIApplication, is posture: DuoPosture,
                       file: StaticString = #filePath, line: UInt = #line) {
-        let window = app.windows.firstMatch
-        XCTAssertTrue(window.waitForExistence(timeout: TFUI.patience), "\(posture.name): no window", file: file, line: line)
-        let deadline = Date().addingTimeInterval(TFUI.patience)
-        var size = window.frame.size
-        while !Self.matches(size, posture.window), Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.25)
-            size = window.frame.size
+        _ = poll(TFUI.patience) { appWindowFrame(app).map { Self.matches($0.size, posture.window) } ?? false }
+        guard let size = appWindowFrame(app)?.size else {
+            XCTFail("\(posture.name): no window", file: file, line: line)
+            return
         }
         XCTAssertEqual(size.width, posture.window.width, accuracy: TFUI.tolerance,
                        "\(posture.name): window width", file: file, line: line)
@@ -157,7 +156,8 @@ extension XCTestCase {
                        "\(posture.name): window height", file: file, line: line)
     }
 
-    /// Waits for a readout to show `expected`, then asserts it.
+    /// Waits for a readout to show `expected`, then asserts it. Records a failure (see `assertWindow`); tests that
+    /// stop at the first failure use `requireReadout`.
     @MainActor
     func assertReadout(_ identifier: String, in app: XCUIApplication, is expected: String, _ context: String,
                        file: StaticString = #filePath, line: UInt = #line) {
@@ -251,7 +251,7 @@ extension XCTestCase {
     // Swift error, so the test fails with a message and teardown still runs.
 
     @MainActor
-    func check(_ condition: @autoclosure () -> Bool, _ message: @autoclosure () -> String,
+    func ensure(_ condition: @autoclosure () -> Bool, _ message: @autoclosure () -> String,
                file: StaticString = #filePath, line: UInt = #line) throws {
         guard condition() else { throw TFUIFailure(message(), file: file, line: line) }
     }
@@ -382,6 +382,53 @@ extension XCTestCase {
         guard settled else {
             throw TFUIFailure("\(posture.name): window is \(size), expected \(posture.window)", file: file, line: line)
         }
+    }
+
+    /// The element's label from a snapshot; nil if it is missing.
+    @MainActor
+    func labelValue(of element: XCUIElement) -> String? {
+        (try? element.snapshot())?.label
+    }
+
+    /// Waits for the element's label to equal `expected`, then throws if it never does.
+    @MainActor
+    func requireLabel(of element: XCUIElement, equals expected: String, _ what: String,
+                      file: StaticString = #filePath, line: UInt = #line) throws {
+        guard poll(TFUI.patience, until: { labelValue(of: element) == expected }) else {
+            let shown = labelValue(of: element).map { "\"\($0)\"" } ?? "nothing"
+            throw TFUIFailure("\(what): expected \"\(expected)\", showing \(shown)", file: file, line: line)
+        }
+    }
+
+    /// Drags a scroll view in short, slow steps (no fling) until `row` sits near its top, so it still fits when the
+    /// keyboard comes up. Frames come from snapshots, so a row that is not in the tree is an ordinary error.
+    @MainActor
+    func bringNearTop(_ row: XCUIElement, in scroll: XCUIElement, tolerance: CGFloat = 20,
+                      file: StaticString = #filePath, line: UInt = #line) throws {
+        for _ in 0..<16 {
+            let viewport = try requireFrame(of: scroll, "scroll view", file: file, line: line)
+            let distance = try requireFrame(of: row, "row", file: file, line: line).minY - viewport.minY - 28
+            if abs(distance) < tolerance, isReachable(row) { return }
+            let step = max(-viewport.height * 0.55, min(viewport.height * 0.55, distance))
+            let middle = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            middle.withOffset(CGVector(dx: 0, dy: step / 2)).press(
+                forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -step / 2)),
+                withVelocity: .slow, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        throw TFUIFailure("row did not come near the top of its scroll view", file: file, line: line)
+    }
+
+    /// The editor sheet's Cancel button. Scoped to navigation bars: other controls are also called Cancel.
+    @MainActor
+    func editorCancelButton(in app: XCUIApplication) -> XCUIElement {
+        app.navigationBars.buttons.matching(identifier: "Cancel").firstMatch
+    }
+
+    /// Keeps looking until `condition` holds or `timeout` runs out; never records a failure.
+    @MainActor
+    func waitFor(timeout: TimeInterval = TFUI.patience, until condition: () -> Bool) -> Bool {
+        poll(timeout, until: condition)
     }
 
     @MainActor

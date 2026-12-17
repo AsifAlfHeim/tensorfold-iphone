@@ -12,31 +12,31 @@ final class TensorFoldAssistantLayoutTests: XCTestCase {
         restoreClosedPortraitAfterTest()
         let app = try launchReadyDemoApp()
 
-        assertWindow(app, is: .closedPortrait)
+        try requireWindow(app, is: .closedPortrait)
         try assertHingeAngle(.closedPortrait)
-        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "Assistant cover")
-        assertReadout("tf.layout", in: app, is: "compact", "Assistant cover")
+        try requireReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "Assistant cover")
+        try requireReadout("tf.layout", in: app, is: "compact", "Assistant cover")
         try tapWhenReady(app.buttons["tf.assistant.open"], "Assistant button")
 
         let memory = element("tf.memory", in: app)
         let composer = element("tf.composer", in: app)
-        XCTAssertTrue(waitUntilHittable(composer))
-        XCTAssertTrue(waitUntilUnreachable(memory), "Memory is reachable behind the Assistant tab")
+        try requireHittable(composer, "composer on the Assistant tab")
+        try ensure(waitUntilUnreachable(memory), "Memory is reachable behind the Assistant tab")
         try tapWhenReady(app.buttons["tf.assistant.memoryTab"], "Memory tab")
 
-        XCTAssertTrue(waitUntilHittable(memory))
-        XCTAssertTrue(waitUntilUnreachable(composer), "composer is reachable behind the Memory tab")
+        try requireHittable(memory, "Memory list on the Memory tab")
+        try ensure(waitUntilUnreachable(composer), "composer is reachable behind the Memory tab")
         try tapWhenReady(app.buttons["tf.memory.add"], "Add memory")
         let editor = app.textViews["tf.memory.text"]
         try tapWhenReady(editor, "memory editor")
         editor.typeText("A compact memory")
         try tapWhenReady(app.buttons["Save"], "editor Save")
-        XCTAssertTrue(waitUntilHittable(app.buttons["A compact memory"]))
+        try requireHittable(app.buttons["A compact memory"], "the new compact memory")
 
         try tapWhenReady(app.buttons["tf.assistant.chatTab"], "Assistant tab")
-        XCTAssertTrue(waitUntilHittable(composer))
-        XCTAssertEqual(composer.value as? String, "Draft from the UI test")
-        XCTAssertTrue(waitUntilUnreachable(memory), "Memory is reachable behind the Assistant tab")
+        try requireHittable(composer, "composer back on the Assistant tab")
+        try requireValue(of: composer, equals: "Draft from the UI test", "composer draft")
+        try ensure(waitUntilUnreachable(memory), "Memory is reachable behind the Assistant tab")
     }
 
     @MainActor
@@ -46,71 +46,57 @@ final class TensorFoldAssistantLayoutTests: XCTestCase {
         restoreClosedPortraitAfterTest()
         let app = try launchReadyDemoApp()
 
-        assertWindow(app, is: .closedPortrait)
+        try requireWindow(app, is: .closedPortrait)
         try assertHingeAngle(.closedPortrait)
-        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "Assistant cover")
+        try requireReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "Assistant cover")
         try tapWhenReady(app.buttons["tf.assistant.open"], "Assistant button")
         let composer = element("tf.composer", in: app)
         try tapWhenReady(composer, "composer")
         composer.typeText(" kept in Assistant")
         let draft = try requireText(of: composer, "composer")
-        XCTAssertTrue(draft.hasSuffix(" kept in Assistant"))
+        try ensure(draft.hasSuffix(" kept in Assistant"), "typing did not reach the draft: \(draft)")
 
         try tapWhenReady(app.buttons["tf.assistant.memoryTab"], "Memory tab")
         let memory = element("tf.memory", in: app)
         try requireHittable(memory, "Memory list")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Memory 10 ·")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: TFUI.patience))
-        bringNearTop(row, in: memory)
+        try ensure(row.waitForExistence(timeout: TFUI.patience), "memory 10 is missing")
+        try bringNearTop(row, in: memory)
         try tapWhenReady(row, "memory 10")
         try requireHittable(app.textViews["tf.memory.text"], "memory editor")
-        try tapWhenReady(app.buttons["Cancel"], "editor Cancel")
+        try tapWhenReady(editorCancelButton(in: app), "editor Cancel")
         try requireHittable(row, "memory 10 after the editor closed")
-        XCTAssertTrue(row.isSelected)
-        let coverOffset = row.frame.minY - memory.frame.minY
+        try requireSelected(row, "memory 10 after the editor closed")
+        let coverOffset = try requireFrame(of: row, "memory 10").minY - requireFrame(of: memory, "Memory list").minY
 
         go(to: .openLandscape)
-        assertWindow(app, is: .openLandscape)
+        try requireWindow(app, is: .openLandscape)
         try assertHingeAngle(.openLandscape)
-        assertReadout("tf.hinge", in: app, is: DuoPosture.openLandscape.hinge, "Assistant inner display")
-        assertReadout("tf.layout", in: app, is: "landscape", "Assistant inner display")
+        try requireReadout("tf.hinge", in: app, is: DuoPosture.openLandscape.hinge, "Assistant inner display")
+        try requireReadout("tf.layout", in: app, is: "landscape", "Assistant inner display")
         try requireHittable(memory, "Memory list on the inner display")
         try requireHittable(composer, "composer on the inner display")
         try requireHittable(row, "memory 10 on the inner display")
-        XCTAssertTrue(row.isSelected)
+        try requireSelected(row, "memory 10 on the inner display")
         let conversation = element("tf.conversation", in: app)
-        XCTAssertTrue(conversation.exists)
-        XCTAssertLessThanOrEqual(conversation.frame.maxX, memory.frame.minX + TFUI.tolerance)
-        XCTAssertEqual(composer.value as? String, draft)
+        try ensure(conversation.exists, "conversation is missing on the inner display")
+        try checkAtMost(try requireFrame(of: conversation, "conversation").maxX,
+                        try requireFrame(of: memory, "Memory list").minX + TFUI.tolerance,
+                        "conversation right edge against Memory left edge")
+        try requireValue(of: composer, equals: draft, "composer draft on the inner display")
 
         go(to: .closedPortrait)
-        assertWindow(app, is: .closedPortrait)
+        try requireWindow(app, is: .closedPortrait)
         try assertHingeAngle(.closedPortrait)
-        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "Assistant back on the cover")
-        assertReadout("tf.layout", in: app, is: "compact", "Assistant back on the cover")
+        try requireReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "Assistant back on the cover")
+        try requireReadout("tf.layout", in: app, is: "compact", "Assistant back on the cover")
         try requireHittable(row, "memory 10 back on the cover")
-        XCTAssertTrue(row.isSelected)
-        XCTAssertEqual(row.frame.minY - memory.frame.minY, coverOffset, accuracy: 8)
-        XCTAssertTrue(waitUntilUnreachable(composer), "composer is reachable behind the Memory tab")
+        try requireSelected(row, "memory 10 back on the cover")
+        try checkClose(try requireFrame(of: row, "memory 10").minY - requireFrame(of: memory, "Memory list").minY,
+                       coverOffset, accuracy: 8, "memory 10 reading offset back on the cover")
+        try ensure(waitUntilUnreachable(composer), "composer is reachable behind the Memory tab")
         try tapWhenReady(app.buttons["tf.assistant.chatTab"], "Assistant tab")
         try requireHittable(composer, "composer back on the Assistant tab")
-        XCTAssertEqual(composer.value as? String, draft)
-    }
-
-    @MainActor
-    private func bringNearTop(_ row: XCUIElement, in memory: XCUIElement) {
-        for _ in 0..<12 {
-            let viewport = memory.frame
-            let distance = row.frame.minY - viewport.minY - 28
-            if abs(distance) < 24, isReachable(row) { return }
-            let step = max(-viewport.height * 0.55, min(viewport.height * 0.55, distance))
-            let middle = memory.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            middle.withOffset(CGVector(dx: 0, dy: step / 2)).press(
-                forDuration: 0.05,
-                thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -step / 2)),
-                withVelocity: .slow,
-                thenHoldForDuration: 0.25
-            )
-        }
+        try requireValue(of: composer, equals: draft, "composer draft back on the Assistant tab")
     }
 }

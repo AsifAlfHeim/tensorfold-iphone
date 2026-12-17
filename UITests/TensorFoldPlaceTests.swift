@@ -18,25 +18,25 @@ final class TensorFoldPlaceTests: XCTestCase {
         restoreClosedPortrait()
         restoreClosedPortraitAfterTest()
         let app = try launchReadyDemoApp()
-        assertWindow(app, is: .closedPortrait)
+        try requireWindow(app, is: .closedPortrait)
         try assertHingeAngle(.closedPortrait)
-        assertReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "start")
-        assertReadout("tf.layout", in: app, is: DuoPosture.closedPortrait.layout, "start")
+        try requireReadout("tf.hinge", in: app, is: DuoPosture.closedPortrait.hinge, "start")
+        try requireReadout("tf.layout", in: app, is: DuoPosture.closedPortrait.layout, "start")
 
         // Scroll with the whole cover display available, then type while the reading position is visible.
         let conversation = element("tf.conversation", in: app)
-        XCTAssertTrue(conversation.waitForExistence(timeout: TFUI.patience), "no conversation")
+        try ensure(conversation.waitForExistence(timeout: TFUI.patience), "no conversation")
         let message = demoMessage(middle, in: app)
-        XCTAssertTrue(message.waitForExistence(timeout: TFUI.patience), "no demo message \(middle)")
-        bringNearTop(message, in: conversation)
+        try ensure(message.waitForExistence(timeout: TFUI.patience), "no demo message \(middle)")
+        try bringNearTop(message, in: conversation, tolerance: 24)
         try requireHittable(message, "demo message \(middle) after scrolling to it")
 
         let composer = element("tf.composer", in: app)
         try tapWhenReady(composer, "composer")
         composer.typeText(" kept across folds")
-        let draft = composer.value as? String ?? ""
-        XCTAssertTrue(draft.contains("kept across folds"), "typing did not reach the draft: \(draft)")
-        XCTAssertTrue(waitUntilHittable(message), "the keyboard covered demo message \(middle)")
+        let draft = try requireText(of: composer, "composer")
+        try ensure(draft.contains("kept across folds"), "typing did not reach the draft: \(draft)")
+        try requireHittable(message, "demo message \(middle) with the keyboard up")
         attachScreenshot("place-start")
 
         continueAfterFailure = true
@@ -58,27 +58,6 @@ final class TensorFoldPlaceTests: XCTestCase {
                 }
             }
             attachScreenshot("place-\(index + 1)-\(posture.name)")
-        }
-    }
-
-    /// Positions the message near the top so it still fits when the keyboard appears. Short drags prevent a fling.
-    @MainActor
-    private func bringNearTop(_ message: XCUIElement, in conversation: XCUIElement) {
-        for _ in 0..<12 {
-            let area = conversation.frame
-            let visible = area.height
-            let goal = area.minY + 28
-            let distance = message.frame.minY - goal
-            if abs(distance) < 24, isReachable(message) { return }
-
-            // Never drag farther than 60 % of the visible part in one go; the drag is centred on the visible part.
-            // A positive step drags up (the message is too low), a negative one drags down.
-            let step = max(-visible * 0.6, min(visible * 0.6, distance))
-            let start = conversation.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
-                .withOffset(CGVector(dx: 0, dy: visible * 0.5 + step / 2))
-            let end = start.withOffset(CGVector(dx: 0, dy: -step))
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
-            Thread.sleep(forTimeInterval: 0.4)
         }
     }
 }
