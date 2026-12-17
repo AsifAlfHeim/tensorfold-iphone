@@ -25,8 +25,8 @@ struct TFLiveSceneStage: View {
         let reducedMotion = still
         ZStack(alignment: .topLeading) {
             TimelineView(.animation(minimumInterval: 1.0 / 60,
-                                    paused: scenePhase != .active || (!animating && !transitionRunning))) { _ in
-                let now = ProcessInfo.processInfo.systemUptime
+                                    paused: scenePhase != .active || (!animating && !transitionRunning))) { tick in
+                let now = ProcessInfo.processInfo.systemUptime + tick.date.timeIntervalSinceNow
                 let progress = (now - display.changedAt) / TFSceneDisplay.fadeDuration
                 let time = reducedMotion ? 0 : motion.time(at: now)
                 let glow = reducedMotion ? 0 : light.level(at: now) * (0.62 + 0.38 * sin(time * 3.1))
