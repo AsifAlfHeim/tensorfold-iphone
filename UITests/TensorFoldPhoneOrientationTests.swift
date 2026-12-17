@@ -1,6 +1,10 @@
 import XCTest
 
 final class TensorFoldPhoneOrientationTests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
     @MainActor func testPortrait() throws {
         try check(.portrait, layout: "portrait")
     }
@@ -14,20 +18,18 @@ final class TensorFoldPhoneOrientationTests: XCTestCase {
         if #available(iOS 27.3, *), XCUIDevice.shared.hinge != nil {
             throw XCTSkip("The Duo posture matrix covers this device.")
         }
-        let app = launchDemoApp()
-        defer { XCUIDevice.shared.orientation = .portrait }
+        restoreUprightAfterTest()
+        let app = try launchReadyDemoApp()
         XCUIDevice.shared.orientation = orientation
         Thread.sleep(forTimeInterval: TFUI.settle)
 
-        let window = app.windows.firstMatch
-        XCTAssertTrue(window.waitForExistence(timeout: TFUI.patience))
-        assertReadout("tf.hinge", in: app, is: "none", layout)
-        assertReadout("tf.layout", in: app, is: layout, layout)
-        let size = window.frame.size
-        XCTAssertGreaterThan(min(size.width, size.height), 0)
-        XCTAssertEqual(size.width > size.height, orientation.isLandscape, "\(layout): window \(size)")
-        XCTAssertTrue(element("tf.conversation", in: app).exists)
-        XCTAssertTrue(element("tf.composer", in: app).isHittable)
+        try requireReadout("tf.hinge", in: app, is: "none", layout)
+        try requireReadout("tf.layout", in: app, is: layout, layout)
+        let size = try requireWindowFrame(app, layout).size
+        try checkMoreThan(min(size.width, size.height), 0, "\(layout): window \(size)")
+        try checkEqual(size.width > size.height, orientation.isLandscape, "\(layout): window \(size)")
+        try ensure(element("tf.conversation", in: app).exists, "\(layout): no conversation")
+        try requireHittable(element("tf.composer", in: app), "\(layout): composer")
         attachScreenshot("phone-\(layout)")
     }
 }

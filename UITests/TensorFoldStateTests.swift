@@ -7,31 +7,32 @@ final class TensorFoldStateTests: XCTestCase {
     }
 
     @MainActor
-    func testEmptyChatShowsStarterPrompts() {
+    func testEmptyChatShowsStarterPrompts() throws {
         let app = launchDemoApp(arguments: ["-tfUIDemoScreen", "empty"])
-        XCTAssertTrue(app.staticTexts["Start a conversation"].waitForExistence(timeout: TFUI.patience))
-        XCTAssertTrue(app.buttons["Explain why the sky is blue in 3 simple sentences."].exists)
-        XCTAssertTrue(waitUntilHittable(element("tf.composer", in: app)))
+        try ensure(app.staticTexts["Start a conversation"].waitForExistence(timeout: TFUI.patience), "no empty-chat heading")
+        try ensure(app.buttons["Explain why the sky is blue in 3 simple sentences."].exists, "no starter prompt")
+        try requireHittable(element("tf.composer", in: app), "composer")
         attachScreenshot("state-empty-chat")
     }
 
     @MainActor
-    func testTransferAndStallKeepProgressAndRecoveryVisible() {
+    func testTransferAndStallKeepProgressAndRecoveryVisible() throws {
         for scenario in ["downloading", "stalled"] {
             let app = launchDemoApp(arguments: ["-tfUIDemoScreen", scenario])
             let progress = element("tf.download.progress", in: app)
-            XCTAssertTrue(progress.waitForExistence(timeout: TFUI.patience))
-            XCTAssertTrue((progress.value as? String)?.hasPrefix("38 percent.") == true)
+            try ensure(progress.waitForExistence(timeout: TFUI.patience), "\(scenario): no download progress")
+            try ensure(stringValue(of: progress)?.hasPrefix("38 percent.") == true,
+                       "\(scenario): progress reads \(stringValue(of: progress) ?? "nothing")")
             let heading = scenario == "downloading" ? "Downloading" : "Waiting for data"
-            XCTAssertTrue(app.staticTexts[heading].exists)
-            XCTAssertTrue(app.buttons["Pause"].isHittable)
+            try ensure(app.staticTexts[heading].exists, "\(scenario): no \"\(heading)\" heading")
+            try requireHittable(app.buttons["Pause"], "\(scenario): Pause")
             attachScreenshot("state-\(scenario)")
 
-            app.buttons["Download Options"].tap()
+            try tapWhenReady(app.buttons["Download Options"], "\(scenario): Download Options")
             let cancel = app.buttons["Cancel download"]
-            XCTAssertTrue(cancel.waitForExistence(timeout: TFUI.patience))
-            XCTAssertTrue(app.staticTexts[heading].exists)
-            XCTAssertTrue(element("tf.download.progress", in: app).exists)
+            try ensure(cancel.waitForExistence(timeout: TFUI.patience), "\(scenario): no Cancel download")
+            try ensure(app.staticTexts[heading].exists, "\(scenario): heading gone with the options open")
+            try ensure(element("tf.download.progress", in: app).exists, "\(scenario): progress gone with the options open")
             attachScreenshot("state-\(scenario)-options")
             app.terminate()
         }
