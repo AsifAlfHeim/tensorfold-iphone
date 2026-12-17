@@ -5,6 +5,9 @@ final class TFReadingPosition {
     var keeper = TFScrollKeeper(startsAtTop: true)
     private var viewport: Namespace.ID?
     private var restoreTask: Task<Void, Never>?
+    /// Told where the reader has got to. The illustrated reader follows it; the conversation does not need it.
+    var onPlace: (@MainActor (TFScrollPlace) -> Void)?
+    private var reported: TFScrollPlace?
 
     func resetToEnd() {
         restoreTask?.cancel()
@@ -28,7 +31,12 @@ final class TFReadingPosition {
             restoreTask?.cancel()
             self.viewport = viewport
         }
-        switch keeper.update(sample, replacingViewport: replacingViewport) {
+        let action = keeper.update(sample, replacingViewport: replacingViewport)
+        if let onPlace, reported != keeper.place {
+            reported = keeper.place
+            onPlace(keeper.place)
+        }
+        switch action {
         case .none: break
         case .follow: proxy.scrollTo(TFScrollMark.end, anchor: .bottom)
         case .restore:

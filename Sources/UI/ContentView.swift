@@ -173,6 +173,17 @@ struct ContentView: View {
                         .accessibilityLabel("New chat")
                         .keyboardShortcut("n", modifiers: .command)
                     }
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            place.showSceneReader = true
+                        } label: {
+                            Image(systemName: "book")
+                                .font(TFType.body.weight(.medium))
+                        }
+                        .tint(TFTheme.lavender)
+                        .accessibilityLabel("Illustrated reader")
+                        .accessibilityIdentifier("tf.scene.open")
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             if place.showAssistant { model.closeAssistant() } else { model.openAssistant() }
@@ -297,6 +308,9 @@ struct ContentView: View {
                     Button("OK") { memory.alert = nil }
                 } message: {
                     Text(memory.alert ?? "")
+                }
+                .fullScreenCover(isPresented: $place.showSceneReader) {
+                    SceneReaderView(studio: model.scenes, place: place)
                 }
                 // Like the sheets, the picker hangs outside the layout: folding the phone leaves it open.
                 .fileImporter(isPresented: $place.showFileImporter, allowedContentTypes: [.pdf, .plainText],

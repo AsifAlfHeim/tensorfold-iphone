@@ -16,6 +16,10 @@ enum TFUITesting {
     static let isOn = false
     #endif
 
+    /// Opens the illustrated reader on its demo chapter. With `-tfUISceneRealPipeline` as well, the reader looks
+    /// for a real model instead of using the test double.
+    static let opensSceneReader = isOn && ProcessInfo.processInfo.arguments.contains("-tfUISceneReader")
+
     static let showsBanners = isOn && ProcessInfo.processInfo.arguments.contains(bannersArgument)
     /// Adds the select-last-word control and the selection readout. Only the tests that use them ask for it.
     static let probesSelection = isOn && ProcessInfo.processInfo.arguments.contains("-tfUISelectionProbe")

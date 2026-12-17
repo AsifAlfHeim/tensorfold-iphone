@@ -189,8 +189,31 @@ final class ChatSession: ObservableObject, AssistantEngine {
         }
     }
 
+    /// True while the illustrated reader holds the memory the chat model would use.
+    private(set) var releasedForScenes = false
+
+    /// Unloads an idle chat model. `done` runs once its memory is free.
+    func releaseForScenes(then done: @escaping () -> Void) {
+        guard !TFUITesting.isOn, phase == .ready else { done(); return }
+        releasedForScenes = true
+        let old = engine
+        engine = nil
+        phase = .idle
+        contextUsed = 0
+        queue.async {
+            old?.close()
+            DispatchQueue.main.async { done() }
+        }
+    }
+
+    func restoreAfterScenes() {
+        guard releasedForScenes else { return }
+        releasedForScenes = false
+        load()
+    }
+
     func load() {
-        guard phase == .idle || phase.isFailure else { return }
+        guard !releasedForScenes, phase == .idle || phase.isFailure else { return }
         availableModels = ModelDiscovery.availableFamilies()
         let family = selectedModel
         guard let dir = ModelDiscovery.directory(for: family) else {

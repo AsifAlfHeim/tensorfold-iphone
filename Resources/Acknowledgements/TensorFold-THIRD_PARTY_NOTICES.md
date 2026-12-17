@@ -679,3 +679,17 @@ local folder outside the repository for the gated tests. Users obtain the checkp
 themselves: [FP8 release](https://huggingface.co/ai-sage/GigaChat4-37B-A4B),
 [BF16 release](https://huggingface.co/ai-sage/GigaChat4-37B-A4B-bf16). TensorFold's Apache-2.0 licence does not
 change those terms. The 37B tests read only user-supplied local config and header files.
+
+## Apple ml-stable-diffusion 1.1.1 (Swift package, code only)
+
+https://github.com/apple/ml-stable-diffusion
+
+MIT License
+
+Copyright (c) 2024 Apple Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

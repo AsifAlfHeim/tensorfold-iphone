@@ -22,6 +22,7 @@ final class TFPlaceState: ObservableObject {
     @Published var downloadFamily: ModelFamily?
     /// The document picker for "Attach PDF". Kept here for the same reason as the sheets.
     @Published var showFileImporter = false
+    @Published var showSceneReader = false
 
     /// How far the phone is open, once it has come to rest.
     @Published private(set) var posture: TFHingePosture?

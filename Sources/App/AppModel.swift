@@ -15,6 +15,7 @@ final class AppModel: ObservableObject {
     let downloads = ModelDownloadCenter.shared
     let memory: MemoryLibrary
     let duoLink: DuoLinkCoordinator
+    let scenes = SceneStudio.shared
 
     private var started = false
     private var subscriptions: Set<AnyCancellable> = []
@@ -57,6 +58,42 @@ final class AppModel: ObservableObject {
                 self?.avatarSpeech.stop()
             }
             .store(in: &subscriptions)
+        shareMemoryWithScenes()
+    }
+
+    /// The chat model and the image model are each several gigabytes: the illustrated reader borrows the chat
+    /// model's memory and hands it back when it closes.
+    private func shareMemoryWithScenes() {
+        scenes.borrowMemory = { [weak self] in
+            guard let chat = self?.chat else { return }
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                chat.releaseForScenes { done.resume() }
+            }
+        }
+        scenes.returnMemory = { [weak self] in self?.chat.restoreAfterScenes() }
+        // Delivered on the next turn of the run loop, after the published value has changed.
+        scenes.$isReaderOpen
+            .combineLatest(chat.$phase)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] open, _ in
+                guard let self else { return }
+                let needs = open && scenes.needsModelMemory
+                let busy = chat.phase == .loading || chat.phase == .generating || chat.phase == .ready
+                let blocked = needs && busy
+                if scenes.isBlocked != blocked {
+                    scenes.isBlocked = blocked
+                    if !blocked { scenes.kick() }
+                }
+                if needs, chat.phase == .ready { chat.releaseForScenes { [weak self] in self?.scenes.kick() } }
+            }
+            .store(in: &subscriptions)
+        scenes.$isReaderOpen
+            .removeDuplicates()
+            .dropFirst()
+            .filter { !$0 }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.chat.restoreAfterScenes() }
+            .store(in: &subscriptions)
     }
 
     /// Safe to call again: `onAppear` can fire more than once.
@@ -72,6 +109,7 @@ final class AppModel: ObservableObject {
                 composer.text = TFUITesting.draft
             }
             if TFUITesting.showsBanners { voice.noteZeroVolume() }
+            if TFUITesting.opensSceneReader { place.showSceneReader = true }
             return
         }
         chat.load()

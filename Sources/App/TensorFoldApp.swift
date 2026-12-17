@@ -8,6 +8,10 @@ struct TensorFoldApp: App {
     /// Created once for the process so chat, streaming, voice and place survive every layout swap.
     @StateObject private var model = AppModel()
 
+    init() {
+        SceneBackgroundTask.register()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView(model: model)

@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.asifalfheim.tensorfold.scene-render</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
@@ -37,6 +41,10 @@
 	<string>TensorFold listens to your voice so you can talk to the model. Audio is transcribed on this device and never leaves it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>TF Duo turns your speech into a prompt using on-device speech recognition only. Nothing is sent to a server.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>processing</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchScreen</key>

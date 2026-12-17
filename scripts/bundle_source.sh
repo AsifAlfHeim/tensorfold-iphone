@@ -15,6 +15,7 @@ trap 'rm -f "$temporary_archive"' EXIT
         Resources/TensorFold-Bridging-Header.h Resources/PrivacyInfo.xcprivacy \
         Resources/Assets.xcassets Resources/Acknowledgements \
         tools/make_icon.py scripts/manifest_specs
+    find Packages -name .build -prune -o -type f -name '*.swift' -print0
     find Sources Tests Tools -type f \( -name '*.swift' -o -name '*.c' -o -name '*.h' \) -print0
     if [[ -d UITests ]]; then
         find UITests -type f \( -name '*.swift' -o -name 'README.md' \) -print0
