@@ -34,6 +34,7 @@ public struct ScenePrompt: Codable, Equatable, Sendable {
 /// encoder reads 77 tokens, so the prompt is held to about 55 words.
 public enum ScenePromptBuilder {
     public static let negative = "text, words, letters, watermark, signature, frame, border, photograph, "
+        + "photo, photorealistic, inset photo, "
         + "nsfw, nude, gore, deformed, extra fingers, extra limbs, blurry"
 
     static let sceneWords = 30
