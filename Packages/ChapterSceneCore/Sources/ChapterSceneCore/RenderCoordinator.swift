@@ -44,7 +44,7 @@ public actor SceneRenderCoordinator {
     private let pipeline: ScenePipeline
     private let cache: SceneCache
     private let deviceState: @Sendable () async -> SceneDeviceState
-    private let lookAhead: Int
+    private var lookAhead: Int
 
     private var job: SceneJob?
     private var variant = ""
@@ -65,6 +65,13 @@ public actor SceneRenderCoordinator {
         self.lookAhead = lookAhead
         self.currentLookAhead = lookAhead
         self.deviceState = deviceState
+    }
+
+    /// Background work fills the rest of the chapter; reading keeps only a few scenes ahead.
+    public func setLookAhead(_ scenes: Int) {
+        lookAhead = max(0, scenes)
+        currentLookAhead = lookAhead
+        publish()
     }
 
     public func observe(_ observer: @escaping @Sendable (SceneRenderSnapshot) -> Void) {

@@ -252,7 +252,10 @@ final class SceneStudio: ObservableObject {
     // MARK: Rendering
 
     func kick() {
+        let before = availability
         availability = pipeline.availability()
+        // The model's identity names the cache folder, so a model that has just appeared reopens the job.
+        if before != .ready, availability == .ready, chapter != nil { return startJob() }
         guard isReaderOpen, availability == .ready else { return }
         startRun()
     }
@@ -281,6 +284,7 @@ final class SceneStudio: ObservableObject {
         narrator.stop()
         isReaderOpen = false
         stopRendering()
+        if availability == .ready, snapshot.readyCount < beats.count { SceneBackgroundTask.schedule() }
         let pipeline = pipeline
         modelIsLoaded = false
         Task { await pipeline.unload() }

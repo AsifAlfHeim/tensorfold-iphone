@@ -180,6 +180,19 @@ final class CoordinatorTests: XCTestCase {
         XCTAssertEqual(pipeline.renderedPrompts.map(island), [3, 4, 5, 2, 6])
     }
 
+    func testBackgroundLookAheadFillsTheRestOfTheChapter() async {
+        let pipeline = TestPatternPipeline()
+        let subject = coordinator(pipeline)
+        await subject.open(SceneJob(chapter: story, style: .ink, steps: 1), position: 2)
+        await subject.run()
+        XCTAssertEqual(pipeline.renderedPrompts.count, 4)
+        await subject.setLookAhead(story.paragraphs.count)
+        await subject.run()
+        let snapshot = await subject.snapshot()
+        // Everything from the reader onwards, plus the one just left.
+        XCTAssertEqual(snapshot.readyCount, 7)
+    }
+
     func testAJumpCancelsTheSceneBeingDrawn() async {
         let pipeline = GatedPipeline()
         let subject = coordinator(pipeline)
