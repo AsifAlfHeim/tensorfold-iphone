@@ -40,6 +40,7 @@ final class TensorFoldSceneReaderTests: XCTestCase {
             assertPictureAndText(app, arrangement: arrangement, context: context)
             XCTAssertTrue(waitUntilHittable(element("tf.scene.paragraph.6", in: app)),
                           "\(context): the paragraph being read is off screen")
+            XCTAssertTrue(waitUntilHittable(element("tf.scene.reroll", in: app)), "\(context): no redraw button")
             attachScreenshot("scene-reader-\(posture.name)")
         }
     }
@@ -60,6 +61,22 @@ final class TensorFoldSceneReaderTests: XCTestCase {
         try tapWhenReady(element("tf.scene.previous", in: app), "previous scene")
         assertReadout("tf.scene.place", in: app, is: "p3 s1 n8", "previous")
         attachScreenshot("scene-reader-jump")
+    }
+
+    @MainActor
+    func testSceneReaderRedrawsOneSceneAndKeepsPlace() throws {
+        let app = try openReader()
+        try goToThirdScene(app)
+        _ = try requireHittable(element("tf.scene.image", in: app), "picture for scene 3")
+        let redraw = element("tf.scene.reroll", in: app)
+        XCTAssertTrue(waitFor { redraw.isEnabled }, "redraw stayed disabled for a drawn scene")
+
+        try tapWhenReady(redraw, "redraw")
+        XCTAssertTrue(waitFor { redraw.isEnabled }, "scene 3 was not drawn again")
+        _ = try requireHittable(element("tf.scene.image", in: app), "new picture for scene 3")
+        XCTAssertEqual(element("tf.scene.chip.1", in: app).label, "Scene 2, drawn", "another scene was lost")
+        assertReadout("tf.scene.place", in: app, is: Self.thirdScene, "after redraw")
+        attachScreenshot("scene-reader-redraw")
     }
 
     @MainActor

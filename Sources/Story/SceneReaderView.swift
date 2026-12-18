@@ -167,8 +167,9 @@ struct SceneReaderView: View {
             .accessibilityAddTraits(index == studio.paragraph ? .isSelected : [])
     }
 
+    /// Under the words in every arrangement, so on a table it is on the flat half with the other controls.
     private var controls: some View {
-        HStack(spacing: TFSpace.x4) {
+        HStack(spacing: TFSpace.x2) {
             iconButton("chevron.left", "Previous scene", "tf.scene.previous") {
                 studio.jump(toScene: studio.sceneIndex - 1)
             }
@@ -184,6 +185,10 @@ struct SceneReaderView: View {
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("tf.scene.count")
+            iconButton("arrow.triangle.2.circlepath", "Redraw this scene", "tf.scene.reroll") {
+                studio.reroll()
+            }
+            .disabled(!studio.canReroll)
             iconButton("chevron.right", "Next scene", "tf.scene.next") {
                 studio.jump(toScene: studio.sceneIndex + 1)
             }
