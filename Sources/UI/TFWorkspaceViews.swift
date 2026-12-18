@@ -10,7 +10,7 @@ struct TFWorkspaceHeading: View {
                 .font(.title2)
                 .foregroundStyle(TFTheme.lavender)
                 .accessibilityHidden(true)
-            Text(assistant ? "Assistant" : "TensorFold")
+            Text(assistant ? "Assistant" : "Alena")
                 .font(TFType.display)
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)

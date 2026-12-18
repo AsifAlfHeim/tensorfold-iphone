@@ -127,8 +127,8 @@ private struct DuoLinkCard: View {
                 .font(kind == .compact ? .headline : .title2.weight(.semibold))
                 .foregroundStyle(TFTheme.lavender)
             Text(link.role == .thinker
-                 ? "On the nearby iPad, open TF Duo and tap Be the voice."
-                 : "On the nearby Duo, open TF Duo and tap Pair iPad.")
+                 ? "On the nearby iPad, open Alena and tap Be the voice."
+                 : "On the nearby Duo, open Alena and tap Pair iPad.")
                 .font(.subheadline)
                 .foregroundStyle(TFTheme.textMuted)
         }
@@ -318,13 +318,13 @@ private struct DuoLinkCard: View {
             }
             .frame(width: side, height: side)
             .accessibilityHidden(true)
-            Text(speech.speaking ? "Speaking" : coordinator.receiving ? "Receiving reply" : "TensorFold")
+            Text(speech.speaking ? "Speaking" : coordinator.receiving ? "Receiving reply" : "Alena")
                 .font(.headline)
                 .foregroundStyle(TFTheme.lavender)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("TensorFold avatar")
+        .accessibilityLabel("Alena avatar")
         .accessibilityValue(speech.speaking ? "Speaking" : coordinator.receiving ? "Receiving reply" : "Idle")
         .accessibilityIdentifier("tf.duolink.avatar")
     }
@@ -426,7 +426,7 @@ private struct DuoLinkCard: View {
         case .idle:
             return ("Ready to pair", "Keep both apps in front and accept the pairing on each device.", "link", TFTheme.lavender)
         case .searching:
-            return ("Searching", "Keep the other device nearby with TF Duo open.", "dot.radiowaves.left.and.right", TFTheme.lavender)
+            return ("Searching", "Keep the other device nearby with Alena open.", "dot.radiowaves.left.and.right", TFTheme.lavender)
         case .found:
             let detail = link.invitation.map { "\($0.name) wants to pair with this iPad." } ?? "Select the iPad you want to pair."
             return ("Found", detail, "link", TFTheme.lavender)
@@ -435,7 +435,7 @@ private struct DuoLinkCard: View {
         case .connected(let peer):
             return ("Connected", peer.name, "checkmark.circle.fill", .green)
         case .paused(let peer):
-            return ("Paused", "Open TF Duo on \(peer.name) to reconnect.", "pause.circle.fill", .orange)
+            return ("Paused", "Open Alena on \(peer.name) to reconnect.", "pause.circle.fill", .orange)
         case .error(let why):
             return ("Pairing error", why, "exclamationmark.circle.fill", .orange)
         }

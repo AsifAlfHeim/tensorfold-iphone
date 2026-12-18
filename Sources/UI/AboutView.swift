@@ -18,7 +18,7 @@ struct AboutView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("TF Duo")
+                        Text("Alena")
                             .font(.largeTitle.bold())
                             .accessibilityAddTraits(.isHeader)
                         Text(buildVersion)
@@ -49,7 +49,7 @@ struct AboutView: View {
                         Text("Name and artwork")
                             .font(.headline)
                             .accessibilityAddTraits(.isHeader)
-                        Text("The TensorFold name and logo belong to the TensorFold project. The ThinkOff and LocalFrontier names and logos belong to ThinkOff. TF Duo uses its own name and icon.")
+                        Text("The TensorFold name and logo belong to the TensorFold project. The ThinkOff and LocalFrontier names and logos belong to ThinkOff. Alena uses its own name and icon.")
                             .foregroundStyle(TFTheme.textSoft)
                     }
 

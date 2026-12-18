@@ -23,7 +23,7 @@ final class MultipeerTransport: NSObject, Transport {
             guard name.utf8.count + String(character).utf8.count <= 63 else { break }
             name.append(character)
         }
-        identity = MCPeerID(displayName: name.isEmpty ? "TF Duo" : name)
+        identity = MCPeerID(displayName: name.isEmpty ? "Alena" : name)
         super.init()
     }
 

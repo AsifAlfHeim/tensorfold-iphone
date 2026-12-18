@@ -9,7 +9,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>TF Duo</string>
+	<string>Alena</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -31,16 +31,16 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>TF Duo uses your local network to pair with a nearby iPad and send reply text for speech and captions.</string>
+	<string>Alena uses your local network to pair with a nearby iPad and send reply text for speech and captions.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_tfduo._tcp</string>
 		<string>_tfduo._udp</string>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>TensorFold listens to your voice so you can talk to the model. Audio is transcribed on this device and never leaves it.</string>
+	<string>Alena listens to your voice so you can talk to the model. Audio is transcribed on this device and never leaves it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>TF Duo turns your speech into a prompt using on-device speech recognition only. Nothing is sent to a server.</string>
+	<string>Alena turns your speech into a prompt using on-device speech recognition only. Nothing is sent to a server.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>processing</string>

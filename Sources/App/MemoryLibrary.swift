@@ -78,7 +78,7 @@ final class MemoryLibrary: ObservableObject {
         do {
             return try store.export()
         } catch {
-            alert = "TensorFold couldn’t prepare the memory export. Try again."
+            alert = "Alena couldn’t prepare the memory export. Try again."
             return nil
         }
     }
@@ -91,7 +91,7 @@ final class MemoryLibrary: ObservableObject {
             alert = nil
             return true
         } catch {
-            alert = "TensorFold couldn’t save the change to Memory. Try again when your device is unlocked."
+            alert = "Alena couldn’t save the change to Memory. Try again when your device is unlocked."
             return false
         }
     }

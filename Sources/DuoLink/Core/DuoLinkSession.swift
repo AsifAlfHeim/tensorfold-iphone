@@ -280,7 +280,7 @@ final class DuoLinkSession: ObservableObject {
                 try process(item, from: peer)
             }
         } catch DuoLinkEnvelope.WireError.unsupportedVersion {
-            fail("This device uses a different link version. Update TF Duo on both devices.")
+            fail("This device uses a different link version. Update Alena on both devices.")
         } catch {
             fail("The link received invalid data. Pair the devices again.")
         }

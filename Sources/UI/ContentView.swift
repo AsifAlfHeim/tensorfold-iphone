@@ -279,7 +279,7 @@ struct ContentView: View {
                             Button {
                                 place.showAbout = true
                             } label: {
-                                Label("About TF Duo", systemImage: "info.circle")
+                                Label("About Alena", systemImage: "info.circle")
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle")

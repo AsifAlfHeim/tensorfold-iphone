@@ -45,7 +45,7 @@ struct ScenePicturePane: View {
     private func noModelAdvice(_ missing: [String]) -> String {
         var advice = "Pictures are drawn on this device by an image model that is not part of the app. "
         advice += "In Files, put a compiled Stable Diffusion folder named \(SceneModelLayout.folderName) "
-        advice += "in On My \(UIDevice.current.model) › TF Duo."
+        advice += "in On My \(UIDevice.current.model) › Alena."
         if !missing.isEmpty { advice += " Missing: \(missing.joined(separator: ", "))." }
         return advice
     }

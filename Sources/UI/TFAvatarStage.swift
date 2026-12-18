@@ -59,7 +59,7 @@ struct TFAvatarStage: View {
                 .accessibilityHidden(true)
                 ScrollView {
                     VStack(alignment: strip ? .leading : .center, spacing: TFSpace.x1) {
-                        Text("TensorFold")
+                        Text("Alena")
                             .font(strip ? TFType.body.weight(.semibold) : TFType.title)
                             .foregroundStyle(TFTheme.lavender)
                         Text(speech.notice ?? state)
@@ -81,7 +81,7 @@ struct TFAvatarStage: View {
             .frame(width: room.size.width, height: room.size.height)
             .clipped()
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("TensorFold avatar")
+            .accessibilityLabel("Alena avatar")
             .accessibilityValue(speech.notice ?? state)
             .accessibilityIdentifier("tf.avatar")
             .tfAccessibilityHidden(when: !visible)

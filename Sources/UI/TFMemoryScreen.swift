@@ -84,9 +84,9 @@ struct TFMemoryScreen: View {
             Text("This permanently removes every item saved in Memory on this device.")
         }
         .fileExporter(isPresented: $showingExporter, document: exportFile, contentType: .json,
-                      defaultFilename: "TensorFold-Memory.json") { result in
+                      defaultFilename: "Alena-Memory.json") { result in
             exportFile = nil
-            if case .failure = result { memory.alert = "TensorFold couldn’t export Memory. Try again." }
+            if case .failure = result { memory.alert = "Alena couldn’t export Memory. Try again." }
         }
     }
 
