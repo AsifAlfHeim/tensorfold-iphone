@@ -9,6 +9,7 @@ struct SceneReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var sheet: Sheet?
+    @State private var redrawSaveFailed = false
 
     private enum Sheet: String, Identifiable {
         case importText, characters
@@ -49,6 +50,9 @@ struct SceneReaderView: View {
             case .importText: SceneImportSheet(studio: studio)
             case .characters: SceneCharactersSheet(studio: studio)
             }
+        }
+        .alert("Couldn’t save the redraw", isPresented: $redrawSaveFailed) {
+            Button("OK", role: .cancel) {}
         }
     }
 
@@ -186,7 +190,11 @@ struct SceneReaderView: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("tf.scene.count")
             iconButton("arrow.triangle.2.circlepath", "Redraw this scene", "tf.scene.reroll") {
-                studio.reroll()
+                do {
+                    try studio.reroll()
+                } catch {
+                    redrawSaveFailed = true
+                }
             }
             .disabled(!studio.canReroll)
             iconButton("chevron.right", "Next scene", "tf.scene.next") {

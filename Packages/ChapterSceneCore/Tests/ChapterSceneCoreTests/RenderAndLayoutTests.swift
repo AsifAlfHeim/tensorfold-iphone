@@ -168,10 +168,30 @@ final class CacheAndLibraryTests: XCTestCase {
         let library = ChapterLibrary(root: root)
         try library.add(chapter)
         var index = library.index()
-        index.settings[chapter.id]?.rerolls = ["000-abc": 2]
-        try library.save(index)
+        XCTAssertEqual(try library.recordRedraw(of: "000-abc", in: chapter.id, updating: &index), 1)
+        XCTAssertEqual(try library.recordRedraw(of: "000-abc", in: chapter.id, updating: &index), 2)
         try library.add(chapter)
         XCTAssertEqual(ChapterLibrary(root: root).index().settings[chapter.id]?.rerolls, ["000-abc": 2])
+    }
+
+    func testRedrawCanBeRetriedAfterTheIndexWriteFails() throws {
+        let library = ChapterLibrary(root: temporaryFolder())
+        try library.add(story)
+        var index = library.index()
+        let beatID = try XCTUnwrap(SceneSegmenter.segment(story).first?.id)
+        XCTAssertEqual(try library.recordRedraw(of: beatID, in: story.id, updating: &index), 1)
+        let saved = index
+
+        let indexURL = library.root.appendingPathComponent("index.json")
+        let files = FileManager.default
+        try files.removeItem(at: indexURL)
+        try files.createDirectory(at: indexURL, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try library.recordRedraw(of: beatID, in: story.id, updating: &index))
+        XCTAssertEqual(index, saved)
+
+        try files.removeItem(at: indexURL)
+        XCTAssertEqual(try library.recordRedraw(of: beatID, in: story.id, updating: &index), 2)
+        XCTAssertEqual(library.index(), index)
     }
 
     func testModelFolderCheck() {
@@ -298,17 +318,23 @@ final class CoordinatorTests: XCTestCase {
     func testRedrawingOneSceneLeavesTheOthersAndSurvivesARelaunch() async throws {
         let chapter = Chapter(title: "t", paragraphs: ["The ship sailed.", "***", "Snow fell on the town.",
                                                        "***", "A crow sat on the rail."])
+        let library = ChapterLibrary(root: temporaryFolder())
+        try library.add(chapter)
+        var index = library.index()
+        index.settings[chapter.id] = ChapterSettings(style: .ink, castNotes: "Mara: red coat", paragraph: 2)
+        let settings = try XCTUnwrap(index.settings[chapter.id])
         let cache = SceneCache(root: temporaryFolder())
         let pipeline = TestPatternPipeline()
         let first = SceneRenderCoordinator(pipeline: pipeline, cache: cache)
-        var job = SceneJob(chapter: chapter, style: .ink, steps: 1)
-        await first.open(job, position: 0)
+        let job = SceneJob(chapter: chapter, style: settings.style, notes: settings.notes, steps: 1)
+        await first.open(job, position: 1)
         await first.run()
         let before = await first.snapshot()
         XCTAssertEqual(before.statuses, [.ready, .ready, .ready])
         XCTAssertEqual(Set(before.keys.map(\.seed)).count, 3)
 
-        await first.setReroll(1, for: 1)
+        let count = try library.recordRedraw(of: job.beats[1].id, in: chapter.id, updating: &index)
+        await first.setReroll(count, for: 1)
         let asked = await first.snapshot()
         XCTAssertEqual(asked.statuses, [.ready, .queued, .ready])
         XCTAssertEqual(asked.keys[0], before.keys[0])
@@ -317,13 +343,25 @@ final class CoordinatorTests: XCTestCase {
         await first.run()
         XCTAssertEqual(pipeline.renderedPrompts.count, 4)
 
-        // A new coordinator given the saved count finds every picture already drawn.
-        job.rerolls = [job.beats[1].id: 1]
-        let relaunched = SceneRenderCoordinator(pipeline: pipeline, cache: cache)
-        await relaunched.open(job, position: 0)
+        let reopened = ChapterLibrary(root: library.root)
+        let reopenedIndex = reopened.index()
+        let chapterID = try XCTUnwrap(reopenedIndex.current)
+        let reopenedChapter = try XCTUnwrap(reopened.chapter(chapterID))
+        let restored = try XCTUnwrap(reopenedIndex.settings[chapterID])
+        XCTAssertEqual(restored.paragraph, settings.paragraph)
+        XCTAssertEqual(restored.rerolls, [job.beats[1].id: 1])
+        let reopenedJob = SceneJob(chapter: reopenedChapter, style: restored.style, notes: restored.notes, steps: 1,
+                                   rerolls: restored.rerolls ?? [:])
+        let position = try XCTUnwrap(reopenedJob.beats.firstIndex { $0.paragraphs.contains(restored.paragraph) })
+        let reopenedCache = SceneCache(root: cache.root)
+        let reopenedPipeline = TestPatternPipeline()
+        let relaunched = SceneRenderCoordinator(pipeline: reopenedPipeline, cache: reopenedCache)
+        await relaunched.open(reopenedJob, position: position)
+        await relaunched.run()
         let after = await relaunched.snapshot()
         XCTAssertEqual(after.keys, asked.keys)
         XCTAssertEqual(after.statuses, [.ready, .ready, .ready])
+        XCTAssertTrue(reopenedPipeline.renderedPrompts.isEmpty)
     }
 
     func testRedrawingTheSceneBeingDrawnAbandonsTheOldSeed() async {

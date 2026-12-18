@@ -262,14 +262,11 @@ final class SceneStudio: ObservableObject {
     }
 
     /// Draws the scene being read again from a new seed. The place in the chapter does not move.
-    func reroll() {
-        guard canReroll, beats.indices.contains(sceneIndex) else { return }
+    func reroll() throws {
+        guard canReroll, let chapter, beats.indices.contains(sceneIndex) else { return }
         let index = sceneIndex
-        var rerolls = settings.rerolls ?? [:]
-        let count = (rerolls[beats[index].id] ?? 0) + 1
-        rerolls[beats[index].id] = count
-        settings.rerolls = rerolls
-        saveSettings()
+        let count = try store.recordRedraw(of: beats[index].id, in: chapter.id, updating: &library)
+        settings.rerolls = library.settings[chapter.id]?.rerolls
         send {
             await $0.setReroll(count, for: index)
             // The queue may be following a later scene of the same long paragraph.

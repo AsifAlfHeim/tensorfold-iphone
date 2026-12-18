@@ -54,6 +54,22 @@ public struct ChapterLibrary: Sendable {
         try JSONEncoder().encode(index).write(to: indexURL, options: .atomic)
     }
 
+    /// Records the next seed's redraw count before the reader starts drawing with it.
+    public func recordRedraw(of beatID: String, in chapterID: String, updating index: inout Index) throws -> Int {
+        guard index.chapterIDs.contains(chapterID) else { throw CocoaError(.fileNoSuchFile) }
+        var settings = index.settings[chapterID] ?? ChapterSettings()
+        var rerolls = settings.rerolls ?? [:]
+        let count = (rerolls[beatID] ?? 0) + 1
+        rerolls[beatID] = count
+        settings.rerolls = rerolls
+
+        var updated = index
+        updated.settings[chapterID] = settings
+        try save(updated)
+        index = updated
+        return count
+    }
+
     /// Stores the chapter and opens it. Importing the same text again keeps its place and settings.
     public func add(_ chapter: Chapter) throws {
         var index = index()

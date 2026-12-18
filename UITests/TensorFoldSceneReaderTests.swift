@@ -37,7 +37,7 @@ final class TensorFoldSceneReaderTests: XCTestCase {
             assertReadout("tf.scene.hinge", in: app, is: posture.hinge, context)
             assertReadout("tf.scene.layout", in: app, is: arrangement, context)
             assertReadout("tf.scene.place", in: app, is: Self.thirdScene, context)
-            assertPictureAndText(app, arrangement: arrangement, context: context)
+            try assertPictureAndText(app, arrangement: arrangement, context: context)
             XCTAssertTrue(waitUntilHittable(element("tf.scene.paragraph.6", in: app)),
                           "\(context): the paragraph being read is off screen")
             XCTAssertTrue(waitUntilHittable(element("tf.scene.reroll", in: app)), "\(context): no redraw button")
@@ -121,7 +121,7 @@ final class TensorFoldSceneReaderTests: XCTestCase {
     }
 
     @MainActor
-    private func assertPictureAndText(_ app: XCUIApplication, arrangement: String, context: String) {
+    private func assertPictureAndText(_ app: XCUIApplication, arrangement: String, context: String) throws {
         let picture = element("tf.scene.image", in: app)
         let text = element("tf.scene.text", in: app)
         XCTAssertTrue(picture.waitForExistence(timeout: TFUI.patience), "\(context): no picture")
@@ -131,15 +131,15 @@ final class TensorFoldSceneReaderTests: XCTestCase {
         let textFrame = text.frame
         switch arrangement {
         case "book":
-            checkAtMost(pictureFrame.maxX, window.midX + 1, "\(context): picture crosses the fold")
-            checkAtMost(window.midX - 1, textFrame.minX, "\(context): text crosses the fold")
+            try checkAtMost(pictureFrame.maxX, window.midX + 1, "\(context): picture crosses the fold")
+            try checkAtMost(window.midX - 1, textFrame.minX, "\(context): text crosses the fold")
         case "tabletop":
-            checkAtMost(pictureFrame.maxY, window.midY + 1, "\(context): picture below the fold")
-            checkAtMost(window.midY - 1, textFrame.minY, "\(context): text above the fold")
+            try checkAtMost(pictureFrame.maxY, window.midY + 1, "\(context): picture below the fold")
+            try checkAtMost(window.midY - 1, textFrame.minY, "\(context): text above the fold")
         case "side-by-side":
-            checkAtMost(pictureFrame.maxX, textFrame.minX + 1, "\(context): picture overlaps the text")
+            try checkAtMost(pictureFrame.maxX, textFrame.minX + 1, "\(context): picture overlaps the text")
         default:
-            checkAtMost(pictureFrame.maxY, textFrame.minY + 1, "\(context): picture overlaps the text")
+            try checkAtMost(pictureFrame.maxY, textFrame.minY + 1, "\(context): picture overlaps the text")
         }
     }
 
@@ -166,7 +166,7 @@ final class TensorFoldSceneReaderTests: XCTestCase {
             XCUIDevice.shared.orientation = orientation
             assertReadout("tf.scene.layout", in: app, is: arrangement, "rotation")
             assertReadout("tf.scene.place", in: app, is: Self.thirdScene, "rotation")
-            assertPictureAndText(app, arrangement: arrangement, context: "rotated to \(arrangement)")
+            try assertPictureAndText(app, arrangement: arrangement, context: "rotated to \(arrangement)")
             XCTAssertTrue(waitUntilHittable(element("tf.scene.paragraph.6", in: app)),
                           "\(arrangement): the paragraph being read is off screen")
             attachScreenshot("scene-reader-rotation-\(arrangement)")
