@@ -112,8 +112,25 @@ public enum ScenePromptBuilder {
         return kept.filter { !"\"“”".contains($0) }.trimmingCharacters(in: CharacterSet(charactersIn: " .,;:!?…"))
     }
 
+    /// Between one redraw of a scene and the next. Odd, so no two redraw counts share a seed, and far larger
+    /// than any chapter's scene count, so a redraw does not land on a neighbouring scene's seed.
+    static let rerollStride: UInt32 = 0x9E37_79B1
+
+    /// The chapter's seed plus the scene's number (counted from 1, as the reader shows it), so one unlucky noise
+    /// pattern cannot spoil every scene. Additions wrap.
+    static func seed(chapterSeed: UInt32, sceneIndex: Int, reroll: Int) -> UInt32 {
+        chapterSeed &+ UInt32(truncatingIfNeeded: sceneIndex) &+ 1
+            &+ UInt32(truncatingIfNeeded: max(0, reroll)) &* rerollStride
+    }
+
+    /// The same beat, chapter, style and redraw count give the same seed on every launch.
+    public static func seed(for beat: SceneBeat, chapter: Chapter, style: SceneStyle, reroll: Int = 0) -> UInt32 {
+        let chapterSeed = UInt32(truncatingIfNeeded: StableHash.fnv1a(chapter.id + "/" + style.rawValue))
+        return seed(chapterSeed: chapterSeed, sceneIndex: beat.index, reroll: reroll)
+    }
+
     public static func prompt(for beat: SceneBeat, chapter: Chapter, style: SceneStyle,
-                              notes: [CharacterNote] = []) -> ScenePrompt {
+                              notes: [CharacterNote] = [], reroll: Int = 0) -> ScenePrompt {
         var parts = [style.promptPrefix, clip(keySentence(of: beat.text), words: sceneWords)]
         let present = Set(words(beat.text).map { $0.lowercased() })
         let cast = notes.filter { note in
@@ -123,8 +140,7 @@ public enum ScenePromptBuilder {
         for note in cast.prefix(maxCharacters) {
             parts.append(note.name + " is " + clip(note.look, words: lookWords))
         }
-        // One seed for the whole chapter and style: the same noise keeps palette and composition related.
-        let seed = UInt32(truncatingIfNeeded: StableHash.fnv1a(chapter.id + "/" + style.rawValue))
+        let seed = seed(for: beat, chapter: chapter, style: style, reroll: reroll)
         return ScenePrompt(positive: parts.joined(separator: ", "), negative: negative, seed: seed)
     }
 }

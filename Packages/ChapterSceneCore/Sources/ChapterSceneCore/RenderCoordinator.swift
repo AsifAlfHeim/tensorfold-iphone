@@ -14,6 +14,8 @@ public struct SceneRenderSnapshot: Equatable, Sendable {
     public var chapterID = ""
     public var variant = ""
     public var statuses: [SceneBeatStatus] = []
+    /// Where each scene's picture is cached, in step with `statuses`.
+    public var keys: [SceneCache.Key] = []
     public var pause: ScenePauseReason?
     public var isWorking = false
 
@@ -118,7 +120,9 @@ public actor SceneRenderCoordinator {
 
     public func key(for index: Int) -> SceneCache.Key? {
         guard let job, job.beats.indices.contains(index) else { return nil }
-        return SceneCache.Key(chapterID: job.chapter.id, variant: variant, beatID: job.beats[index].id)
+        let beat = job.beats[index]
+        let seed = ScenePromptBuilder.seed(for: beat, chapter: job.chapter, style: job.style)
+        return SceneCache.Key(chapterID: job.chapter.id, variant: variant, beatID: beat.id, seed: seed)
     }
 
     private func done() -> Set<Int> {
@@ -137,6 +141,7 @@ public actor SceneRenderCoordinator {
         snapshot.variant = variant
         snapshot.pause = pause
         snapshot.isWorking = inFlight != nil
+        snapshot.keys = job.beats.indices.compactMap { key(for: $0) }
         let wanted = Set(SceneRenderPlanner.window(position: position, count: job.beats.count,
                                                    lookAhead: currentLookAhead))
         snapshot.statuses = job.beats.indices.map { index in

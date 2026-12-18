@@ -1,17 +1,20 @@
 import Foundation
 
-/// Finished pictures on disk, at `root/<chapter hash>/<variant>/<beat id>.img`.
+/// Finished pictures on disk, at `root/<chapter hash>/<variant>/<beat id>-<seed>.img`.
 public struct SceneCache: Sendable {
     public struct Key: Hashable, Sendable {
         public var chapterID: String
         /// Model, style and character notes: whatever changes the pictures without changing the words.
         public var variant: String
         public var beatID: String
+        /// The noise the picture was drawn from. A picture from another seed is another picture.
+        public var seed: UInt32
 
-        public init(chapterID: String, variant: String, beatID: String) {
+        public init(chapterID: String, variant: String, beatID: String, seed: UInt32) {
             self.chapterID = chapterID
             self.variant = variant
             self.beatID = beatID
+            self.seed = seed
         }
     }
 
@@ -36,7 +39,7 @@ public struct SceneCache: Sendable {
     public func url(for key: Key) -> URL {
         root.appendingPathComponent(Self.safe(key.chapterID), isDirectory: true)
             .appendingPathComponent(Self.safe(key.variant), isDirectory: true)
-            .appendingPathComponent(Self.safe(key.beatID) + ".img")
+            .appendingPathComponent(Self.safe(key.beatID) + "-" + String(key.seed) + ".img")
     }
 
     public func contains(_ key: Key) -> Bool {

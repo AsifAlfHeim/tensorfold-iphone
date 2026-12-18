@@ -240,8 +240,8 @@ final class SceneStudio: ObservableObject {
     // MARK: Pictures
 
     func picture(for index: Int) -> UIImage? {
-        guard beats.indices.contains(index), let chapter, snapshot.chapterID == chapter.id else { return nil }
-        let key = SceneCache.Key(chapterID: chapter.id, variant: snapshot.variant, beatID: beats[index].id)
+        guard let chapter, snapshot.chapterID == chapter.id, snapshot.keys.indices.contains(index) else { return nil }
+        let key = snapshot.keys[index]
         let url = cache.url(for: key) as NSURL
         if let known = images.object(forKey: url) { return known }
         guard let data = cache.data(for: key), let image = UIImage(data: data) else { return nil }

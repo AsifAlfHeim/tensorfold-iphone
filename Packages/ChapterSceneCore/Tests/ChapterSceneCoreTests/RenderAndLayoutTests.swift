@@ -97,7 +97,7 @@ final class PlannerTests: XCTestCase {
 final class CacheAndLibraryTests: XCTestCase {
     func testCacheRoundTripAndKeys() throws {
         let cache = SceneCache(root: temporaryFolder())
-        let key = SceneCache.Key(chapterID: "abc", variant: "m/../x", beatID: "000-1")
+        let key = SceneCache.Key(chapterID: "abc", variant: "m/../x", beatID: "000-1", seed: 1)
         XCTAssertFalse(cache.contains(key))
         try cache.store(SceneImage(data: Data([1, 2, 3]), width: 1, height: 1), for: key)
         XCTAssertEqual(cache.data(for: key), Data([1, 2, 3]))
@@ -114,15 +114,27 @@ final class CacheAndLibraryTests: XCTestCase {
         XCTAssertNotEqual(base, SceneCache.variant(model: "m", style: .ink, notes: [.init(name: "a", look: "b")]))
     }
 
+    func testAnotherSeedIsAnotherPicture() throws {
+        let cache = SceneCache(root: temporaryFolder())
+        let key = SceneCache.Key(chapterID: "abc", variant: "v", beatID: "000-1", seed: 7)
+        var other = key
+        other.seed = 8
+        try cache.store(SceneImage(data: Data([1]), width: 1, height: 1), for: key)
+        XCTAssertNotEqual(cache.url(for: key), cache.url(for: other))
+        XCTAssertFalse(cache.contains(other))
+        // Pictures drawn when a whole chapter shared one seed were named for the beat alone.
+        XCTAssertNotEqual(cache.url(for: key).lastPathComponent, "000-1.img")
+    }
+
     func testTrimDropsOtherChaptersButNeverTheOpenOne() throws {
         let cache = SceneCache(root: temporaryFolder(), byteLimit: 25)
         let image = SceneImage(data: Data(repeating: 7, count: 10), width: 1, height: 1)
-        let old = SceneCache.Key(chapterID: "old", variant: "v", beatID: "0")
+        let old = SceneCache.Key(chapterID: "old", variant: "v", beatID: "0", seed: 1)
         try cache.store(image, for: old)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)],
                                               ofItemAtPath: cache.url(for: old).path)
         for beat in ["0", "1", "2"] {
-            try cache.store(image, for: .init(chapterID: "new", variant: "v", beatID: beat))
+            try cache.store(image, for: .init(chapterID: "new", variant: "v", beatID: beat, seed: 1))
         }
         XCTAssertFalse(cache.contains(old))
         XCTAssertEqual(cache.totalBytes, 30)

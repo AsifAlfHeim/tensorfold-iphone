@@ -74,7 +74,7 @@ chat model is loading, drawing waits.
 
 - **Beats:** break at scene separators, otherwise about 180 words (at most 320). Id = position + hash of the words.
 - **Prompts:** a heuristic, not a language model: style words first (CLIP reads 77 tokens), then the most picturable
-  sentence, then notes for up to two characters present. One seed per chapter and style.
+  sentence, then notes for up to two characters present. Each scene's seed is the chapter-and-style seed plus its scene number.
 - **Queue:** the scene being read, then four ahead, then one behind. A jump cancels the picture in hand unless it is
   also the most urgent at the new place.
 - **Cache:** `chapter hash / model-style-notes / beat id`; 500 MB, other chapters trimmed first.
@@ -86,7 +86,7 @@ chat model is loading, drawing waits.
 
 ## Known limits
 
-- Character consistency is words only (notes plus a shared seed). Faces and clothes will drift between scenes.
+- Character consistency is words only (the notes); each scene has its own seed. Faces and clothes will drift between scenes.
 - The prompt heuristic is English-only and will sometimes pick a dull or abstract sentence.
 - SD 1.5 at 512 px is soft on a 13-inch screen. No upscaling yet.
 - EPUB: chapters are spine documents with 40 words or more; some books split one chapter over several.
