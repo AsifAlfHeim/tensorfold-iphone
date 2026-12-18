@@ -97,7 +97,7 @@ final class PlannerTests: XCTestCase {
 final class CacheAndLibraryTests: XCTestCase {
     func testCacheRoundTripAndKeys() throws {
         let cache = SceneCache(root: temporaryFolder())
-        let key = SceneCache.Key(chapterID: "abc", variant: "m/../x", beatID: "000-1")
+        let key = SceneCache.Key(chapterID: "abc", variant: "m/../x", beatID: "000-1", seed: 1)
         XCTAssertFalse(cache.contains(key))
         try cache.store(SceneImage(data: Data([1, 2, 3]), width: 1, height: 1), for: key)
         XCTAssertEqual(cache.data(for: key), Data([1, 2, 3]))
@@ -114,15 +114,27 @@ final class CacheAndLibraryTests: XCTestCase {
         XCTAssertNotEqual(base, SceneCache.variant(model: "m", style: .ink, notes: [.init(name: "a", look: "b")]))
     }
 
+    func testAnotherSeedIsAnotherPicture() throws {
+        let cache = SceneCache(root: temporaryFolder())
+        let key = SceneCache.Key(chapterID: "abc", variant: "v", beatID: "000-1", seed: 7)
+        var other = key
+        other.seed = 8
+        try cache.store(SceneImage(data: Data([1]), width: 1, height: 1), for: key)
+        XCTAssertNotEqual(cache.url(for: key), cache.url(for: other))
+        XCTAssertFalse(cache.contains(other))
+        // Pictures drawn when a whole chapter shared one seed were named for the beat alone.
+        XCTAssertNotEqual(cache.url(for: key).lastPathComponent, "000-1.img")
+    }
+
     func testTrimDropsOtherChaptersButNeverTheOpenOne() throws {
         let cache = SceneCache(root: temporaryFolder(), byteLimit: 25)
         let image = SceneImage(data: Data(repeating: 7, count: 10), width: 1, height: 1)
-        let old = SceneCache.Key(chapterID: "old", variant: "v", beatID: "0")
+        let old = SceneCache.Key(chapterID: "old", variant: "v", beatID: "0", seed: 1)
         try cache.store(image, for: old)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)],
                                               ofItemAtPath: cache.url(for: old).path)
         for beat in ["0", "1", "2"] {
-            try cache.store(image, for: .init(chapterID: "new", variant: "v", beatID: beat))
+            try cache.store(image, for: .init(chapterID: "new", variant: "v", beatID: beat, seed: 1))
         }
         XCTAssertFalse(cache.contains(old))
         XCTAssertEqual(cache.totalBytes, 30)
@@ -143,6 +155,23 @@ final class CacheAndLibraryTests: XCTestCase {
         XCTAssertEqual(saved.settings[story.id]?.paragraph, 6)
         XCTAssertEqual(saved.settings[story.id]?.notes.count, 1)
         XCTAssertEqual(library.chapter(story.id), story)
+    }
+
+    func testLibraryKeepsRedrawCountsAndReadsSettingsSavedWithoutThem() throws {
+        let old = #"{"style":"ink","castNotes":"","paragraph":3}"#
+        let decoded = try JSONDecoder().decode(ChapterSettings.self, from: Data(old.utf8))
+        XCTAssertEqual(decoded, ChapterSettings(style: .ink, paragraph: 3))
+        XCTAssertNil(decoded.rerolls)
+
+        let root = temporaryFolder()
+        let chapter = Chapter(title: "t", paragraphs: ["The ship sailed."])
+        let library = ChapterLibrary(root: root)
+        try library.add(chapter)
+        var index = library.index()
+        index.settings[chapter.id]?.rerolls = ["000-abc": 2]
+        try library.save(index)
+        try library.add(chapter)
+        XCTAssertEqual(ChapterLibrary(root: root).index().settings[chapter.id]?.rerolls, ["000-abc": 2])
     }
 
     func testModelFolderCheck() {
@@ -264,6 +293,53 @@ final class CoordinatorTests: XCTestCase {
         snapshot = await subject.snapshot()
         XCTAssertNil(snapshot.pause)
         XCTAssertEqual(snapshot.readyCount, 3)
+    }
+
+    func testRedrawingOneSceneLeavesTheOthersAndSurvivesARelaunch() async throws {
+        let chapter = Chapter(title: "t", paragraphs: ["The ship sailed.", "***", "Snow fell on the town.",
+                                                       "***", "A crow sat on the rail."])
+        let cache = SceneCache(root: temporaryFolder())
+        let pipeline = TestPatternPipeline()
+        let first = SceneRenderCoordinator(pipeline: pipeline, cache: cache)
+        var job = SceneJob(chapter: chapter, style: .ink, steps: 1)
+        await first.open(job, position: 0)
+        await first.run()
+        let before = await first.snapshot()
+        XCTAssertEqual(before.statuses, [.ready, .ready, .ready])
+        XCTAssertEqual(Set(before.keys.map(\.seed)).count, 3)
+
+        await first.setReroll(1, for: 1)
+        let asked = await first.snapshot()
+        XCTAssertEqual(asked.statuses, [.ready, .queued, .ready])
+        XCTAssertEqual(asked.keys[0], before.keys[0])
+        XCTAssertEqual(asked.keys[2], before.keys[2])
+        XCTAssertNotEqual(asked.keys[1].seed, before.keys[1].seed)
+        await first.run()
+        XCTAssertEqual(pipeline.renderedPrompts.count, 4)
+
+        // A new coordinator given the saved count finds every picture already drawn.
+        job.rerolls = [job.beats[1].id: 1]
+        let relaunched = SceneRenderCoordinator(pipeline: pipeline, cache: cache)
+        await relaunched.open(job, position: 0)
+        let after = await relaunched.snapshot()
+        XCTAssertEqual(after.keys, asked.keys)
+        XCTAssertEqual(after.statuses, [.ready, .ready, .ready])
+    }
+
+    func testRedrawingTheSceneBeingDrawnAbandonsTheOldSeed() async {
+        let pipeline = GatedPipeline()
+        let cache = SceneCache(root: temporaryFolder())
+        let coordinator = coordinator(pipeline, cache: cache)
+        let chapter = Chapter(title: "t", paragraphs: ["The ship sailed."])
+        await coordinator.open(SceneJob(chapter: chapter, style: .ink, steps: 1), position: 0)
+        let old = await coordinator.snapshot()
+        let run = Task { await coordinator.run() }
+        await pipeline.waitForStart(1)
+        await coordinator.setReroll(1, for: 0)
+        await pipeline.waitForStart(2)
+        await coordinator.cancel()
+        await run.value
+        XCTAssertFalse(cache.contains(old.keys[0]))
     }
 
     func testNoModelMeansNothingIsDrawn() async {

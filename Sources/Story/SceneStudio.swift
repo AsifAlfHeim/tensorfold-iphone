@@ -162,7 +162,8 @@ final class SceneStudio: ObservableObject {
 
     private func startJob() {
         guard let chapter else { return }
-        let job = SceneJob(chapter: chapter, style: settings.style, notes: settings.notes, steps: steps)
+        let job = SceneJob(chapter: chapter, style: settings.style, notes: settings.notes, steps: steps,
+                           rerolls: settings.rerolls ?? [:])
         beats = job.beats
         let position = sceneIndex
         send { await $0.open(job, position: position) }
@@ -240,13 +241,41 @@ final class SceneStudio: ObservableObject {
     // MARK: Pictures
 
     func picture(for index: Int) -> UIImage? {
-        guard beats.indices.contains(index), let chapter, snapshot.chapterID == chapter.id else { return nil }
-        let key = SceneCache.Key(chapterID: chapter.id, variant: snapshot.variant, beatID: beats[index].id)
+        guard let chapter, snapshot.chapterID == chapter.id, snapshot.keys.indices.contains(index) else { return nil }
+        let key = snapshot.keys[index]
         let url = cache.url(for: key) as NSURL
         if let known = images.object(forKey: url) { return known }
         guard let data = cache.data(for: key), let image = UIImage(data: data) else { return nil }
         images.setObject(image, forKey: url)
         return image
+    }
+
+    /// Only a scene that has had its turn can be drawn again, and only while drawing is possible: the old
+    /// picture is replaced on screen at once.
+    var canReroll: Bool {
+        guard availability == .ready, snapshot.pause == nil, let chapter, snapshot.chapterID == chapter.id,
+              snapshot.statuses.indices.contains(sceneIndex) else { return false }
+        switch snapshot.statuses[sceneIndex] {
+        case .ready, .filtered, .failed: return true
+        case .later, .queued, .rendering: return false
+        }
+    }
+
+    /// Draws the scene being read again from a new seed. The place in the chapter does not move.
+    func reroll() {
+        guard canReroll, beats.indices.contains(sceneIndex) else { return }
+        let index = sceneIndex
+        var rerolls = settings.rerolls ?? [:]
+        let count = (rerolls[beats[index].id] ?? 0) + 1
+        rerolls[beats[index].id] = count
+        settings.rerolls = rerolls
+        saveSettings()
+        send {
+            await $0.setReroll(count, for: index)
+            // The queue may be following a later scene of the same long paragraph.
+            await $0.move(to: index)
+        }
+        kick()
     }
 
     // MARK: Rendering

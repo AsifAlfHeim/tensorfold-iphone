@@ -143,12 +143,35 @@ final class PromptTests: XCTestCase {
         XCTAssertFalse(prompt.positive.contains("Ilse"))
     }
 
-    func testSeedIsSharedAcrossAChapterAndDiffersByStyle() {
+    func testEachSceneHasItsOwnSeedCountedFromTheChapterSeed() {
         let long = Chapter(title: "t", paragraphs: ["The ship sailed.", "***", "Snow fell on the town."])
         let beats = SceneSegmenter.segment(long)
+        XCTAssertEqual(beats.count, 2)
         let seeds = beats.map { ScenePromptBuilder.prompt(for: $0, chapter: long, style: .ink).seed }
-        XCTAssertEqual(Set(seeds).count, 1)
-        XCTAssertNotEqual(seeds[0], ScenePromptBuilder.prompt(for: beats[0], chapter: long, style: .watercolor).seed)
+        let chapterSeed = UInt32(truncatingIfNeeded: StableHash.fnv1a(long.id + "/ink"))
+        XCTAssertEqual(seeds, [chapterSeed &+ 1, chapterSeed &+ 2])
+        XCTAssertEqual(seeds, beats.map { ScenePromptBuilder.seed(for: $0, chapter: long, style: .ink) })
+        XCTAssertNotEqual(seeds[0], ScenePromptBuilder.seed(for: beats[0], chapter: long, style: .watercolor))
+    }
+
+    func testRedrawingASceneChangesOnlyItsSeedAndIsStable() {
+        let long = Chapter(title: "t", paragraphs: ["The ship sailed.", "***", "Snow fell on the town."])
+        let beat = SceneSegmenter.segment(long)[0]
+        func prompt(_ reroll: Int) -> ScenePrompt {
+            ScenePromptBuilder.prompt(for: beat, chapter: long, style: .ink, reroll: reroll)
+        }
+        XCTAssertEqual(prompt(2), prompt(2))
+        XCTAssertEqual(Set((0..<5).map { prompt($0).seed }).count, 5)
+        XCTAssertEqual(prompt(1).seed, prompt(0).seed &+ ScenePromptBuilder.rerollStride)
+        XCTAssertEqual(prompt(1).positive, prompt(0).positive)
+        XCTAssertEqual(prompt(1).negative, prompt(0).negative)
+    }
+
+    func testSeedWrapsInsteadOfOverflowing() {
+        XCTAssertEqual(ScenePromptBuilder.seed(chapterSeed: .max, sceneIndex: 0, reroll: 0), 0)
+        XCTAssertEqual(ScenePromptBuilder.seed(chapterSeed: .max - 1, sceneIndex: 3, reroll: 0), 2)
+        XCTAssertEqual(ScenePromptBuilder.seed(chapterSeed: .max, sceneIndex: 0, reroll: 2),
+                       ScenePromptBuilder.rerollStride &* 2)
     }
 
     func testRecurringNamesIgnoreSentenceStarters() {

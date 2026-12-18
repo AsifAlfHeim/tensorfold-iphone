@@ -14,6 +14,8 @@ public struct SceneRenderSnapshot: Equatable, Sendable {
     public var chapterID = ""
     public var variant = ""
     public var statuses: [SceneBeatStatus] = []
+    /// Where each scene's picture is cached, in step with `statuses`.
+    public var keys: [SceneCache.Key] = []
     public var pause: ScenePauseReason?
     public var isWorking = false
 
@@ -29,13 +31,21 @@ public struct SceneJob: Sendable {
     public var style: SceneStyle
     public var notes: [CharacterNote]
     public var steps: Int
+    /// Redraw counts by beat id. A scene without one has not been redrawn.
+    public var rerolls: [String: Int]
 
-    public init(chapter: Chapter, style: SceneStyle, notes: [CharacterNote] = [], steps: Int = 20) {
+    public init(chapter: Chapter, style: SceneStyle, notes: [CharacterNote] = [], steps: Int = 20,
+                rerolls: [String: Int] = [:]) {
         self.chapter = chapter
         self.beats = SceneSegmenter.segment(chapter)
         self.style = style
         self.notes = notes
         self.steps = steps
+        self.rerolls = rerolls
+    }
+
+    public func reroll(of index: Int) -> Int {
+        beats.indices.contains(index) ? rerolls[beats[index].id] ?? 0 : 0
     }
 }
 
@@ -110,6 +120,16 @@ public actor SceneRenderCoordinator {
         publish()
     }
 
+    /// Gives one scene the seed for its `count`th redraw. Every other scene keeps its picture, and a scene being
+    /// drawn is only abandoned if it is this one.
+    public func setReroll(_ count: Int, for index: Int) {
+        guard let job, job.beats.indices.contains(index), job.reroll(of: index) != count else { return }
+        self.job?.rerolls[job.beats[index].id] = count
+        failures[index] = nil
+        if let flight = inFlight, flight.index == index { flight.cancellation.cancel() }
+        publish()
+    }
+
     /// Forgets failures so they are tried again.
     public func retry() {
         failures = [:]
@@ -118,7 +138,10 @@ public actor SceneRenderCoordinator {
 
     public func key(for index: Int) -> SceneCache.Key? {
         guard let job, job.beats.indices.contains(index) else { return nil }
-        return SceneCache.Key(chapterID: job.chapter.id, variant: variant, beatID: job.beats[index].id)
+        let beat = job.beats[index]
+        let seed = ScenePromptBuilder.seed(for: beat, chapter: job.chapter, style: job.style,
+                                           reroll: job.reroll(of: index))
+        return SceneCache.Key(chapterID: job.chapter.id, variant: variant, beatID: beat.id, seed: seed)
     }
 
     private func done() -> Set<Int> {
@@ -137,6 +160,7 @@ public actor SceneRenderCoordinator {
         snapshot.variant = variant
         snapshot.pause = pause
         snapshot.isWorking = inFlight != nil
+        snapshot.keys = job.beats.indices.compactMap { key(for: $0) }
         let wanted = Set(SceneRenderPlanner.window(position: position, count: job.beats.count,
                                                    lookAhead: currentLookAhead))
         snapshot.statuses = job.beats.indices.map { index in
@@ -190,7 +214,8 @@ public actor SceneRenderCoordinator {
             inFlight = (index, cancellation, 0)
             publish()
             let prompt = ScenePromptBuilder.prompt(for: current.beats[index], chapter: current.chapter,
-                                                   style: current.style, notes: current.notes)
+                                                   style: current.style, notes: current.notes,
+                                                   reroll: current.reroll(of: index))
             let request = SceneRenderRequest(prompt: prompt, steps: current.steps)
             let generationAtStart = generation
             do {
@@ -202,12 +227,14 @@ public actor SceneRenderCoordinator {
             } catch SceneRenderError.cancelled where cancellation.isCancelled {
                 // Chosen again later if it is still wanted.
             } catch SceneRenderError.filtered {
-                if generation == generationAtStart { failures[index] = .filtered }
+                if generation == generationAtStart, self.key(for: index) == key { failures[index] = .filtered }
             } catch SceneRenderError.modelNotInstalled {
                 inFlight = nil
                 return
             } catch {
-                if generation == generationAtStart { failures[index] = .failed(Self.describe(error)) }
+                if generation == generationAtStart, self.key(for: index) == key {
+                    failures[index] = .failed(Self.describe(error))
+                }
             }
             if inFlight?.cancellation === cancellation { inFlight = nil }
             publish()

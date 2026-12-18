@@ -33,3 +33,14 @@ callback. Please run the whole `TensorFoldUITests` target on the Duo, and the iP
 ## Also worth a Release build
 
 The test double and demo chapter are inside `#if DEBUG`; a Release build confirms nothing outside refers to them.
+
+## cw34: per-scene seed and redraw (branch `cw/tf-d18-perscene-seed`)
+
+1. Run the package tests (47) and `TensorFoldSceneReaderTests`; new: `testSceneReaderRedrawsOneSceneAndKeepsPlace`.
+2. With the model installed, on the M5 simulator, draw scene 1 of the demo chapter in Watercolor. Its seed is now
+   1626496420 (was 1626496419, which put a photographic strip down the right edge). Expect a clean lighthouse.
+3. The negative prompt also gained `photo, photorealistic, inset photo`, which changes what a seed draws, so the
+   clean result seen at 1626496420 has to be confirmed. If scene 1 is worse, revert that one commit and redraw.
+4. Tap redraw (circular arrows) on scene 1: a different picture, same place, other scenes unchanged. Relaunch: the
+   redrawn picture is still the one shown (not under `-tfUITesting`, which starts clean every launch).
+5. Look at the controls row on the narrowest layouts (Duo closed, side by side): five items now share it.
