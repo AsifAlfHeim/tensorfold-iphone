@@ -157,6 +157,23 @@ final class CacheAndLibraryTests: XCTestCase {
         XCTAssertEqual(library.chapter(story.id), story)
     }
 
+    func testLibraryKeepsRedrawCountsAndReadsSettingsSavedWithoutThem() throws {
+        let old = #"{"style":"ink","castNotes":"","paragraph":3}"#
+        let decoded = try JSONDecoder().decode(ChapterSettings.self, from: Data(old.utf8))
+        XCTAssertEqual(decoded, ChapterSettings(style: .ink, paragraph: 3))
+        XCTAssertNil(decoded.rerolls)
+
+        let root = temporaryFolder()
+        let chapter = Chapter(title: "t", paragraphs: ["The ship sailed."])
+        let library = ChapterLibrary(root: root)
+        try library.add(chapter)
+        var index = library.index()
+        index.settings[chapter.id]?.rerolls = ["000-abc": 2]
+        try library.save(index)
+        try library.add(chapter)
+        XCTAssertEqual(ChapterLibrary(root: root).index().settings[chapter.id]?.rerolls, ["000-abc": 2])
+    }
+
     func testModelFolderCheck() {
         XCTAssertEqual(SceneModelLayout.missing(in: []).count, 6)
         let base: Set = ["TextEncoder.mlmodelc", "VAEDecoder.mlmodelc", "SafetyChecker.mlmodelc", "vocab.json",
@@ -276,6 +293,53 @@ final class CoordinatorTests: XCTestCase {
         snapshot = await subject.snapshot()
         XCTAssertNil(snapshot.pause)
         XCTAssertEqual(snapshot.readyCount, 3)
+    }
+
+    func testRedrawingOneSceneLeavesTheOthersAndSurvivesARelaunch() async throws {
+        let chapter = Chapter(title: "t", paragraphs: ["The ship sailed.", "***", "Snow fell on the town.",
+                                                       "***", "A crow sat on the rail."])
+        let cache = SceneCache(root: temporaryFolder())
+        let pipeline = TestPatternPipeline()
+        let first = SceneRenderCoordinator(pipeline: pipeline, cache: cache)
+        var job = SceneJob(chapter: chapter, style: .ink, steps: 1)
+        await first.open(job, position: 0)
+        await first.run()
+        let before = await first.snapshot()
+        XCTAssertEqual(before.statuses, [.ready, .ready, .ready])
+        XCTAssertEqual(Set(before.keys.map(\.seed)).count, 3)
+
+        await first.setReroll(1, for: 1)
+        let asked = await first.snapshot()
+        XCTAssertEqual(asked.statuses, [.ready, .queued, .ready])
+        XCTAssertEqual(asked.keys[0], before.keys[0])
+        XCTAssertEqual(asked.keys[2], before.keys[2])
+        XCTAssertNotEqual(asked.keys[1].seed, before.keys[1].seed)
+        await first.run()
+        XCTAssertEqual(pipeline.renderedPrompts.count, 4)
+
+        // A new coordinator given the saved count finds every picture already drawn.
+        job.rerolls = [job.beats[1].id: 1]
+        let relaunched = SceneRenderCoordinator(pipeline: pipeline, cache: cache)
+        await relaunched.open(job, position: 0)
+        let after = await relaunched.snapshot()
+        XCTAssertEqual(after.keys, asked.keys)
+        XCTAssertEqual(after.statuses, [.ready, .ready, .ready])
+    }
+
+    func testRedrawingTheSceneBeingDrawnAbandonsTheOldSeed() async {
+        let pipeline = GatedPipeline()
+        let cache = SceneCache(root: temporaryFolder())
+        let coordinator = coordinator(pipeline, cache: cache)
+        let chapter = Chapter(title: "t", paragraphs: ["The ship sailed."])
+        await coordinator.open(SceneJob(chapter: chapter, style: .ink, steps: 1), position: 0)
+        let old = await coordinator.snapshot()
+        let run = Task { await coordinator.run() }
+        await pipeline.waitForStart(1)
+        await coordinator.setReroll(1, for: 0)
+        await pipeline.waitForStart(2)
+        await coordinator.cancel()
+        await run.value
+        XCTAssertFalse(cache.contains(old.keys[0]))
     }
 
     func testNoModelMeansNothingIsDrawn() async {

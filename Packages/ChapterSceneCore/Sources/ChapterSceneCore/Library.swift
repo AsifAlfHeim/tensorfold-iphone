@@ -6,6 +6,9 @@ public struct ChapterSettings: Codable, Equatable, Sendable {
     public var castNotes = ""
     /// Index of the paragraph at the top of the reader.
     public var paragraph = 0
+    /// How many times each scene has been redrawn, by beat id. Optional so that settings saved without it
+    /// still decode.
+    public var rerolls: [String: Int]?
 
     public init(style: SceneStyle = .watercolor, castNotes: String = "", paragraph: Int = 0) {
         self.style = style
