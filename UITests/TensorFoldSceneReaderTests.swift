@@ -131,15 +131,15 @@ final class TensorFoldSceneReaderTests: XCTestCase {
         let textFrame = text.frame
         switch arrangement {
         case "book":
-            checkAtMost(pictureFrame.maxX, window.midX + 1, "\(context): picture crosses the fold")
-            checkAtMost(window.midX - 1, textFrame.minX, "\(context): text crosses the fold")
+            try checkAtMost(pictureFrame.maxX, window.midX + 1, "\(context): picture crosses the fold")
+            try checkAtMost(window.midX - 1, textFrame.minX, "\(context): text crosses the fold")
         case "tabletop":
-            checkAtMost(pictureFrame.maxY, window.midY + 1, "\(context): picture below the fold")
-            checkAtMost(window.midY - 1, textFrame.minY, "\(context): text above the fold")
+            try checkAtMost(pictureFrame.maxY, window.midY + 1, "\(context): picture below the fold")
+            try checkAtMost(window.midY - 1, textFrame.minY, "\(context): text above the fold")
         case "side-by-side":
-            checkAtMost(pictureFrame.maxX, textFrame.minX + 1, "\(context): picture overlaps the text")
+            try checkAtMost(pictureFrame.maxX, textFrame.minX + 1, "\(context): picture overlaps the text")
         default:
-            checkAtMost(pictureFrame.maxY, textFrame.minY + 1, "\(context): picture overlaps the text")
+            try checkAtMost(pictureFrame.maxY, textFrame.minY + 1, "\(context): picture overlaps the text")
         }
     }
 

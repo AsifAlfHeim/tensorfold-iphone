@@ -174,6 +174,36 @@ final class PromptTests: XCTestCase {
                        ScenePromptBuilder.rerollStride &* 2)
     }
 
+    func testSeedCountsScenesFromOneAndTreatsNegativeRerollsAsZero() {
+        XCTAssertEqual(ScenePromptBuilder.seed(chapterSeed: 10, sceneIndex: 0, reroll: 0), 11)
+        XCTAssertEqual(ScenePromptBuilder.seed(chapterSeed: 10, sceneIndex: 4, reroll: 0), 15)
+        XCTAssertEqual(ScenePromptBuilder.seed(chapterSeed: 10, sceneIndex: 4, reroll: -3),
+                       ScenePromptBuilder.seed(chapterSeed: 10, sceneIndex: 4, reroll: 0))
+        XCTAssertEqual(ScenePromptBuilder.seed(chapterSeed: 10, sceneIndex: 4, reroll: 2),
+                       15 &+ ScenePromptBuilder.rerollStride &* 2)
+    }
+
+    func testSeedWrapCoversSceneNumberAndLargeRerolls() {
+        XCTAssertEqual(ScenePromptBuilder.seed(chapterSeed: .max, sceneIndex: 1, reroll: 0), 1)
+        XCTAssertEqual(ScenePromptBuilder.seed(chapterSeed: .max, sceneIndex: 1, reroll: 1),
+                       1 &+ ScenePromptBuilder.rerollStride)
+        XCTAssertEqual(ScenePromptBuilder.seed(chapterSeed: .max, sceneIndex: 0, reroll: Int(UInt32.max)),
+                       0 &- ScenePromptBuilder.rerollStride)
+    }
+
+    func testEverySceneOfAChapterAndItsRerollsHaveDistinctSeeds() {
+        let long = Chapter(title: "t", paragraphs: (0..<4).flatMap { ["The ship sailed \($0).", "***"] })
+        let beats = SceneSegmenter.segment(long)
+        XCTAssertEqual(beats.count, 4)
+        var seeds: [UInt32] = []
+        for beat in beats {
+            for reroll in 0..<3 {
+                seeds.append(ScenePromptBuilder.seed(for: beat, chapter: long, style: .watercolor, reroll: reroll))
+            }
+        }
+        XCTAssertEqual(Set(seeds).count, seeds.count)
+    }
+
     func testRecurringNamesIgnoreSentenceStarters() {
         XCTAssertEqual(ScenePromptBuilder.recurringNames(in: chapter), ["Tobias", "Mara"])
     }

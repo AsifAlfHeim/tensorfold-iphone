@@ -64,6 +64,17 @@ final class PlannerTests: XCTestCase {
         XCTAssertNil(SceneRenderPlanner.next(position: 2, count: 9, lookAhead: 1, done: [1, 2, 3]))
     }
 
+    func testLookAheadOrderBoundariesAndClamping() {
+        XCTAssertEqual(SceneRenderPlanner.window(position: 7, count: 8, lookAhead: 4), [7, 6])
+        XCTAssertEqual(SceneRenderPlanner.window(position: -2, count: 4, lookAhead: 1), [0, 1])
+        XCTAssertEqual(SceneRenderPlanner.window(position: 2, count: 5, lookAhead: 10), [2, 3, 4, 1])
+        XCTAssertEqual(SceneRenderPlanner.window(position: 0, count: 5, lookAhead: 10), [0, 1, 2, 3, 4])
+        XCTAssertEqual(SceneRenderPlanner.window(position: 99, count: 1, lookAhead: 4), [0])
+        XCTAssertEqual(SceneRenderPlanner.next(position: 5, count: 8, lookAhead: 2, done: [5, 6, 7]), 4)
+        XCTAssertNil(SceneRenderPlanner.next(position: 2, count: 5, lookAhead: 0, done: [2]))
+        XCTAssertEqual(SceneRenderPlanner.next(position: 0, count: 3, lookAhead: 4, done: [0, 1]), 2)
+    }
+
     func testReadingOnKeepsTheSceneButAJumpDropsIt() {
         func cancel(_ flight: Int, _ old: Int, _ new: Int) -> Bool {
             SceneRenderPlanner.shouldCancel(inFlight: flight, from: old, to: new, count: 20, lookAhead: 4, done: [])
@@ -126,6 +137,18 @@ final class CacheAndLibraryTests: XCTestCase {
         XCTAssertNotEqual(cache.url(for: key).lastPathComponent, "000-1.img")
     }
 
+    func testCacheFileIsNamedBeatIDDashSeed() throws {
+        let cache = SceneCache(root: temporaryFolder())
+        let key = SceneCache.Key(chapterID: "abc123", variant: "model-ink-00000001",
+                                 beatID: "003-1a2b3c4d", seed: 42)
+        let url = cache.url(for: key)
+        XCTAssertEqual(url.lastPathComponent, "003-1a2b3c4d-42.img")
+        XCTAssertEqual(Array(url.pathComponents.suffix(3)), ["abc123", "model-ink-00000001", "003-1a2b3c4d-42.img"])
+        try cache.store(SceneImage(data: Data([9]), width: 1, height: 1), for: key)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.root
+            .appendingPathComponent("abc123/model-ink-00000001/003-1a2b3c4d-42.img").path))
+    }
+
     func testTrimDropsOtherChaptersButNeverTheOpenOne() throws {
         let cache = SceneCache(root: temporaryFolder(), byteLimit: 25)
         let image = SceneImage(data: Data(repeating: 7, count: 10), width: 1, height: 1)
@@ -172,6 +195,66 @@ final class CacheAndLibraryTests: XCTestCase {
         try library.save(index)
         try library.add(chapter)
         XCTAssertEqual(ChapterLibrary(root: root).index().settings[chapter.id]?.rerolls, ["000-abc": 2])
+    }
+
+    func testRerollCountsArePerSceneAndSurviveAnOlderLibraryDecode() throws {
+        let root = temporaryFolder()
+        let chapter = Chapter(title: "t", paragraphs: ["The ship sailed.", "***", "Snow fell on the town.",
+                                                       "***", "A crow sat on the rail."])
+        let library = ChapterLibrary(root: root)
+        try library.add(chapter)
+        var index = library.index()
+        let beats = SceneSegmenter.segment(chapter)
+        index.settings[chapter.id] = ChapterSettings(style: .painterly, castNotes: "Mara: red coat", paragraph: 4)
+        index.settings[chapter.id]?.rerolls = [beats[0].id: 2, beats[2].id: 1]
+        try library.save(index)
+
+        let reloaded = ChapterLibrary(root: root).index().settings[chapter.id]
+        XCTAssertEqual(reloaded?.paragraph, 4)
+        XCTAssertEqual(reloaded?.style, .painterly)
+        XCTAssertEqual(reloaded?.rerolls, [beats[0].id: 2, beats[2].id: 1])
+        XCTAssertNil(reloaded?.rerolls?[beats[1].id])
+
+        // A library saved before redraw counts existed has settings without a `rerolls` key.
+        let old = """
+        {"current":"abc","chapterIDs":["abc"],"titles":{"abc":"t"},
+         "settings":{"abc":{"style":"ink","castNotes":"","paragraph":3}}}
+        """
+        let oldRoot = temporaryFolder()
+        try FileManager.default.createDirectory(at: oldRoot, withIntermediateDirectories: true)
+        try Data(old.utf8).write(to: oldRoot.appendingPathComponent("index.json"))
+        let oldIndex = ChapterLibrary(root: oldRoot).index()
+        XCTAssertEqual(oldIndex.settings["abc"]?.paragraph, 3)
+        XCTAssertNil(oldIndex.settings["abc"]?.rerolls)
+    }
+
+    func testRedrawLeavesThePlaceAndOtherSceneCountsAlone() throws {
+        let root = temporaryFolder()
+        let chapter = Chapter(title: "t", paragraphs: ["The ship sailed.", "***", "Snow fell on the town.",
+                                                       "***", "A crow sat on the rail."])
+        let beats = SceneSegmenter.segment(chapter)
+        let library = ChapterLibrary(root: root)
+        try library.add(chapter)
+        var index = library.index()
+        index.settings[chapter.id] = ChapterSettings(style: .ink, paragraph: 5)
+        try library.save(index)
+
+        // Redrawing the scene being read only bumps its own beat's count.
+        var settings = library.index().settings[chapter.id]!
+        let readingIndex = SceneSegmenter.beatIndex(forParagraph: settings.paragraph, in: beats)
+        XCTAssertEqual(readingIndex, 2)
+        settings.rerolls = [beats[readingIndex].id: 1]
+        index.settings[chapter.id] = settings
+        try library.save(index)
+
+        let saved = ChapterLibrary(root: root).index().settings[chapter.id]!
+        XCTAssertEqual(saved.paragraph, 5)
+        XCTAssertEqual(SceneSegmenter.beatIndex(forParagraph: saved.paragraph, in: beats), readingIndex)
+        let job = SceneJob(chapter: chapter, style: saved.style, notes: saved.notes,
+                           rerolls: saved.rerolls ?? [:])
+        XCTAssertEqual(job.reroll(of: readingIndex), 1)
+        XCTAssertEqual(job.reroll(of: 0), 0)
+        XCTAssertEqual(job.reroll(of: 9), 0)
     }
 
     func testModelFolderCheck() {
@@ -340,6 +423,34 @@ final class CoordinatorTests: XCTestCase {
         await coordinator.cancel()
         await run.value
         XCTAssertFalse(cache.contains(old.keys[0]))
+    }
+
+    func testRedrawingAtTheReadingPlaceStartsFromThereAndKeepsOtherPictures() async {
+        let chapter = Chapter(title: "t", paragraphs: [
+            "The boat reached island 0.", "***", "The boat reached island 1.", "***",
+            "The boat reached island 2.", "***", "The boat reached island 3.",
+        ])
+        let cache = SceneCache(root: temporaryFolder())
+        let pipeline = TestPatternPipeline()
+        let subject = SceneRenderCoordinator(pipeline: pipeline, cache: cache, lookAhead: 1)
+        let job = SceneJob(chapter: chapter, style: .ink, steps: 1)
+        await subject.open(job, position: 1)
+        await subject.run()
+        XCTAssertEqual(pipeline.renderedPrompts.map(island), [1, 2, 0])
+        let before = await subject.snapshot()
+
+        await subject.setReroll(1, for: 1)
+        let afterReroll = await subject.snapshot()
+        XCTAssertEqual(afterReroll.statuses, [.ready, .queued, .ready, .later])
+        XCTAssertEqual(afterReroll.keys[0], before.keys[0])
+        XCTAssertEqual(afterReroll.keys[2], before.keys[2])
+        await subject.run()
+        XCTAssertEqual(pipeline.renderedPrompts.map(island), [1, 2, 0, 1])
+        let after = await subject.snapshot()
+        XCTAssertEqual(after.statuses[0], .ready)
+        XCTAssertEqual(after.statuses[1], .ready)
+        XCTAssertEqual(after.keys[1], afterReroll.keys[1])
+        XCTAssertNotEqual(after.keys[1], before.keys[1])
     }
 
     func testNoModelMeansNothingIsDrawn() async {
