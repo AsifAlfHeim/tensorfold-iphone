@@ -4,6 +4,8 @@ options:
   deploymentTarget:
     iOS: "17.0"
 packages:
+  AlenaCore:
+    path: Packages/AlenaCore
   # Apple's Core ML Stable Diffusion runtime (MIT). Code only: no model weights come with it.
   StableDiffusion:
     url: https://github.com/apple/ml-stable-diffusion
@@ -54,6 +56,9 @@ targets:
         ENABLE_BITCODE: NO
         DEAD_CODE_STRIPPING: YES
     dependencies:
+      - package: AlenaCore
+      - target: AlenaWidgets
+        embed: true
       - package: StableDiffusion
       - sdk: Metal.framework
       - sdk: Foundation.framework
@@ -63,6 +68,26 @@ targets:
       - sdk: PDFKit.framework
       - sdk: MultipeerConnectivity.framework
       - sdk: BackgroundTasks.framework
+  AlenaWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: AlenaWidgets
+      - path: Sources/App/AlenaActivityAttributes.swift
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: ActivityKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.asifalfheim.tensorfold.widgets
+        INFOPLIST_FILE: AlenaWidgets/Info.plist
+        SWIFT_VERSION: "5.0"
+        DEVELOPMENT_TEAM: YSAS3BSKVC
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "202612151700"
   # UI tests in the Simulator, model-free: they launch the app with -tfUITesting (see UITests/README.md).
   TensorFoldUITests:
     type: bundle.ui-testing

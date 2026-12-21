@@ -63,6 +63,7 @@ public struct AlenaJobActivityAttributes: ActivityAttributes, Sendable {
 
 /// Lifecycle helper for starting, updating, and ending `AlenaJobActivityAttributes` Live Activities.
 /// Safely no-ops when Live Activities are disabled or unavailable on the current device.
+@available(iOSApplicationExtension, unavailable)
 @MainActor
 public enum AlenaLiveActivityManager {
     /// Starts a new Live Activity for `jobId` or updates the existing one if already active.

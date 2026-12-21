@@ -8,6 +8,7 @@ import Foundation
 @MainActor
 final class AppModel: ObservableObject {
     let chat = ChatSession()
+    let alena = AlenaAppStore()
     let voice = VoiceChat()
     let avatarSpeech = TFAvatarSpeech()
     let place = TFPlaceState()
@@ -28,7 +29,8 @@ final class AppModel: ObservableObject {
                 .appendingPathComponent("memory.json"))))
         duoLink = DuoLinkCoordinator(chat: chat, voice: voice, avatarSpeech: avatarSpeech)
         voice.attach(chat)
-        voice.onUnsent = { [weak self] words in self?.composer.draft.keepUnsent(words) }
+        voice.onPrompt = { [weak self] words in self?.alena.submit(words) }
+        voice.onUnsent = { [weak self] words in self?.alena.draft.append(words) }
 
         // Straight from the voice layer and not through a view: no word gets lost while the views are rearranged.
         voice.$mode

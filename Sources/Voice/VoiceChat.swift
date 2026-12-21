@@ -94,6 +94,7 @@ final class VoiceChat: NSObject, ObservableObject {
     }
 
     /// Words that were heard but not sent, because something cut the listening short. The composer keeps them.
+    var onPrompt: ((String) -> Void)?
     var onUnsent: ((String) -> Void)?
 
     /// Connects to the chat session's streaming hooks. Call once.
@@ -151,7 +152,7 @@ final class VoiceChat: NSObject, ObservableObject {
     }
 
     private func startListening(auto: Bool = false) async {
-        guard !assistantActive, !starting, mode == .idle, chat?.phase == .ready else { return }
+        guard !assistantActive, !starting, mode == .idle, onPrompt != nil || chat?.phase == .ready else { return }
         starting = true
         defer { starting = false }
 
@@ -166,7 +167,7 @@ final class VoiceChat: NSObject, ObservableObject {
             note("Voice input is unavailable", problem, symbol: "mic.slash")
             return
         }
-        guard !assistantActive, mode == .idle, chat?.phase == .ready else { return }
+        guard !assistantActive, mode == .idle, onPrompt != nil || chat?.phase == .ready else { return }
         guard recognizer.isAvailable else {
             note("Voice input is unavailable", "The on-device recognizer is busy or disabled.", symbol: "mic.slash")
             return
@@ -245,6 +246,11 @@ final class VoiceChat: NSObject, ObservableObject {
         let prompt = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         transcript = ""
         // Nothing sent (silence, an empty tap, an interruption): the hands-free conversation ends here.
+        if send, !prompt.isEmpty, let onPrompt {
+            handsFree = false
+            onPrompt(prompt)
+            return
+        }
         guard send, !prompt.isEmpty, let chat, chat.phase == .ready else {
             handsFree = false
             if !prompt.isEmpty { onUnsent?(prompt) }
