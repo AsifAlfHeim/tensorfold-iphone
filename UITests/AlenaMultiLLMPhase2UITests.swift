@@ -73,7 +73,7 @@ final class AlenaMultiLLMPhase2UITests: XCTestCase {
         sheetTop.press(forDuration: 0.05, thenDragTo: sheetBottom)
 
         // Switch to Cluster tab to verify RDMA 100GB Telemetry Card
-        try tapWhenPresent(element("alena.tab.cluster", in: app), "alena.tab.cluster")
+        try tapWhenPresent(element("alena.tab.nodes", in: app), "alena.tab.nodes")
         try revealPhase2Element("alena.rdma.card", in: app)
         try requireNoAlert(app, "rdma card")
         saveShot("alena-p2-promax-rdma.png")
