@@ -31,6 +31,57 @@ export interface Block {
   progress?: number | null;
   toolCall?: ToolCall | null;
 }
+export const mediaForgeKinds = ['image', 'video', 'audio'] as const;
+export type MediaForgeKind = typeof mediaForgeKinds[number];
+export interface MediaForgeRequest {
+  sessionId: string;
+  prompt: string;
+  kind: MediaForgeKind;
+  aspectRatio?: '1:1' | '16:9' | '9:16' | '4:3';
+  durationSeconds?: number;
+  voicePreset?: string;
+  modelId?: string;
+}
+export interface MediaForgeProgress {
+  jobId: string;
+  artifactId: string;
+  kind: MediaForgeKind;
+  step: number;
+  totalSteps: number;
+  progress: number;
+  etaSeconds: number;
+  vramUsedGB: number;
+  vramTotalGB: 12;
+  previewUrl: string | null;
+  previewDataBase64: string | null;
+  pausedForGaming: boolean;
+}
+export interface GamingFlagStatus {
+  active: boolean;
+  source: 'flagFile' | 'manual' | 'process';
+  pausedJobIds: string[];
+  bannerText: string | null;
+  updatedAt: string;
+}
+export interface RDMAClusterTelemetry {
+  clusterNodeId: 'node_rdma';
+  subnet: string;
+  tb5LinkState: 'connected' | 'degraded' | 'disconnected';
+  tb5BandwidthGbps: number;
+  combinedTotalMemoryGB: 100;
+  combinedUsedMemoryGB: number;
+  combinedFreeMemoryGB: number;
+  studioMemoryUsedGB: number;
+  studioMemoryTotalGB: 36;
+  m5ProMemoryUsedGB: number;
+  m5ProMemoryTotalGB: 64;
+  loadedModelId: string | null;
+  tokensPerSec: number;
+  autoUnloadRemainingSeconds: number | null;
+  exclusiveLeaseSessionId: string | null;
+  lockedPeerNodeIds: string[];
+  updatedAt: string;
+}
 export interface Session {
   id: string;
   title: string;
@@ -195,6 +246,7 @@ export interface TurnStep {
   blocks: Block[];
   usage: Usage | null;
   latencyMs: number | null;
+  artifactReady?: boolean;
   status: 'queued' | 'running' | 'done' | 'skipped' | 'failed';
 }
 export interface Job {
@@ -210,6 +262,7 @@ export interface Job {
   memoryContents: string[];
   styleInstruction: string;
   steps: TurnStep[];
+  mediaForge?: MediaForgeRequest;
   createdAt: string;
   endedAt: string | null;
 }

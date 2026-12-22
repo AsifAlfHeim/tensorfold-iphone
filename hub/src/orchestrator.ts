@@ -1,11 +1,13 @@
 import { makeId } from './db.ts';
 import type { HubRepository } from './db.ts';
 import type { EventBus } from './events.ts';
+import { rdmaNodes } from './leases.ts';
 import type { LeaseManager } from './leases.ts';
 import { HubError } from './types.ts';
-import type { Block, Job, Message, Preset, PresetStep, Route, Scope, Session, StyleProfile, Suggestion, ToolCall, TurnStep, Usage } from './types.ts';
+import type { Block, Job, MediaForgeRequest, Message, Preset, PresetStep, Route, Scope, Session, StyleProfile, Suggestion, ToolCall, TurnStep, Usage } from './types.ts';
 import { block, identifier, integer, number, object, oneOf, string } from './validate.ts';
 import type { Worker, WorkerFrame, WorkerRequest } from './workers.ts';
+import { RogsterMediaForgeWorker } from './workers/rogster-media.ts';
 
 const zeroUsage: Usage = { inputTokens: 0, outputTokens: 0, tokensPerSec: 0, mediaRenderSeconds: 0, estimatedCostUsd: 0 };
 
@@ -25,10 +27,12 @@ interface TurnInput {
   memoryScope?: Scope;
   hardSwap?: boolean;
   fork?: boolean;
+  mediaForge?: MediaForgeRequest;
 }
 interface Execution {
   controller: AbortController;
   participants: Map<string, { participantId: string; controller: AbortController }>;
+  checkpoint?: () => Promise<void>;
 }
 
 export class Orchestrator {
@@ -42,6 +46,7 @@ export class Orchestrator {
   private readonly waiters = new Map<string, () => void>();
   private readonly unsubscribe: () => void;
   private closed = false;
+  private swappingRDMA = false;
 
   constructor(repository: HubRepository, events: EventBus, leases: LeaseManager, workers: ReadonlyMap<string, Worker>) {
     this.repository = repository;
@@ -83,7 +88,8 @@ export class Orchestrator {
       const session = this.repository.session(sessionId);
       if (session.status === 'paused' || session.status === 'archived') throw new HubError(409, `Session is ${session.status}`);
       if (this.repository.openJob(sessionId)) throw new HubError(409, 'This session already has an unfinished turn');
-      const preset = this.preset(session, input.presetId);
+      const media = input.mediaForge;
+      const preset = this.preset(session, media ? 'preset_media_forge' : input.presetId);
       const parentId = input.parentId !== undefined ? input.parentId : session.activeLeafMessageId;
       if (parentId) this.repository.message(parentId, sessionId);
       const now = this.repository.now();
@@ -109,7 +115,17 @@ export class Orchestrator {
       const resultMessageId = makeId('msg');
       const raceStep = preset.steps[0];
       let definitions = preset.steps;
-      if (preset.executionKind === 'race') {
+      if (media) {
+        const node = this.repository.node('node_rogster');
+        if (!this.workers.has(node.id)) throw new HubError(503, 'ROGSTER Media Forge is not configured');
+        if (!node.online || node.gamingFlag || (node.activeLeaseSessionId && node.activeLeaseSessionId !== sessionId)) {
+          throw new HubError(409, 'ROGSTER Media Forge is unavailable');
+        }
+        if (media.modelId && !node.availableModels.some((model) => model.id === media.modelId && model.capabilities.includes(media.kind))) {
+          throw new HubError(400, 'The requested model does not support this media kind');
+        }
+        definitions = [{ id: 'media', label: 'Media Forge', capability: media.kind, preferredNodeIds: [node.id], mediaOnly: true }];
+      } else if (preset.executionKind === 'race') {
         const ids = [...session.selectedNodeIds, ...session.selectedEngineIds];
         const configured = raceStep.preferredNodeIds.filter((id) => {
           if (!this.workers.has(id)) return false;
@@ -122,10 +138,11 @@ export class Orchestrator {
       }
       const job = this.repository.saveJob({
         id: makeId('job'), sessionId, parentId: message?.id ?? parentId!, presetId: preset.id,
-        kind: preset.executionKind, localOnly: session.localOnly || preset.requiresLocalOnlySafe,
+        kind: media ? 'single' : preset.executionKind, localOnly: session.localOnly || preset.requiresLocalOnlySafe,
         status: 'queued', resultMessageId,
         memoryIds: memories.map((fact) => fact.id), memoryContents: memories.map((fact) => fact.content),
         styleInstruction: styleInstruction(this.repository.styleProfile()), createdAt: now, endedAt: null,
+        ...(media ? { mediaForge: media } : {}),
         steps: definitions.map((definition, index) => ({
           id: definition.id, definition, route: null, messageId: preset.executionKind === 'parallelMultimodal' || index === 0 ? resultMessageId : makeId('msg'),
           attempt: 0, cursor: 0, blocks: [], usage: null, latencyMs: null, status: 'queued',
@@ -137,6 +154,49 @@ export class Orchestrator {
     });
     this.schedule(sessionId, result.jobId, input.hardSwap ?? false);
     return result;
+  }
+
+  async swapRDMA(sessionId: string, mode: 'softPause' | 'hardSwap', modelId?: string) {
+    if (!this.workers.has('node_rdma')) throw new HubError(503, 'No RDMA worker is configured');
+    if (this.swappingRDMA) throw new HubError(409, 'An RDMA swap is in progress');
+    const owners = this.leases.rdmaSwapOwners(sessionId, modelId);
+    const cluster = ['node_rdma', ...rdmaNodes];
+    const work = cluster.map((id) => this.participantWork.get(id));
+    const gates: (() => void)[] = [];
+    let timer: NodeJS.Timeout | undefined;
+    this.swappingRDMA = true;
+    try {
+      if (mode === 'softPause') {
+        const checkpoints = owners.flatMap((owner) => {
+          const execution = this.active.get(owner);
+          if (!execution || ![...execution.participants.values()].some((p) => cluster.includes(p.participantId))) return [];
+          const boundary = Promise.withResolvers<void>();
+          const gate = Promise.withResolvers<void>();
+          execution.checkpoint = () => { boundary.resolve(); return gate.promise; };
+          gates.push(() => { execution.checkpoint = undefined; gate.resolve(); });
+          return [boundary.promise];
+        });
+        // A stalled backend may never deliver another frame. Its last committed cursor is still resumable.
+        await Promise.race([Promise.all(checkpoints), Promise.all(work),
+          new Promise<void>((resolve) => { timer = setTimeout(resolve, 1_000); })]);
+      }
+      const leases = this.leases.transferRDMA(sessionId, mode === 'softPause' ? 'soft' : 'hard', owners, modelId);
+      for (const release of gates.splice(0)) release();
+      if (modelId) {
+        await Promise.all(work);
+        try { await this.leases.changeModel('node_rdma', 'swap', modelId, sessionId); }
+        catch (error) {
+          this.leases.release(sessionId, 'node_rdma');
+          if (error instanceof HubError) throw error;
+          throw new HubError(502, 'RDMA model operation failed');
+        }
+      }
+      return { sessionId, mode, leases, modelId: this.repository.node('node_rdma').loadedModelId };
+    } finally {
+      clearTimeout(timer);
+      for (const release of gates) release();
+      this.swappingRDMA = false;
+    }
   }
 
   resume(sessionId: string, hardSwap = false) {
@@ -244,9 +304,10 @@ export class Orchestrator {
       const node = this.repository.node(id);
       const loaded = node.availableModels.find((model) => model.id === node.loadedModelId);
       const budget = node.freeMemoryGB + (loaded?.memoryGB ?? 0);
-      const required = step.definition.mediaOnly ? (['image', 'video', 'audio'] as const) : [step.definition.capability];
+      const required = step.definition.mediaOnly && !job.mediaForge ? (['image', 'video', 'audio'] as const) : [step.definition.capability];
       const compatible = node.availableModels.filter((model) =>
-        required.every((capability) => model.capabilities.includes(capability)) && model.memoryGB <= budget);
+        required.every((capability) => model.capabilities.includes(capability)) && model.memoryGB <= budget &&
+        (!job.mediaForge?.modelId || model.id === job.mediaForge.modelId));
       const model = compatible.find((item) => item.id === step.route?.modelId)
         ?? compatible.find((item) => item.id === node.loadedModelId) ?? compatible[0];
       if (!model || (hasToolCall && model.id !== step.route?.modelId)) continue;
@@ -266,7 +327,8 @@ export class Orchestrator {
       if (!route) {
         step.status = step.blocks.length ? 'failed' : 'skipped';
         this.repository.transaction(() => {
-          const discardedBlockIds = step.blocks.filter((item) => item.progress != null && item.progress < 1).map((item) => item.id);
+          const discardedBlockIds = step.blocks.filter((item) => item.progress != null &&
+            (item.progress < 1 || (job.mediaForge && !step.artifactReady))).map((item) => item.id);
           if (discardedBlockIds.length) {
             step.blocks = step.blocks.filter((item) => !discardedBlockIds.includes(item.id));
             this.persistOutput(job, step);
@@ -296,6 +358,7 @@ export class Orchestrator {
             step.blocks = [];
             step.usage = null;
             step.latencyMs = null;
+            delete step.artifactReady;
             this.persistOutput(job, step);
             this.events.emit(job.id, job.sessionId, step.messageId, 'jobError', { stepId, recoverable: true, discardPartial: true, reason: 'Turn moved to another participant' });
           }
@@ -306,11 +369,13 @@ export class Orchestrator {
         await Promise.all(preceding);
         signal.throwIfAborted();
         if (route.nodeId) {
+          const worker = this.workers.get(route.nodeId);
+          if (worker instanceof RogsterMediaForgeWorker) await worker.waitForGaming(signal);
           const node = this.repository.node(route.nodeId);
           await this.leases.changeModel(route.nodeId, node.loadedModelId ? 'swap' : 'load', route.modelId, job.sessionId);
         }
         signal.throwIfAborted();
-        await this.consume(jobId, stepId, route, signal);
+        await this.consume(jobId, stepId, route, signal, execution);
         signal.throwIfAborted();
         this.repository.transaction(() => {
           const latest = this.repository.job(jobId);
@@ -337,7 +402,7 @@ export class Orchestrator {
     }
   }
 
-  private async consume(jobId: string, stepId: string, route: Route, signal: AbortSignal): Promise<void> {
+  private async consume(jobId: string, stepId: string, route: Route, signal: AbortSignal, execution: Execution): Promise<void> {
     for (;;) {
       signal.throwIfAborted();
       const job = this.repository.job(jobId);
@@ -357,13 +422,21 @@ export class Orchestrator {
           .filter((item) => item.status === 'done').map((item) => ({ label: item.definition.label, blocks: item.blocks })) : [],
         memories: job.memoryIds.map((id, index) => ({ id, content: job.memoryContents[index] })),
         styleInstruction: job.styleInstruction, approvals,
+        ...(job.mediaForge ? { mediaForge: job.mediaForge } : {}),
+        ...(step.artifactReady ? { artifactReady: true } : {}),
+        ...((route.nodeId === 'node_rdma' || job.mediaForge) && step.cursor ? { checkpoint: step.blocks } : {}),
       };
       const started = performance.now();
       let awaitingApproval = false;
-      const workerSignal = AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]);
-      for await (const frame of this.workers.get(route.participantId)!.run(request, workerSignal)) {
+      const worker = this.workers.get(route.participantId)!;
+      const workerSignal = worker instanceof RogsterMediaForgeWorker ? signal : AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]);
+      for await (const frame of worker.run(request, workerSignal)) {
         workerSignal.throwIfAborted();
         awaitingApproval = this.applyFrame(jobId, stepId, frame, performance.now() - started);
+        if (execution.checkpoint && route.nodeId && ['node_rdma', ...rdmaNodes].includes(route.nodeId)) {
+          await execution.checkpoint();
+          workerSignal.throwIfAborted();
+        }
         if (awaitingApproval) break;
       }
       workerSignal.throwIfAborted();
@@ -438,14 +511,19 @@ export class Orchestrator {
         const artifact = block(frame.block);
         if (artifact.kind === 'text' || artifact.kind === 'thinking') throw new Error('Expected an artifact block');
         artifact.sourceNodeId = step.route!.nodeId;
-        if (kind === 'artifactReady') artifact.progress = 1;
+        if (kind === 'artifactReady') {
+          artifact.progress = 1;
+          if (job.mediaForge) step.artifactReady = true;
+        }
         const index = step.blocks.findIndex((item) => item.id === artifact.id || (artifact.artifactId && artifact.artifactId === item.artifactId));
         if (index === -1) step.blocks.push(artifact);
         else {
           artifact.id = step.blocks[index].id;
           step.blocks[index] = { ...step.blocks[index], ...artifact };
         }
-        this.events.emit(job.id, job.sessionId, step.messageId, kind, { ...metadata, block: index === -1 ? artifact : step.blocks[index] });
+        const progress = kind === 'artifactProgress' && frame.progress ? object(frame.progress, 'Media progress') : undefined;
+        this.events.emit(job.id, job.sessionId, step.messageId, kind, { ...progress, ...metadata,
+          block: index === -1 ? artifact : step.blocks[index] });
       }
       step.cursor = seq;
       step.latencyMs ??= Math.round(latency);

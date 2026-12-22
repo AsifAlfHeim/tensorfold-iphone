@@ -1,9 +1,10 @@
 import { StringDecoder } from 'node:string_decoder';
-import type { Block, Message, PresetStep, Route, ToolCall, Usage } from './types.ts';
+import type { Block, MediaForgeProgress, MediaForgeRequest, Message, PresetStep, Route, ToolCall, Usage } from './types.ts';
 
 type WorkerOutput =
   | { kind: 'token' | 'thinking'; text: string }
-  | { kind: 'artifactProgress' | 'artifactReady'; block: Block }
+  | { kind: 'artifactProgress'; block: Block; progress?: MediaForgeProgress }
+  | { kind: 'artifactReady'; block: Block }
   | { kind: 'toolCall'; toolCall: Pick<ToolCall, 'id' | 'toolName' | 'summary' | 'argumentsJson' | 'diffPreview'> };
 export type WorkerFrame = { seq: number } & (WorkerOutput | { kind: 'usage'; usage: Usage });
 
@@ -21,6 +22,10 @@ export interface WorkerRequest {
   memories: { id: string; content: string }[];
   styleInstruction: string;
   approvals: ToolCall[];
+  checkpoint?: Block[];
+  mediaForge?: MediaForgeRequest;
+  artifactReady?: boolean;
+  vramLimitGB?: number;
 }
 
 export interface Worker {

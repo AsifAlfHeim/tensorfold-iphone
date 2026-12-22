@@ -11,7 +11,7 @@ node src/server.ts --db alena-hub.sqlite --host 127.0.0.1 --port 8787
 
 Use `--db :memory:` for an ephemeral instance. Run one hub process per database. `ALENA_HUB_DB`, `ALENA_HUB_HOST`, and `ALENA_HUB_PORT` supply defaults for the corresponding flags.
 
-Set `ALENA_HUB_TOKEN` to require `Authorization: Bearer <token>` on API and WebSocket requests. The CLI requires a token for network bindings. `/api/v1/health` has no auth requirement. Use a trusted network or terminate TLS at a reverse proxy for remote companions. Give trusted controllers the hub token and keep individual worker tokens on the hub.
+Set `ALENA_HUB_TOKEN` to require `Authorization: Bearer <token>` on REST, SSE, and WebSocket requests, including `/api/v1/health`. The CLI requires a token for network bindings. A loopback bind with an unset token allows unauthenticated local clients. Use a trusted network or terminate TLS at a reverse proxy for remote companions. Give trusted controllers the hub token and keep individual worker tokens on the hub.
 
 ```sh
 # From the repository root
@@ -47,6 +47,16 @@ The hub checkpoints each accepted frame before publishing it. An adapter receivi
 
 Tool calls use a globally unique ID. The first `toolCall` frame adds the card and stops the request at that sequence. Once a human decides, the next request includes that decision in `approvals` and resumes after the card. The adapter enforces approval before performing any tool action and uses `(jobId, toolCall.id)` as an idempotency key if a request is retried.
 
+### RDMA and ROGSTER
+
+The CLI's built-in RDMA worker posts OpenAI-compatible streaming chat requests to `ALENA_RDMA_ENDPOINT`, which defaults to `http://10.77.77.1:8088/v1/chat/completions`. Set `ALENA_RDMA_MODEL_ENDPOINT` to the cluster's model controller for explicit load, swap, and unload. With the default configuration, chat requests select the model and idle unload posts the model control request to the sibling `/v1/model` URL. The controller must acknowledge successful unloading before the hub marks the model unloaded.
+
+The RDMA worker reads optional `rdmaTelemetry` fields in upstream SSE chunks for measured bandwidth, link state, peer memory usage, and token rate. In their absence, the hub uses the configured topology, the catalog's loaded model budget, and the observed stream rate. A resumed OpenAI completion receives the saved partial response as conversation context. The hub preserves the existing output and appends the continuation.
+
+Configure the ROGSTER adapter with `ALENA_ROGSTER_ENDPOINT` or `ALENA_WORKERS_JSON.node_rogster`. It receives `mediaForge`, `resumeAfter`, and `vramLimitGB: 12` in its `turn` request. For each `artifactProgress` frame, include a `block` and a `progress` object with `step`, `totalSteps`, `etaSeconds`, `vramUsedGB`, and either `previewUrl` or `previewDataBase64`. Finish with an `artifactReady` block carrying the same artifact ID, a media MIME type, and `sourceNodeUrl`.
+
+The adapter must enforce the VRAM limit and save each reported render step so it can continue after the hub disconnects and unloads the model. Set `ALENA_ROGSTER_GAMING_FLAG` to the path visible to the hub. It defaults to `GAMING.flag` in the hub process's working directory. A present flag takes precedence over the manual toggle.
+
 ## Client API
 
 REST bodies and event payloads use camelCase keys and UTC ISO-8601 timestamps. Errors return `{ "error": "..." }`. `GET /api/v1/state` provides the combined session, message, topology, lease, preset, blueprint, memory, style, and suggestion snapshot.
@@ -66,6 +76,10 @@ REST bodies and event payloads use camelCase keys and UTC ISO-8601 timestamps. E
 | POST | `/nodes/:id/model` | Load, swap, or unload a model |
 | PATCH | `/nodes/:id/policy` | Set `autoUnloadIdleMinutes`. A null value disables automatic unload |
 | PATCH | `/nodes/:id/telemetry` | Report `online`, `gamingFlag`, `rdmaLinkActive`, or `freeMemoryGB` |
+| GET | `/rdma/telemetry` | Cluster memory, link, lease, throughput, and idle-unload state |
+| POST | `/rdma/swap` | Reserve the cluster for `sessionId` with `mode: "softPause" \| "hardSwap"` and optional `modelId` |
+| POST | `/sessions/:id/forge` | Start an image, video, or audio job. Send `prompt`, `kind`, and optional `aspectRatio`, `durationSeconds`, `voicePreset`, or `modelId` |
+| GET, POST | `/rogster/gaming-flag` | Read gaming and paused-job status or set the manual flag with `{ "active": true }` |
 | PATCH | `/engines/:id` | Report `availability`, `weeklyQuotaPercentUsed`, or `resetAt` |
 | POST | `/approvals/:toolCallId` | Submit `{ "decision": "approved" }` or `{ "decision": "rejected" }` |
 | GET, POST | `/memories` | Filter by optional `scope` or create a fact |
@@ -83,7 +97,7 @@ The DeepSeek badge follows 09:00–21:00 Shanghai time, Monday through Friday. E
 
 Subscribe to `/api/v1/stream` with optional `sessionId` or `jobId` query filters. Each event has an `id` of `<jobId>:<seq>`. On reconnect, pass the last processed ID in `Last-Event-ID`. The hub replays later matching events in SQLite insertion order, then follows live updates. Use `jobCompleted.payload.messageIds` to find the finished outputs, and `jobError.payload.recoverable` to distinguish intermediate routing failures from terminal ones.
 
-Connect iPhone Duo and iPad Pro to `/ws/v1/live`. An optional `sessionId` scopes the initial snapshot and subsequent session events. The hub sends `{ "type": "state", "state": ... }` followed by `{ "type": "event", "event": ... }`. A client can send one of the following JSON messages:
+Connect iPhone Duo and iPad Pro to `/api/v1/ws` or `/ws/v1/live`. WebSocket clients can authenticate with the Bearer header, `Sec-WebSocket-Protocol: alena.v1, bearer.<token>` (the hub selects `alena.v1`), or `?token=<token>`. An optional `sessionId` scopes the snapshot and session events, and `jobId` scopes the event stream to a job. Reconnect with the last processed `jobId:seq` as `lastEventId` to replay later events. The hub sends `{ "type": "state", "state": ... }` followed by `{ "type": "event", "event": ... }`. A client can send one of the following JSON messages:
 
 ```json
 {"type":"subscribe","sessionId":"sess_..."}
@@ -91,4 +105,4 @@ Connect iPhone Duo and iPad Pro to `/ws/v1/live`. An optional `sessionId` scopes
 {"type":"sessionUpdate","sessionId":"sess_...","patch":{"activeLeafMessageId":"msg_..."}}
 ```
 
-The two mutation commands emit a shared event and acknowledge the sender with the updated session. Use the REST snapshot or SSE replay after reconnecting.
+The two mutation commands emit a shared event and acknowledge the sender with the updated session. A subscribe command also accepts `jobId` and `lastEventId`.
