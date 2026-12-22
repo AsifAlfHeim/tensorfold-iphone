@@ -58,6 +58,7 @@ struct AlenaRootView: View {
               }
               AlenaCompanion(store: store)
               AlenaTelemetryRibbon(store: store, compact: true)
+              if store.panel == .chat { AlenaRDMATelemetryCard(store: store) }
             }
           }.groupID("tabletop.deck")
         } else if choice.kind == .landscape && !compact {
@@ -101,7 +102,9 @@ struct AlenaRootView: View {
         .background(AlenaTheme.canvas)
     }
     .preferredColorScheme(.dark).tint(AlenaTheme.orange)
-    .task(id: store.offline ? "" : store.connectedURL) { await store.observeHub() }
+    .task(id: store.offline ? "" : store.connectedURL + store.connectionRevision.uuidString) {
+      await store.observeHub()
+    }
   }
   func resolve(_ window: TFWindowSize, _ posture: TFHingePosture?) -> TFLayoutTracker.Choice {
     var choice = place.layout.choose(

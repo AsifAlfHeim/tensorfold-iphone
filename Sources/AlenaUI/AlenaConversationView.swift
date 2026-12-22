@@ -1,4 +1,3 @@
-import AVKit
 import AlenaCore
 import SwiftUI
 
@@ -83,13 +82,6 @@ struct AlenaConversationView: View {
           }.badge()
         }
       }
-      ForEach(message.blocks) { block in
-        if store.streaming.contains(message.id) && block.kind == .text {
-          StreamingText(text: block.text ?? "")
-        } else {
-          artifact(block)
-        }
-      }
       if let p = message.provenance {
         Button("Why Did It Say That?") {
           if !store.expanded.insert(message.id).inserted { store.expanded.remove(message.id) }
@@ -103,6 +95,13 @@ struct AlenaConversationView: View {
             Text(store.data.memories.first { $0.id == id }?.content ?? "Forgotten fact").font(
               .caption)
           }
+        }
+      }
+      ForEach(message.blocks) { block in
+        if store.streaming.contains(message.id) && block.kind == .text {
+          StreamingText(text: block.text ?? "")
+        } else {
+          artifact(block)
         }
       }
     }.copper()
@@ -133,29 +132,14 @@ struct AlenaConversationView: View {
           }
         }.copper()
       }
+    case .image, .video, .audio:
+      AlenaArtifactCard(block: b, remoteAllowed: !store.offline && !store.session.localOnly)
     default:
       VStack(alignment: .leading) {
-        Label(
-          b.text ?? b.kind.rawValue.capitalized,
-          systemImage: b.kind == .audio
-            ? "waveform" : b.kind == .video ? "film" : b.kind == .image ? "photo" : "paperclip")
-        if !store.offline && !store.session.localOnly {
-          if let link = b.previewUrl ?? (b.kind == .image ? b.sourceNodeUrl : nil),
-            let url = URL(string: link)
-          {
-            AsyncImage(url: url) { image in
-              image.resizable().scaledToFit()
-            } placeholder: {
-              Image(systemName: "photo")
-            }.frame(maxHeight: 210)
-          }
-          if let link = b.hlsUrl ?? b.sourceNodeUrl, let url = URL(string: link) {
-            if b.kind == .video || b.kind == .audio {
-              VideoPlayer(player: AVPlayer(url: url)).frame(height: b.kind == .audio ? 80 : 180)
-            } else {
-              Link("Open attachment", destination: url)
-            }
-          }
+        Label(b.text ?? b.kind.rawValue.capitalized, systemImage: "paperclip")
+        if !store.offline && !store.session.localOnly,
+          let link = b.hlsUrl ?? b.sourceNodeUrl ?? b.previewUrl, let url = URL(string: link) {
+          Link("Open attachment", destination: url)
         }
         ProgressView(value: b.progress)
       }.copper()

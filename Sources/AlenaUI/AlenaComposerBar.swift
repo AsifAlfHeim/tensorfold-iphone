@@ -6,6 +6,7 @@ struct AlenaComposerBar: View {
   @ObservedObject var voice: VoiceChat
   var body: some View {
     VStack(spacing: 8) {
+      AlenaMediaForgePanel(store: store)
       if let notice = voice.notices.first {
         Button(notice.title + " · " + notice.message) { voice.dismissNotice(notice.id) }.font(
           .caption)
