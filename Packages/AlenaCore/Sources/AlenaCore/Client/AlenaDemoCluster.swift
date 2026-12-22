@@ -1,7 +1,23 @@
 import Foundation
 
 public enum AlenaDemoCluster {
-  public static func makeDefaultSnapshot() -> AlenaClusterSnapshot {
+  public static let rdmaTelemetry = RDMAClusterTelemetry(
+    clusterNodeId: "node_rdma", subnet: "10.77.77.x", tb5LinkState: .connected,
+    tb5BandwidthGbps: 80, combinedTotalMemoryGB: 100, combinedUsedMemoryGB: 62.4,
+    combinedFreeMemoryGB: 37.6, studioMemoryUsedGB: 22.4, studioMemoryTotalGB: 36,
+    m5ProMemoryUsedGB: 40, m5ProMemoryTotalGB: 64, loadedModelId: "deepseek-r1-70b-mlx-q4",
+    tokensPerSec: 28.4, autoUnloadRemainingSeconds: 840, exclusiveLeaseSessionId: "sess_01",
+    lockedPeerNodeIds: ["node_studio", "node_m5pro"],
+    updatedAt: Date(timeIntervalSince1970: 1_797_886_800))
+
+  public static func gamingFlagStatus(active: Bool = false) -> GamingFlagStatus {
+    .init(
+      active: active, source: .manual, pausedJobIds: active ? ["job_aurora"] : [],
+      bannerText: active ? "Gaming on ROGSTER. Media Forge paused." : nil,
+      updatedAt: Date(timeIntervalSince1970: 1_797_886_800))
+  }
+
+  public static func makeDefaultSnapshot(gamingFlag: Bool = false) -> AlenaClusterSnapshot {
     let date = Date(timeIntervalSince1970: 1_797_886_800)
     let studio = "node_studio"
     let pro = "node_m5pro"
@@ -34,12 +50,12 @@ public enum AlenaDemoCluster {
         freeMemoryGB: 69, rdmaLinkActive: true,
         availableModels: [
           .init(
-            id: "deepseek-r1-70b", name: "DeepSeek R1 70B", memoryGB: 46,
+            id: "deepseek-r1-70b-mlx-q4", name: "DeepSeek R1 70B", memoryGB: 46,
             capabilities: [.reasoning, .code])
         ]),
       .init(
         id: gpu, name: "ROGSTER · RTX 4070 Super", kind: .pcGpu, totalMemoryGB: 12, freeMemoryGB: 4,
-        loadedModelId: flux.id,
+        gamingFlag: gamingFlag, loadedModelId: flux.id,
         availableModels: [
           flux, .init(id: "wan", name: "Wan Video", memoryGB: 10, capabilities: [.video]),
           .init(id: "musicgen", name: "MusicGen", memoryGB: 4, capabilities: [.audio]),
@@ -164,7 +180,9 @@ public enum AlenaDemoCluster {
           modelId: "codex", presetId: council, engineId: codex, tokensPerSec: 48, latencyMs: 430),
         createdAt: date),
     ]
-    let url = "http://100.64.0.4:8080/artifacts/"
+    func mediaURL(_ name: String) -> String? {
+      Bundle.module.url(forResource: name, withExtension: nil)?.absoluteString
+    }
     let renders: [AlenaMessageNode] = [
       .init(
         id: "msg_04", sessionId: media, role: .user,
@@ -177,15 +195,15 @@ public enum AlenaDemoCluster {
         blocks: [
           .init(
             id: "b7", artifactId: "art_01", kind: .image, mimeType: "image/png", sourceNodeId: gpu,
-            sourceNodeUrl: url + "sky.png", localCachePath: "artifacts/sky.png",
-            previewUrl: url + "sky.jpg"),
+            sourceNodeUrl: mediaURL("sky.png"),
+            previewUrl: mediaURL("sky.png"), progress: 1),
           .init(
             id: "b8", artifactId: "art_02", kind: .video, mimeType: "video/mp4", sourceNodeId: gpu,
-            sourceNodeUrl: url + "sky.mp4", previewUrl: url + "sky.jpg", hlsUrl: url + "sky.m3u8",
-            progress: 0.68),
+            sourceNodeUrl: mediaURL("sky.mp4"), previewUrl: mediaURL("sky.png"),
+            progress: 1),
           .init(
             id: "b9", artifactId: "art_03", kind: .audio, mimeType: "audio/mpeg", sourceNodeId: gpu,
-            sourceNodeUrl: url + "bed.mp3"),
+            sourceNodeUrl: mediaURL("bed.mp3"), progress: 1),
         ],
         provenance: .init(
           nodeId: gpu, nodeName: "ROGSTER", modelId: flux.id, presetId: forge, latencyMs: 820),

@@ -87,12 +87,65 @@ public struct MockAlenaHubTransport: AlenaHubTransport {
 public struct LiveAlenaHubClient: AlenaHubTransport {
   public let baseURL: URL
   private let session: URLSession
-  public init(baseURL: URL, session: URLSession = .shared) {
+  private let tokenProvider: @Sendable () -> String?
+  public init(
+    baseURL: URL, session: URLSession = .shared, token: String? = nil,
+    tokenProvider: (@Sendable () -> String?)? = nil
+  ) {
+    self.tokenProvider = tokenProvider ?? { token }
     self.baseURL = baseURL
     self.session = session
   }
   private func endpoint(_ path: String) -> URLRequest {
-    URLRequest(url: baseURL.appendingPathComponent("api/v1").appendingPathComponent(path))
+    var request = URLRequest(
+      url: baseURL.appendingPathComponent("api/v1").appendingPathComponent(path))
+    if let token = tokenProvider(), !token.isEmpty {
+      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+    return request
+  }
+
+  public func webSocketRequest() throws -> URLRequest {
+    var request = endpoint("ws")
+    guard var parts = request.url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: true) })
+    else { throw URLError(.badURL) }
+    switch parts.scheme?.lowercased() {
+    case "https", "wss": parts.scheme = "wss"
+    case "http", "ws": parts.scheme = "ws"
+    default: throw URLError(.unsupportedURL)
+    }
+    guard let url = parts.url else { throw URLError(.badURL) }
+    request.url = url
+    return request
+  }
+
+  public func webSocketTask() throws -> URLSessionWebSocketTask {
+    session.webSocketTask(with: try webSocketRequest())
+  }
+
+  public func fetchRDMATelemetry() async throws -> RDMAClusterTelemetry {
+    try await get("rdma/telemetry")
+  }
+
+  public func requestRDMASwap(sessionId: String, mode: RDMASwapMode, modelId: String? = nil)
+    async throws
+  {
+    var body = ["sessionId": sessionId, "mode": mode.rawValue]
+    body["modelId"] = modelId
+    try await send("POST", path: "rdma/swap", body: body)
+  }
+
+  public func startMediaForge(request: MediaForgeRequest) async throws -> Data {
+    try await send("POST", path: "sessions/\(request.sessionId)/forge", body: request)
+  }
+
+  public func fetchGamingFlagStatus() async throws -> GamingFlagStatus {
+    try await get("rogster/gaming-flag")
+  }
+
+  public func setGamingFlag(active: Bool) async throws -> GamingFlagStatus {
+    let data = try await send("POST", path: "rogster/gaming-flag", body: ["active": active])
+    return try hubDecoder().decode(GamingFlagStatus.self, from: data)
   }
   public func request(_ method: String, path: String, body: Data?) async throws -> Data {
     var req = endpoint(path)

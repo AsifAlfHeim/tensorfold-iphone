@@ -12,6 +12,8 @@ private final class StubProtocol: URLProtocol {
   override func stopLoading() {}
   override func startLoading() {
     guard let url = request.url else { return }
+    let expected = url.host == "secure.invalid" ? "Bearer secret" : nil
+    #expect(request.value(forHTTPHeaderField: "Authorization") == expected)
     let data: String
     switch (request.httpMethod, url.path) {
     case ("GET", "/api/v1/stream")
@@ -53,4 +55,32 @@ private final class StubProtocol: URLProtocol {
   #expect(event.additionalPayload["artifact"] == .object(["id": .string("art")]))
   #expect(
     try JSONDecoder().decode(AlenaStreamEvent.self, from: JSONEncoder().encode(event)) == event)
+}
+
+@Test func authenticatedTransport() async throws {
+  let config = URLSessionConfiguration.ephemeral
+  config.protocolClasses = [StubProtocol.self]
+  let url = try #require(URL(string: "https://secure.invalid"))
+  let store = AlenaKeychainStore(inMemory: true)
+  #expect(store.loadToken() == nil)
+  try store.saveToken("secret")
+  let client = LiveAlenaHubClient(
+    baseURL: url, session: URLSession(configuration: config),
+    tokenProvider: { store.loadToken() })
+  _ = try await client.request("PATCH", path: "nodes/node_m1/policy", body: nil)
+  for try await _ in client.stream(lastEventId: "job:8") {}
+  let header = "Authorization"
+  let upgrade = try client.webSocketRequest()
+  #expect(upgrade.url?.absoluteString == "wss://secure.invalid/api/v1/ws")
+  #expect(upgrade.value(forHTTPHeaderField: header) == "Bearer secret")
+  try store.saveToken("next")
+  #expect(try client.webSocketRequest().value(forHTTPHeaderField: header) == "Bearer next")
+  try store.deleteToken()
+  try store.deleteToken()
+  #expect(store.loadToken() == nil)
+  #expect(try client.webSocketRequest().value(forHTTPHeaderField: header) == nil)
+  for token in ["", "direct"] {
+    let request = try LiveAlenaHubClient(baseURL: url, token: token).webSocketRequest()
+    #expect(request.value(forHTTPHeaderField: header) == (token.isEmpty ? nil : "Bearer direct"))
+  }
 }

@@ -70,7 +70,17 @@ public struct AlenaLeaseManager: Codable, Sendable, Equatable {
     let locked = localOnly || selections[id]?.localOnly == true
     guard !locked || engineIds.isEmpty else { throw AlenaLeaseError.localOnly }
     // Validate the entire request before releasing the previous selection.
-    for key in nodeIds {
+    var resources = Set(nodeIds)
+    let peers: Set<String> = ["node_studio", "node_m5pro"]
+    if resources.contains("node_rdma") {
+      resources.formUnion(peers)
+    } else if !resources.isDisjoint(with: peers),
+      let owner = table.nodes.first(where: { $0.id == "node_rdma" })?.activeLeaseSessionId,
+      owner != id
+    {
+      throw AlenaLeaseError.unavailable
+    }
+    for key in resources {
       guard let n = table.nodes.first(where: { $0.id == key }), usable(n),
         n.activeLeaseSessionId == nil || n.activeLeaseSessionId == id
       else { throw AlenaLeaseError.unavailable }
@@ -81,7 +91,7 @@ public struct AlenaLeaseManager: Codable, Sendable, Equatable {
       else { throw AlenaLeaseError.unavailable }
     }
     release(id)
-    for i in table.nodes.indices where nodeIds.contains(table.nodes[i].id) {
+    for i in table.nodes.indices where resources.contains(table.nodes[i].id) {
       table.nodes[i].activeLeaseSessionId = id
     }
     for i in table.engines.indices where engineIds.contains(table.engines[i].id) {
@@ -91,9 +101,11 @@ public struct AlenaLeaseManager: Codable, Sendable, Equatable {
     selections[id] = .init(nodeIds: nodeIds, engineIds: engineIds, localOnly: locked)
     paused.remove(id)
   }
-  /// Soft pause keeps warm leases. A hard swap releases them atomically.
-  public mutating func softPause(sessionId: String) {
-    if selections[sessionId] != nil { paused.insert(sessionId) }
+  /// Call after checkpointing. RDMA releases both peers, ordinary leases stay warm.
+  public mutating func softPause(sessionId: String, releaseForRDMA: Bool = false) {
+    guard let selection = selections[sessionId] else { return }
+    paused.insert(sessionId)
+    if releaseForRDMA || selection.nodeIds.contains("node_rdma") { release(sessionId) }
   }
   public mutating func hardSwap(
     from: String, to: String, nodeIds: [String], engineIds: [String], localOnly: Bool = false
