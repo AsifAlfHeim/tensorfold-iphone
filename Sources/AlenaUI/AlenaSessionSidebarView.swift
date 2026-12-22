@@ -47,9 +47,14 @@ struct AlenaSessionSidebarView: View {
         if companion { AlenaCompanion(store: store) }
         TextField("Optional Hub URL", text: $store.hubURL).textInputAutocapitalization(.never)
           .autocorrectionDisabled().textFieldStyle(.roundedBorder)
+        SecureField("Hub Token", text: $store.hubToken)
+          .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
+            .roundedBorder
+          )
+          .accessibilityIdentifier("alena.hub.token")
         Button("Connect / Refresh") {
           if store.connectedURL == store.hubURL {
-            Task { await store.sync() }
+            store.connectionRevision = UUID()
           } else {
             store.connectedURL = store.hubURL
           }

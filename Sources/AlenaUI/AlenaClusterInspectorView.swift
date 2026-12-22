@@ -53,6 +53,7 @@ struct AlenaClusterInspectorView: View {
               }.copper()
             }
           } else {
+            AlenaRDMATelemetryCard(store: store)
             Text("Compute nodes").font(.headline)
             ForEach(store.data.nodes) { node in
               VStack(alignment: .leading, spacing: 9) {
