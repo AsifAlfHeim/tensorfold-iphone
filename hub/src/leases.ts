@@ -7,7 +7,7 @@ export interface Selection { nodeIds: string[]; engineIds: string[] }
 export interface LeaseResult extends Selection { unavailable: { participantId: string; reason: string }[] }
 type ModelAction = 'load' | 'swap' | 'unload';
 export type ModelController = (nodeId: string, action: ModelAction, modelId: string | null) => Promise<void>;
-const rdmaNodes = ['node_studio', 'node_m5pro'];
+export const rdmaNodes = ['node_studio', 'node_m5pro'];
 
 export class LeaseManager {
   readonly repository: HubRepository;
@@ -20,6 +20,15 @@ export class LeaseManager {
     this.repository = repository;
     this.events = events;
     this.modelController = modelController;
+    this.repository.transaction(() => {
+      const owner = repository.node('node_rdma').activeLeaseSessionId;
+      if (owner) {
+        for (const id of rdmaNodes) {
+          const peer = repository.node(id);
+          if (!peer.activeLeaseSessionId) repository.saveNode({ ...peer, activeLeaseSessionId: owner });
+        }
+      }
+    });
   }
 
   onInterrupt(listener: (sessionId: string, participantId?: string) => void): () => void {
@@ -53,9 +62,9 @@ export class LeaseManager {
     return rdmaNodes.includes(id) ? ['node_rdma'] : [];
   }
 
-  private nodeProblem(node: ComputeNode, checkModelOperation = true): string | null {
+  private nodeProblem(node: ComputeNode, checkModelOperation = true, unloading = false): string | null {
     if (!node.online) return 'offline';
-    if (node.gamingFlag) return 'gaming';
+    if (node.gamingFlag && !unloading) return 'gaming';
     if (checkModelOperation && [node.id, ...this.conflictingNodes(node.id)].some((id) => this.modelOperations.has(id))) {
       return 'changing model';
     }
@@ -93,7 +102,8 @@ export class LeaseManager {
       for (const id of new Set(selection.nodeIds)) {
         const node = this.repository.node(id);
         const conflicts = this.conflictingNodes(id).map((peer) => this.repository.node(peer));
-        const hasLocalConflict = conflicts.some((peer) => result.nodeIds.includes(peer.id) || peer.activeLeaseSessionId === sessionId);
+        const hasLocalConflict = conflicts.some((peer) => result.nodeIds.includes(peer.id) ||
+          (peer.activeLeaseSessionId === sessionId && !(id === 'node_rdma' && node.activeLeaseSessionId === sessionId)));
         if (check(id, hasLocalConflict ? 'already reserved through an RDMA peer' : this.nodeProblem(node),
           [node.activeLeaseSessionId, ...conflicts.map((peer) => peer.activeLeaseSessionId)])) result.nodeIds.push(id);
       }
@@ -104,7 +114,8 @@ export class LeaseManager {
       }
       for (const owner of displaced) this.pause(owner, 'hard', sessionId);
       let changed = false;
-      for (const id of result.nodeIds) {
+      const locked = result.nodeIds.flatMap((id) => id === 'node_rdma' ? [id, ...rdmaNodes] : [id]);
+      for (const id of locked) {
         const node = this.repository.node(id);
         if (node.activeLeaseSessionId === sessionId) continue;
         this.repository.saveNode({ ...node, activeLeaseSessionId: sessionId }, true);
@@ -123,9 +134,13 @@ export class LeaseManager {
 
   release(sessionId: string, only?: string): void {
     this.repository.transaction(() => {
+      const cluster = this.repository.node('node_rdma');
+      const releaseCluster = cluster.activeLeaseSessionId === sessionId &&
+        (only === cluster.id || (only !== undefined && rdmaNodes.includes(only)));
       let changed = false;
       for (const node of this.repository.nodes()) {
-        if (node.activeLeaseSessionId !== sessionId || (only && node.id !== only)) continue;
+        if (node.activeLeaseSessionId !== sessionId ||
+          (only && node.id !== only && !(releaseCluster && [cluster.id, ...rdmaNodes].includes(node.id)))) continue;
         this.repository.saveNode({ ...node, activeLeaseSessionId: null }, true);
         changed = true;
       }
@@ -183,13 +198,47 @@ export class LeaseManager {
       }
       const updated = this.repository.saveNode({ ...node, ...patch });
       this.telemetry(updated);
-      for (const participantId of [id, ...this.conflictingNodes(id)]) {
+      const cluster = this.repository.node('node_rdma');
+      const affectedIds = rdmaNodes.includes(id) && cluster.activeLeaseSessionId ? [cluster.id] : [id, ...this.conflictingNodes(id)];
+      for (const participantId of affectedIds) {
         const affected = this.repository.node(participantId);
         if (!affected.activeLeaseSessionId || !this.nodeProblem(affected, false)) continue;
         this.release(affected.activeLeaseSessionId, participantId);
         this.interrupt(affected.activeLeaseSessionId, participantId);
       }
       return this.repository.node(id);
+    });
+  }
+
+  setGamingFlag(active: boolean): void {
+    const node = this.repository.node('node_rogster');
+    if (node.gamingFlag !== active) this.repository.saveNode({ ...node, gamingFlag: active });
+  }
+
+  rdmaSwapOwners(sessionId: string, modelId?: string): string[] {
+    const session = this.repository.session(sessionId);
+    if (session.status === 'paused' || session.status === 'archived') throw new HubError(409, `Session is ${session.status}`);
+    if (this.repository.openJob(sessionId)) throw new HubError(409, 'Finish the open turn before reserving RDMA');
+    const node = this.repository.node('node_rdma');
+    const problem = this.nodeProblem(node);
+    if (problem) throw new HubError(409, `node_rdma is ${problem}`);
+    if (modelId) this.checkModel(node, 'swap', modelId);
+    return [...new Set([node.id, ...rdmaNodes].map((id) => this.repository.node(id).activeLeaseSessionId))]
+      .filter((owner): owner is string => owner !== null && owner !== sessionId);
+  }
+
+  transferRDMA(sessionId: string, mode: 'soft' | 'hard', allowedOwners: string[], modelId?: string): LeaseResult {
+    return this.repository.transaction(() => {
+      const owners = this.rdmaSwapOwners(sessionId, modelId);
+      if (owners.some((owner) => !allowedOwners.includes(owner))) throw new HubError(409, 'RDMA lease owners changed during the swap');
+      for (const owner of owners) {
+        this.pause(owner, mode, sessionId);
+        this.release(owner);
+      }
+      if (this.repository.node('node_rdma').activeLeaseSessionId !== sessionId) {
+        for (const id of rdmaNodes) this.release(sessionId, id);
+      }
+      return this.acquire(sessionId, { nodeIds: ['node_rdma'], engineIds: [] });
     });
   }
 
@@ -214,37 +263,54 @@ export class LeaseManager {
     });
   }
 
-  async changeModel(id: string, action: ModelAction, modelId: string | null, sessionId?: string): Promise<ComputeNode> {
-    const node = this.repository.node(id);
-    const problem = this.nodeProblem(node);
-    if (problem) throw new HubError(409, `${id} is ${problem}`);
-    if (node.activeLeaseSessionId && node.activeLeaseSessionId !== sessionId) throw new HubError(409, `${id} is leased`);
-    if (sessionId && node.activeLeaseSessionId !== sessionId) throw new HubError(409, `${id} lease was released`);
-    if (this.conflictingNodes(id).some((peer) => this.repository.node(peer).activeLeaseSessionId)) {
-      throw new HubError(409, `${id} is reserved through an RDMA peer`);
-    }
+  private checkModel(node: ComputeNode, action: ModelAction, modelId: string | null) {
     if (action === 'load' && node.loadedModelId && node.loadedModelId !== modelId) {
       throw new HubError(409, 'Use swap to replace a loaded model');
     }
     const nextModel = action === 'unload' ? null : node.availableModels.find((model) => model.id === modelId);
-    if (nextModel === undefined) throw new HubError(404, `Model ${modelId} is unavailable on ${id}`);
+    if (nextModel === undefined) throw new HubError(404, `Model ${modelId} is unavailable on ${node.id}`);
     const previousModel = node.availableModels.find((model) => model.id === node.loadedModelId);
     const budget = Math.min(node.totalMemoryGB, node.freeMemoryGB + (previousModel?.memoryGB ?? 0));
-    if (nextModel && nextModel.memoryGB > budget) throw new HubError(409, `Insufficient memory on ${id}`);
+    if (nextModel && nextModel.memoryGB > budget) throw new HubError(409, `Insufficient memory on ${node.id}`);
+    return { nextModel, previousModel };
+  }
+
+  private async applyModel(node: ComputeNode, action: ModelAction, modelId: string | null): Promise<ComputeNode> {
+    const { id } = node;
+    const { nextModel, previousModel } = this.checkModel(node, action, modelId);
     if ((nextModel?.id ?? null) === node.loadedModelId) return node;
+    await this.modelController?.(id, action, nextModel?.id ?? null);
+    return this.repository.transaction(() => {
+      const latest = this.repository.node(id);
+      const freeMemoryGB = Math.min(latest.totalMemoryGB,
+        Math.max(0, latest.freeMemoryGB + (previousModel?.memoryGB ?? 0) - (nextModel?.memoryGB ?? 0)));
+      const updated = this.repository.saveNode({ ...latest, loadedModelId: nextModel?.id ?? null, freeMemoryGB,
+        availableModels: latest.availableModels.map((model) => model.id === nextModel?.id ? { ...model, cachedOnDisk: true } : model),
+      }, true);
+      this.telemetry(updated);
+      return updated;
+    });
+  }
+
+  async changeModel(id: string, action: ModelAction, modelId: string | null, sessionId?: string): Promise<ComputeNode> {
+    const node = this.repository.node(id);
+    const problem = this.nodeProblem(node, true, action === 'unload');
+    if (problem) throw new HubError(409, `${id} is ${problem}`);
+    if (node.activeLeaseSessionId && node.activeLeaseSessionId !== sessionId) throw new HubError(409, `${id} is leased`);
+    if (sessionId && node.activeLeaseSessionId !== sessionId) throw new HubError(409, `${id} lease was released`);
+    const conflicts = this.conflictingNodes(id).map((peer) => this.repository.node(peer));
+    if (conflicts.some((peer) => peer.activeLeaseSessionId && !(id === 'node_rdma' && peer.activeLeaseSessionId === sessionId))) {
+      throw new HubError(409, `${id} is reserved through an RDMA peer`);
+    }
+    this.checkModel(node, action, modelId);
     this.modelOperations.add(id);
     try {
-      await this.modelController?.(id, action, nextModel?.id ?? null);
-      return this.repository.transaction(() => {
-        const latest = this.repository.node(id);
-        const freeMemoryGB = Math.min(latest.totalMemoryGB,
-          Math.max(0, latest.freeMemoryGB + (previousModel?.memoryGB ?? 0) - (nextModel?.memoryGB ?? 0)));
-        const updated = this.repository.saveNode({ ...latest, loadedModelId: nextModel?.id ?? null, freeMemoryGB,
-          availableModels: latest.availableModels.map((model) => model.id === nextModel?.id ? { ...model, cachedOnDisk: true } : model),
-        }, true);
-        this.telemetry(updated);
-        return updated;
-      });
+      if (action !== 'unload') {
+        for (const peer of conflicts) {
+          if (peer.loadedModelId) await this.applyModel(peer, 'unload', null);
+        }
+      }
+      return await this.applyModel(node, action, modelId);
     } finally {
       this.modelOperations.delete(id);
     }
@@ -253,7 +319,7 @@ export class LeaseManager {
   async autoUnloadIdleModels(): Promise<ComputeNode[]> {
     const now = this.repository.clock().getTime();
     const eligible = this.repository.nodes().filter((node) => node.loadedModelId && !node.activeLeaseSessionId &&
-      node.autoUnloadIdleMinutes !== null && !this.nodeProblem(node) &&
+      node.autoUnloadIdleMinutes !== null && !this.nodeProblem(node, true, true) &&
       now - Date.parse(this.repository.nodeActivity(node.id)) >= node.autoUnloadIdleMinutes * 60_000);
     const results = await Promise.allSettled(eligible.map((node) => this.changeModel(node.id, 'unload', null)));
     return results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);

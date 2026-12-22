@@ -129,7 +129,7 @@ export class WebSocketPeer {
   }
 }
 
-export function upgradeWebSocket(request: IncomingMessage, socket: Duplex): boolean {
+export function upgradeWebSocket(request: IncomingMessage, socket: Duplex, protocol?: 'alena.v1'): boolean {
   const key = request.headers['sec-websocket-key'];
   const connection = request.headers.connection?.split(',').some((value) => value.trim().toLowerCase() === 'upgrade');
   if (request.method !== 'GET' || request.headers.upgrade?.toLowerCase() !== 'websocket' || !connection ||
@@ -143,6 +143,7 @@ export function upgradeWebSocket(request: IncomingMessage, socket: Duplex): bool
   }
   const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
-    `Sec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    `Sec-WebSocket-Accept: ${accept}\r\n` +
+    (protocol ? `Sec-WebSocket-Protocol: ${protocol}\r\n` : '') + '\r\n');
   return true;
 }

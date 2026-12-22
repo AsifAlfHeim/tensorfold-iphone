@@ -8,12 +8,16 @@ import { EventBus } from './events.ts';
 import { LeaseManager } from './leases.ts';
 import { Orchestrator } from './orchestrator.ts';
 import { Sessions } from './sessions.ts';
-import { HubError, roles, scopes } from './types.ts';
-import type { Block, ComputeNode, Engine, MemoryFact, StyleProfile } from './types.ts';
+import { HubError, mediaForgeKinds, roles, scopes } from './types.ts';
+import type { Block, ComputeNode, Engine, GamingFlagStatus, HubEvent, MediaForgeRequest, MemoryFact, StyleProfile } from './types.ts';
 import { block, boolean, identifier, integer, list, nullableId, number, object, oneOf, string } from './validate.ts';
 import type { JsonObject } from './validate.ts';
 import { HttpWorker } from './workers.ts';
 import type { Worker } from './workers.ts';
+import { RDMAReasoningWorker } from './workers/rdma-worker.ts';
+import type { RDMAWorkerOptions } from './workers/rdma-worker.ts';
+import { RogsterMediaForgeWorker } from './workers/rogster-media.ts';
+import type { RogsterMediaOptions } from './workers/rogster-media.ts';
 import { upgradeWebSocket, WebSocketPeer } from './websocket.ts';
 
 interface HubOptions {
@@ -22,6 +26,8 @@ interface HubOptions {
   workers?: ReadonlyMap<string, Worker>;
   token?: string;
   maintenanceIntervalMs?: number;
+  rdma?: Pick<RDMAWorkerOptions, 'endpoint' | 'modelEndpoint' | 'fetch' | 'controlModel'>;
+  rogster?: Pick<RogsterMediaOptions, 'backend' | 'flagPath' | 'gamingState'> & { pollIntervalMs?: number };
   onError?: (error: unknown) => void;
 }
 const maxBodyBytes = 1_048_576;
@@ -93,29 +99,105 @@ function userBlocks(input: JsonObject): Block[] {
   return blocks;
 }
 
+function forgeInput(sessionId: string, input: JsonObject): MediaForgeRequest {
+  if (input.sessionId !== undefined && identifier(input.sessionId, 'sessionId') !== sessionId) {
+    throw new HubError(400, 'sessionId must match the path');
+  }
+  return {
+    sessionId, prompt: string(input.prompt, 'prompt', 262_144), kind: oneOf(input.kind, 'kind', mediaForgeKinds),
+    aspectRatio: input.aspectRatio === undefined ? undefined : oneOf(input.aspectRatio, 'aspectRatio', ['1:1', '16:9', '9:16', '4:3']),
+    durationSeconds: input.durationSeconds === undefined ? undefined : number(input.durationSeconds, 'durationSeconds', 0.1, 3600),
+    voicePreset: input.voicePreset === undefined ? undefined : identifier(input.voicePreset, 'voicePreset'),
+    modelId: input.modelId === undefined ? undefined : identifier(input.modelId, 'modelId'),
+  };
+}
+
 export function createHub(options: HubOptions = {}) {
   const repository = new HubRepository(options.databasePath, options.clock);
   const events = new EventBus(repository);
-  const workers = options.workers ?? new Map<string, Worker>();
+  const workers = new Map(options.workers);
+  const rdma = new RDMAReasoningWorker({ ...options.rdma, clock: repository.clock, onTelemetry(request) {
+    events.emit(request.jobId, request.sessionId, request.messageId, 'nodeTelemetry', rdmaTelemetry());
+  } });
+  function rdmaTelemetry() {
+    return rdma.telemetry(repository.node('node_rdma'), repository.node('node_studio'),
+      repository.node('node_m5pro'), repository.nodeActivity('node_rdma'));
+  }
+  if (!workers.has('node_rdma')) workers.set('node_rdma', rdma);
+  const mediaBackend = options.rogster?.backend ?? workers.get('node_rogster') ??
+    (process.env.ALENA_ROGSTER_ENDPOINT ? new HttpWorker(process.env.ALENA_ROGSTER_ENDPOINT) : undefined);
   const leases = new LeaseManager(repository, events, async (nodeId, action, modelId) => {
     const worker = workers.get(nodeId);
     if (!worker) throw new HubError(503, 'No worker is configured for this node');
     await worker.setModel?.(action, modelId);
   });
+  function rogsterTelemetry(status: GamingFlagStatus, used?: number) {
+    const node = repository.node('node_rogster');
+    return { node, nodeId: node.id, vramUsedGB: used ?? node.totalMemoryGB - node.freeMemoryGB,
+      vramTotalGB: 12, gamingFlag: status.active, gamingFlagStatus: status };
+  }
+  const rogster = new RogsterMediaForgeWorker({ ...options.rogster, backend: mediaBackend, clock: repository.clock,
+    onStatus(status) {
+      leases.setGamingFlag(status.active);
+      events.emit('system_cluster', null, null, 'nodeTelemetry', rogsterTelemetry(status));
+    },
+    onPause(request, status, progress) {
+      events.emit(request.jobId, request.sessionId, request.messageId, 'jobPaused', {
+        ...status, mode: 'soft', reason: 'gaming', pausedForGaming: true,
+      });
+      if (progress) events.emit(request.jobId, request.sessionId, request.messageId, 'artifactProgress', progress);
+    },
+    onProgress(request, progress) {
+      events.emit(request.jobId, request.sessionId, request.messageId, 'nodeTelemetry',
+        rogsterTelemetry(rogster.status(), progress.vramUsedGB));
+    },
+    async onSuspendModel(request) { await leases.changeModel('node_rogster', 'unload', null, request.sessionId); },
+    async onResumeModel(request) { await leases.changeModel('node_rogster', 'load', request.route.modelId, request.sessionId); },
+  });
+  if (mediaBackend) workers.set('node_rogster', rogster);
   const orchestrator = new Orchestrator(repository, events, leases, workers);
   const sessions = new Sessions(repository, events, leases);
-  const credentials = options.token ? hash(`Bearer ${options.token}`) : null;
+  const token = options.token ?? process.env.ALENA_HUB_TOKEN;
+  const credentials = token ? hash(token) : null;
   const streams = new Set<ServerResponse>();
   const peers = new Set<WebSocketPeer>();
   const sockets = new Set<Socket>();
   const operations = new Set<Promise<void>>();
   let closing: Promise<void> | undefined;
 
-  function authorize(request: IncomingMessage): void {
+  let lastRDMA = '';
+  function publishRDMA(): void {
+    const { updatedAt, ...state } = rdmaTelemetry();
+    const key = JSON.stringify(state);
+    if (key === lastRDMA) return;
+    lastRDMA = key;
+    events.emit('system_cluster', null, null, 'nodeTelemetry', { ...state, updatedAt });
+  }
+  events.subscribe((event) => {
+    if (event.kind === 'leaseUpdated') publishRDMA();
+    if (event.kind === 'nodeTelemetry') {
+      const node = (event.payload as { node?: ComputeNode }).node;
+      if (node && ['node_rdma', 'node_studio', 'node_m5pro'].includes(node.id)) publishRDMA();
+      if (node?.id === 'node_rogster' && !Object.hasOwn(event.payload as object, 'vramUsedGB')) {
+        events.emit('system_cluster', null, null, 'nodeTelemetry', rogsterTelemetry(rogster.status()));
+      }
+    }
+  });
+  leases.setGamingFlag(rogster.refreshGamingFlag().active);
+
+  function authorize(request: IncomingMessage, alternatives: string[] = []): void {
     validateOrigin(request);
-    if (credentials && !timingSafeEqual(credentials, hash(request.headers.authorization ?? ''))) {
+    const header = /^Bearer\s+(\S+)$/i.exec(request.headers.authorization ?? '')?.[1];
+    if (credentials && ![...(header ? [header] : []), ...alternatives].some((value) => timingSafeEqual(credentials, hash(value)))) {
       throw new HubError(401, 'A valid bearer token is required');
     }
+  }
+
+  function eventPosition(cursor: string | null | undefined): number {
+    if (!cursor) return 0;
+    const match = /^([A-Za-z0-9_.-]+):([1-9][0-9]*)$/.exec(cursor);
+    if (!match || !Number.isSafeInteger(Number(match[2]))) throw new HubError(400, 'Invalid Last-Event-ID');
+    return repository.eventPosition(match[1], Number(match[2]));
   }
 
   function snapshot(sessionId?: string) {
@@ -134,12 +216,7 @@ export function createHub(options: HubOptions = {}) {
     const jobId = url.searchParams.get('jobId') ?? undefined;
     if (sessionId !== undefined) repository.session(sessionId);
     if (jobId !== undefined) identifier(jobId, 'jobId');
-    let position = 0;
-    if (cursor !== null && cursor !== undefined && cursor !== '') {
-      const match = /^([A-Za-z0-9_.-]+):([1-9][0-9]*)$/.exec(cursor);
-      if (!match || !Number.isSafeInteger(Number(match[2]))) throw new HubError(400, 'Invalid Last-Event-ID');
-      position = repository.eventPosition(match[1], Number(match[2]));
-    }
+    let position = eventPosition(cursor);
     response.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
@@ -177,8 +254,22 @@ export function createHub(options: HubOptions = {}) {
     const [api, version, resource, id, action, ...remainder] = pathParts(url);
     if (api !== 'api' || version !== 'v1' || remainder.length) throw new HubError(404, 'Endpoint was not found');
     const method = request.method;
-    if (resource === 'health' && method === 'GET' && id === undefined) { send(response, 200, { ok: true, version: 1 }); return; }
     authorize(request);
+    if (resource === 'health' && method === 'GET' && id === undefined) { send(response, 200, { ok: true, version: 1 }); return; }
+    if (resource === 'rdma' && action === undefined) {
+      if (id === 'telemetry' && method === 'GET') { send(response, 200, rdmaTelemetry()); return; }
+      if (id === 'swap' && method === 'POST') {
+        const input = await readBody(request);
+        send(response, 200, await orchestrator.swapRDMA(identifier(input.sessionId, 'sessionId'),
+          oneOf(input.mode, 'mode', ['softPause', 'hardSwap']),
+          input.modelId === undefined ? undefined : identifier(input.modelId, 'modelId')));
+        return;
+      }
+    }
+    if (resource === 'rogster' && id === 'gaming-flag' && action === undefined) {
+      if (method === 'GET') { send(response, 200, rogster.refreshGamingFlag()); return; }
+      if (method === 'POST') { send(response, 200, rogster.setGamingFlag(boolean((await readBody(request)).active, 'active'))); return; }
+    }
     if (resource === 'stream' && method === 'GET' && id === undefined) { stream(request, response, url); return; }
     if (resource === 'state' && method === 'GET' && id === undefined) { send(response, 200, snapshot()); return; }
     if (resource === 'presets' && method === 'GET' && action === undefined) {
@@ -199,6 +290,11 @@ export function createHub(options: HubOptions = {}) {
       if (id && method === 'GET' && action === 'ledger') { send(response, 200, repository.ledger(id)); return; }
       if (id && method === 'POST' && action) {
         const input = await readBody(request);
+        if (action === 'forge') {
+          const mediaForge = forgeInput(id, input);
+          rogster.refreshGamingFlag();
+          send(response, 202, orchestrator.start(id, { mediaForge, blocks: userBlocks({ prompt: mediaForge.prompt }) })); return;
+        }
         if (action === 'pause') {
           send(response, 200, leases.pause(id, oneOf(input.mode, 'mode', ['soft', 'hard']))); return;
         }
@@ -221,7 +317,8 @@ export function createHub(options: HubOptions = {}) {
     }
     if (resource === 'jobs' && id && action === undefined && method === 'GET') {
       const job = repository.job(id);
-      send(response, 200, { id: job.id, sessionId: job.sessionId, status: job.status, messageId: job.resultMessageId,
+      const gamingPaused = job.status === 'running' && rogster.status().pausedJobIds.includes(job.id);
+      send(response, 200, { id: job.id, sessionId: job.sessionId, status: gamingPaused ? 'paused' : job.status, messageId: job.resultMessageId,
         createdAt: job.createdAt, endedAt: job.endedAt }); return;
     }
     if (resource === 'nodes' && id) {
@@ -245,7 +342,13 @@ export function createHub(options: HubOptions = {}) {
           if (input[key] !== undefined) patch[key] = boolean(input[key], key);
         }
         if (input.freeMemoryGB !== undefined) patch.freeMemoryGB = number(input.freeMemoryGB, 'freeMemoryGB', 0, 1_000_000);
-        send(response, 200, leases.setNodeTelemetry(id, patch)); return;
+        if (id === 'node_rogster' && patch.gamingFlag !== undefined) {
+          rogster.setGamingFlag(patch.gamingFlag);
+          delete patch.gamingFlag;
+        }
+        if (Object.keys(patch).length) send(response, 200, leases.setNodeTelemetry(id, patch));
+        else send(response, 200, repository.node(id));
+        return;
       }
     }
     if (resource === 'engines' && id && action === undefined && method === 'PATCH') {
@@ -327,14 +430,32 @@ export function createHub(options: HubOptions = {}) {
     socket.once('close', () => sockets.delete(socket));
   });
   server.on('upgrade', (request, socket, head) => {
-    const reject = (status: number, reason: string) => socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    const reject = (status: number, reason: string) => socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\n` +
+      (status === 401 ? 'WWW-Authenticate: Bearer\r\n' : '') + 'Content-Length: 0\r\n\r\n');
     try {
       const url = requestUrl(request);
-      if (url.pathname !== '/ws/v1/live') { reject(404, 'Not Found'); return; }
-      authorize(request);
+      if (!['/api/v1/ws', '/ws/v1/live'].includes(url.pathname)) { reject(404, 'Not Found'); return; }
+      const protocols = request.headers['sec-websocket-protocol']?.split(',').map((protocol) => protocol.trim()) ?? [];
+      const alena = protocols.includes('alena.v1');
+      const queryTokens = url.searchParams.getAll('token');
+      const protocolTokens = alena ? protocols.filter((protocol) => protocol.startsWith('bearer.')).map((protocol) => protocol.slice(7)) : [];
+      authorize(request, [...(queryTokens.length === 1 ? queryTokens : []), ...protocolTokens]);
       let sessionId = url.searchParams.get('sessionId') ?? undefined;
+      let jobId = url.searchParams.get('jobId') ?? undefined;
       if (sessionId) repository.session(sessionId);
-      if (!upgradeWebSocket(request, socket)) return;
+      if (jobId !== undefined) identifier(jobId, 'jobId');
+      const cursor = request.headers['last-event-id'] ?? url.searchParams.get('lastEventId');
+      let position = cursor ? eventPosition(cursor) : repository.latestEventPosition();
+      const initialState = snapshot(sessionId);
+      if (!upgradeWebSocket(request, socket, alena ? 'alena.v1' : undefined)) return;
+      const matches = (event: HubEvent) => !sessionId || event.sessionId === sessionId || event.sessionId === null;
+      const pump = () => {
+        for (const entry of repository.eventsAfter(position, undefined, jobId)) {
+          position = entry.position;
+          if (matches(entry.event)) peer.send({ type: 'event', event: entry.event });
+        }
+        position = repository.latestEventPosition();
+      };
       const peer = new WebSocketPeer(socket, (text) => {
         try {
           let message: JsonObject;
@@ -343,9 +464,16 @@ export function createHub(options: HubOptions = {}) {
           if (type === 'ping') { peer.send({ type: 'pong' }); return; }
           if (type === 'subscribe') {
             const target = message.sessionId == null ? undefined : identifier(message.sessionId, 'sessionId');
+            const filter = message.jobId == null ? undefined : identifier(message.jobId, 'jobId');
+            const after = message.lastEventId == null ? repository.latestEventPosition()
+              : eventPosition(string(message.lastEventId, 'lastEventId', 200));
             const state = snapshot(target);
             sessionId = target;
-            peer.send({ type: 'state', state }); return;
+            jobId = filter;
+            position = after;
+            peer.send({ type: 'state', state });
+            pump();
+            return;
           }
           const target = identifier(message.sessionId ?? sessionId, 'sessionId');
           const session = type === 'companionRole'
@@ -357,11 +485,10 @@ export function createHub(options: HubOptions = {}) {
             error: error instanceof HubError ? error.message : 'Internal server error' });
         }
       }, () => { unsubscribe(); peers.delete(peer); });
-      const unsubscribe = events.subscribe((event) => {
-        if (!sessionId || event.sessionId === sessionId || event.sessionId === null) peer.send({ type: 'event', event });
-      });
+      const unsubscribe = events.subscribe(pump);
       peers.add(peer);
-      peer.send({ type: 'state', state: snapshot(sessionId) });
+      peer.send({ type: 'state', state: initialState });
+      pump();
       if (head.length) peer.receive(head);
     } catch (error) {
       const status = error instanceof HubError ? error.status : 500;
@@ -373,13 +500,19 @@ export function createHub(options: HubOptions = {}) {
   const interval = setInterval(() => {
     if (maintenance) return;
     maintenance = leases.autoUnloadIdleModels();
-    void maintenance.then(() => { maintenance = undefined; }, (error) => { maintenance = undefined; options.onError?.(error); });
+    void maintenance.then(() => { maintenance = undefined; publishRDMA(); },
+      (error) => { maintenance = undefined; options.onError?.(error); });
   }, options.maintenanceIntervalMs ?? 15_000);
   interval.unref();
+  const gamingMonitor = setInterval(() => {
+    try { rogster.refreshGamingFlag(); } catch (error) { options.onError?.(error); }
+  }, options.rogster?.pollIntervalMs ?? 250);
+  gamingMonitor.unref();
 
   function close(): Promise<void> {
     closing ??= (async () => {
       clearInterval(interval);
+      clearInterval(gamingMonitor);
       for (const response of streams) response.end();
       for (const peer of peers) peer.close();
       const stopped = new Promise<void>((resolve) => server.close(() => resolve()));

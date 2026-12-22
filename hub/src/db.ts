@@ -329,6 +329,10 @@ export class HubRepository {
     return row.event_id;
   }
 
+  latestEventPosition(): number {
+    return (this.db.prepare('SELECT COALESCE(MAX(event_id), 0) AS position FROM events').get() as { position: number }).position;
+  }
+
   *eventsAfter(position: number, sessionId?: string, jobId?: string): Iterable<{ position: number; event: HubEvent }> {
     const rows = this.db.prepare(`SELECT * FROM events WHERE event_id > ? AND (? IS NULL OR session_id = ?)
       AND (? IS NULL OR job_id = ?) ORDER BY event_id`).iterate(position, sessionId ?? null, sessionId ?? null, jobId ?? null, jobId ?? null);
