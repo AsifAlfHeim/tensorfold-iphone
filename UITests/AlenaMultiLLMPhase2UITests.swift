@@ -63,9 +63,19 @@ final class AlenaMultiLLMPhase2UITests: XCTestCase {
         let app = try launchReadyDemoApp()
         try requirePhoneWithoutHinge(app)
 
-        try revealPhase2Element("alena.rdma.card", in: app)
+        // Open Session Sidebar sheet to verify Keychain-backed Hub Token field
+        try tapWhenPresent(element("alena.session.switcher", in: app), "alena.session.switcher")
         try revealPhase2Element("alena.hub.token", in: app)
-        try requireNoAlert(app, "rdma/hub token")
+        try requireNoAlert(app, "hub token sheet")
+        // Dismiss sheet via downward swipe from top of sheet
+        let sheetTop = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+        let sheetBottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        sheetTop.press(forDuration: 0.05, thenDragTo: sheetBottom)
+
+        // Switch to Cluster tab to verify RDMA 100GB Telemetry Card
+        try tapWhenPresent(element("alena.tab.cluster", in: app), "alena.tab.cluster")
+        try revealPhase2Element("alena.rdma.card", in: app)
+        try requireNoAlert(app, "rdma card")
         saveShot("alena-p2-promax-rdma.png")
     }
 

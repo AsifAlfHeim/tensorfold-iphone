@@ -67,6 +67,7 @@ struct AlenaMediaForgePanel: View {
         ForEach(MediaForgeKind.allCases, id: \.self) { kind in
           Button(kind.rawValue.capitalized) { store.forgeKind = kind }
             .badge(store.forgeKind == kind ? AlenaTheme.orange : .secondary)
+            .accessibilityAddTraits(store.forgeKind == kind ? .isSelected : [])
             .accessibilityIdentifier("alena.forge.mode." + kind.rawValue)
         }
         Spacer()
