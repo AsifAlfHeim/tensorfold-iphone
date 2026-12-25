@@ -31,7 +31,7 @@ async def feed(client, symbols):
                 messages = [dict(type='subscribe', symbol=s) for s in symbols]
             elif provider == 'alpaca':
                 url = 'wss://stream.data.alpaca.markets/v2/'+os.getenv('ALPACA_FEED','iex')
-                messages = [dict(action='auth', key=os.environ['ALPACA_API_KEY'], secret=os.environ['ALPACA_SECRET_KEY']), dict(action='subscribe', trades=symbols)]
+                messages = [dict(action='auth', key=os.environ['ALPACA_API_KEY'], secret=os.getenv('ALPACA_SECRET_KEY') or os.environ['ALPACA_API_SECRET']), dict(action='subscribe', trades=symbols)]
             elif provider == 'tradier':
                 response = await client.post('https://api.tradier.com/v1/markets/events/session', headers={'Authorization':'Bearer '+os.environ['TRADIER_TOKEN'], 'Accept':'application/json'})
                 response.raise_for_status()

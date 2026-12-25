@@ -15,7 +15,20 @@ from core import Indicators, Shadow, Packet, PRIORITY, market_hours
 from feeds import feed
 
 GROK = 'https://api2.cursor.sh/automations/webhook/df5e6604-dca6-5de3-8c3c-a6e33fb59a8d'
-GAMING = Path(r'D:\AI\gen3d\GAMING.flag')
+GAMING = Path(os.getenv('GAMING_FLAG_PATH', r'D:\AI\gen3d\GAMING.flag'))
+
+def load_dotenv(path=Path('.env')):
+    if not path.exists():
+        return
+    for raw in path.read_text(encoding='utf-8').splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        k, v = line.split('=', 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        if k:
+            os.environ.setdefault(k, v)
 
 def signed(payload, secret, timestamp=None):
     body = json.dumps(payload, separators=(',',':')).encode()
@@ -24,7 +37,11 @@ def signed(payload, secret, timestamp=None):
     return body, {'Content-Type':'application/json', 'Stripe-Signature':f't={t},v1={digest}'}
 
 def gaming(machine):
-    return machine == 'rogster' and GAMING.exists()
+    if machine != 'rogster':
+        return False
+    override = os.getenv('GAMING_FLAG_PATH')
+    flag_path = Path(override) if override and GAMING == Path(r'D:\AI\gen3d\GAMING.flag') else GAMING
+    return flag_path.exists()
 
 class Keepalive:
     def __init__(self): self.process = None; self.active = False
@@ -71,11 +88,23 @@ class Daemon:
             if time.monotonic() >= next_beat or paused:
                 start = time.monotonic()
                 try:
-                    r = await self.client.post(self.base+'/api/heartbeat', json={'machine_id':self.machine,'priority':PRIORITY[self.machine], 'paused':paused}, headers={'Authorization':'Bearer '+os.environ['ALENA_TOKEN']})
+                    r = await self.client.post(
+                        self.base+'/api/heartbeat',
+                        json={
+                            'machine_id': self.machine,
+                            'priority': PRIORITY[self.machine],
+                            'paused': paused,
+                            'gaming_mode': paused,
+                            'is_leader': self.active(),
+                        },
+                        headers={'Authorization':'Bearer '+os.environ['ALENA_TOKEN']},
+                    )
                     r.raise_for_status()
                     data = r.json()
-                    self.deadline = start + min(6, max(0,float(data['lease_seconds']))) if data['leader']==self.machine and not paused else 0
-                    self.epoch = data['epoch']
+                    leader = data['leader'] if 'leader' in data else (data.get('failover') or {}).get('leader')
+                    lease_s = float(data.get('lease_seconds', 6))
+                    self.deadline = start + min(6, max(0, lease_s)) if leader == self.machine and not paused else 0
+                    self.epoch = data.get('epoch', 1)
                 except Exception:
                     self.deadline = 0
                 next_beat = time.monotonic()+2
@@ -85,10 +114,14 @@ class Daemon:
         if not self.active(): return
         if os.getenv('GROK_SIGNING_SECRET'):
             body, headers = signed(payload, os.environ['GROK_SIGNING_SECRET'])
-        else:
+        elif os.getenv('GROK_TOKEN'):
             body = json.dumps(payload).encode()
             headers = {'Content-Type':'application/json', 'Authorization':'Bearer '+os.environ['GROK_TOKEN']}
-        destinations = [(GROK, dict(content=body, headers=headers))]
+        else:
+            body, headers = None, None
+        destinations = []
+        if body is not None:
+            destinations.append((GROK, dict(content=body, headers=headers)))
         if os.getenv('NTFY_URL'): destinations.append((os.environ['NTFY_URL'], dict(content=json.dumps(payload))))
         if os.getenv('APNS_WEBHOOK'): destinations.append((os.environ['APNS_WEBHOOK'], dict(json=payload)))
         if os.getenv('PUSHOVER_TOKEN'): destinations.append(('https://api.pushover.net/1/messages.json', dict(data={'token':os.environ['PUSHOVER_TOKEN'],'user':os.environ['PUSHOVER_USER'],'message':json.dumps(payload)})))
@@ -110,7 +143,7 @@ class Daemon:
             epoch, tick, snapshot, shadow = await self.queue.get()
             try:
                 if epoch != self.epoch or not self.active(): continue
-                await self.post('/api/market', snapshot)
+                await self.post('/api/market', {**snapshot, 'regime': snapshot.get('regime', snapshot.get('volatility_regime'))})
                 await self.post('/api/shadow', {'strategies':shadow})
                 positions = json.loads(Path(os.getenv('POSITIONS_FILE','positions.json')).read_text()) if Path(os.getenv('POSITIONS_FILE','positions.json')).exists() else []
                 for p in positions:
@@ -161,6 +194,7 @@ class Daemon:
         finally: self.deadline = 0; self.keepalive.set(False)
 
 async def main():
+    load_dotenv()
     async with httpx.AsyncClient(timeout=10) as client:
         await Daemon(client).run()
 
