@@ -1,0 +1,114 @@
+import Foundation
+
+/// Realistic offline data so every screen works before a server URL exists. Values drift slowly with the clock.
+public struct DemoMissionControlService: MissionControlService {
+    private let clock: @Sendable () -> Date
+    public init(clock: @escaping @Sendable () -> Date = { Date() }) { self.clock = clock }
+
+    private func wave(_ period: Double, _ amp: Double, phase: Double = 0) -> Double {
+        sin(clock().timeIntervalSinceReferenceDate / period + phase) * amp
+    }
+
+    public func heartbeats() async throws -> [MachineHeartbeat] {
+        let now = clock()
+        return [
+            MachineHeartbeat(id: .studio, lastBeat: now.addingTimeInterval(-3), cpuPercent: 18 + wave(7, 6),
+                             ramPercent: 41 + wave(31, 3), tempC: 49 + wave(13, 3), keepalive: .active),
+            MachineHeartbeat(id: .rogster, lastBeat: now.addingTimeInterval(-5), cpuPercent: 63 + wave(5, 12, phase: 1),
+                             ramPercent: 72 + wave(23, 4), tempC: 71 + wave(11, 5), gamingMode: true, keepalive: .idle),
+            MachineHeartbeat(id: .proled, lastBeat: now.addingTimeInterval(-4), cpuPercent: 9 + wave(9, 3, phase: 2),
+                             ramPercent: 33 + wave(29, 2), tempC: 44 + wave(17, 2), keepalive: .active),
+        ]
+    }
+
+    private static let bases: [(String, Double, MarketRegime, Double)] = [
+        ("SPY", 612.40, .trendUp, 3.1), ("QQQ", 538.75, .trendUp, 4.2),
+        ("NVDA", 187.20, .volatile, 4.9), ("TSLA", 341.60, .range, 9.8),
+    ]
+
+    public func market() async throws -> [MarketIndicators] {
+        let now = clock()
+        return Self.bases.enumerated().map { i, b in
+            let price = b.1 + wave(40, b.3 * 0.35, phase: Double(i))
+            return MarketIndicators(
+                symbol: b.0, price: price, vwap: b.1 - b.3 * 0.1, orbHigh: b.1 + b.3 * 0.25, orbLow: b.1 - b.3 * 0.45,
+                ema9: price - b.3 * 0.06 * (b.2 == .trendDown ? -1 : 1), ema20: b.1 - b.3 * 0.12,
+                rvol: max(0.4, 1.35 + Double(i) * 0.3 + wave(50, 0.15, phase: Double(i))), atr: b.3, regime: b.2, asOf: now)
+        }
+    }
+
+    public func positions() async throws -> [PositionMonitor] {
+        let m = try await market()
+        let spy = m[0].price, nvda = m[2].price
+        return [
+            PositionMonitor(id: "pos-spy", symbol: "SPY", side: .long, quantity: 40, entry: 611.20, last: spy,
+                            target: 616.00, stop: 609.40),
+            PositionMonitor(id: "pos-nvda", symbol: "NVDA", side: .short, quantity: 60, entry: 188.90, last: nvda,
+                            target: 183.50, stop: 191.20),
+        ]
+    }
+
+    public func shadow() async throws -> [ShadowStrategy] {
+        let now = clock()
+        func trades(_ prefix: String, _ rows: [(String, PositionSide, Double, Double, Double)]) -> [ShadowTrade] {
+            rows.enumerated().map { i, r in
+                ShadowTrade(id: "\(prefix)-\(i)", symbol: r.0, side: r.1, entry: r.2, exit: r.3, pnl: r.4,
+                            closedAt: now.addingTimeInterval(-Double(i + 1) * 5400))
+            }
+        }
+        return [
+            ShadowStrategy(id: "orb-vwap", name: "ORB + VWAP hold", summary: "Opening-range breakout that must hold above VWAP.",
+                           virtualPnL: 1842.50, winRate: 0.64, maxDrawdown: 410,
+                           trades: trades("a", [("SPY", .long, 608.10, 611.40, 330), ("NVDA", .long, 184.20, 186.90, 270),
+                                                ("QQQ", .short, 541.00, 538.80, 220), ("TSLA", .long, 338.00, 336.20, -180)])),
+            ShadowStrategy(id: "ema-pull", name: "9/20 EMA pullback", summary: "Buy pullbacks to the 9 EMA while 9 > 20.",
+                           virtualPnL: 1215.00, winRate: 0.58, maxDrawdown: 620,
+                           trades: trades("b", [("QQQ", .long, 535.40, 538.10, 270), ("SPY", .long, 609.80, 608.90, -90),
+                                                ("NVDA", .long, 185.00, 187.60, 260)])),
+            ShadowStrategy(id: "rvol-fade", name: "RVOL exhaustion fade", summary: "Fade moves where RVOL > 2.5 and price is stretched 2 ATR from VWAP.",
+                           virtualPnL: -265.00, winRate: 0.41, maxDrawdown: 980,
+                           trades: trades("c", [("TSLA", .short, 345.00, 348.20, -320), ("NVDA", .short, 190.10, 187.90, 220),
+                                                ("TSLA", .short, 339.40, 341.30, -190)])),
+            ShadowStrategy(id: "wide-stop", name: "Wide stop, 3R target", summary: "What-if: the live setup with the stop doubled and a 3R target.",
+                           virtualPnL: 760.00, winRate: 0.47, maxDrawdown: 540,
+                           trades: trades("d", [("SPY", .long, 608.10, 614.40, 630), ("QQQ", .long, 538.50, 536.00, -250)])),
+        ]
+    }
+
+    public func catalysts() async throws -> [NewsHeadline] {
+        let now = clock()
+        func h(_ i: Int, _ title: String, _ src: String, _ min: Double, _ syms: [String], _ p: MovePrediction?) -> NewsHeadline {
+            NewsHeadline(id: "news-\(i)", title: title, source: src, publishedAt: now.addingTimeInterval(-min * 60), symbols: syms, prediction: p)
+        }
+        return [
+            h(1, "Fed minutes show officials open to a slower pace of cuts", "Reuters", 4, ["SPY", "QQQ"],
+              MovePrediction(direction: .bearish, impact: .high, confidence: 0.71, rationale: "Hawkish tilt reprices rate-cut odds; growth indices are most rate-sensitive.")),
+            h(2, "NVIDIA lifts data-center guidance on strong Blackwell demand", "Bloomberg", 18, ["NVDA"],
+              MovePrediction(direction: .bullish, impact: .high, confidence: 0.82, rationale: "Guidance above consensus; supply constraints easing.")),
+            h(3, "Tesla recalls 120k vehicles over software fault", "CNBC", 41, ["TSLA"],
+              MovePrediction(direction: .bearish, impact: .medium, confidence: 0.55, rationale: "Over-the-air fix limits cost; headline risk is short-lived.")),
+            h(4, "Jobless claims in line with expectations", "MarketWatch", 66, ["SPY"],
+              MovePrediction(direction: .neutral, impact: .low, confidence: 0.63, rationale: "No surprise versus consensus.")),
+            h(5, "Chip export rules to be clarified next week, sources say", "WSJ", 95, ["NVDA", "QQQ"], nil),
+            h(6, "Treasury 10-year yield slips to a two-week low", "Reuters", 130, ["SPY", "QQQ"],
+              MovePrediction(direction: .bullish, impact: .medium, confidence: 0.6, rationale: "Lower yields support long-duration equities.")),
+        ]
+    }
+
+    public func packets() async throws -> [EventPacket] {
+        let heads = try await catalysts()
+        let ind = try await market()
+        return heads.compactMap { hl -> EventPacket? in
+            guard let p = hl.prediction, let sym = hl.symbols.first else { return nil }
+            return EventPacket(id: "pkt-\(hl.id)", createdAt: hl.publishedAt.addingTimeInterval(30), symbol: sym,
+                               headline: hl.title, source: hl.source, prediction: p,
+                               indicators: ind.first { $0.symbol == sym },
+                               notes: ["Paper context only; no order was placed.", "Related symbols: \(hl.symbols.joined(separator: ", "))"])
+        }
+    }
+
+    public func sendTestAlert() async throws -> AlertTestResult {
+        try await Task.sleep(nanoseconds: 400_000_000)
+        return AlertTestResult(delivered: true, message: "Demo mode: no webhook was sent. Switch to Live to send a real one.", sentAt: clock())
+    }
+}
