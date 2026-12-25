@@ -1,0 +1,334 @@
+import Foundation
+
+// MARK: - Fleet / failover
+
+/// The three machines, in failover priority order: Studio #1 -> ROGSTER #2 -> PROLED #3.
+public enum MachineID: String, Codable, Sendable, CaseIterable, Hashable, Comparable {
+    case studio, rogster, proled
+
+    public var displayName: String {
+        switch self {
+        case .studio: return "Studio #1"
+        case .rogster: return "ROGSTER #2"
+        case .proled: return "PROLED #3"
+        }
+    }
+    /// 0 is the most preferred leader.
+    public var priority: Int {
+        switch self {
+        case .studio: return 0
+        case .rogster: return 1
+        case .proled: return 2
+        }
+    }
+    public static func < (a: MachineID, b: MachineID) -> Bool { a.priority < b.priority }
+}
+
+public enum KeepaliveState: String, Codable, Sendable, Equatable {
+    case active      // market hours, keepalive pinging
+    case idle        // market hours, nothing to keep alive
+    case offHours    // outside market hours, keepalive paused by design
+    case failed      // market hours and keepalive is not answering
+}
+
+public struct MachineHeartbeat: Codable, Sendable, Identifiable, Equatable {
+    public var id: MachineID
+    public var lastBeat: Date
+    public var cpuPercent: Double
+    public var ramPercent: Double
+    public var tempC: Double
+    /// True while `GAMING.flag` is present on the machine. Only ROGSTER sets it; a gaming machine never leads.
+    public var gamingMode: Bool
+    public var keepalive: KeepaliveState
+
+    public init(id: MachineID, lastBeat: Date, cpuPercent: Double, ramPercent: Double, tempC: Double,
+                gamingMode: Bool = false, keepalive: KeepaliveState = .active) {
+        self.id = id; self.lastBeat = lastBeat; self.cpuPercent = cpuPercent; self.ramPercent = ramPercent
+        self.tempC = tempC; self.gamingMode = gamingMode; self.keepalive = keepalive
+    }
+}
+
+public enum FleetRole: String, Sendable, Equatable {
+    case leader
+    case standby
+    case gaming   // alive, but GAMING.flag keeps it out of the failover chain
+    case down     // no heartbeat, or a stale one
+}
+
+public struct FleetEntry: Sendable, Identifiable, Equatable {
+    public var id: MachineID
+    public var heartbeat: MachineHeartbeat?
+    public var role: FleetRole
+    public var age: TimeInterval?
+}
+
+public struct FleetStatus: Sendable, Equatable {
+    public var leader: MachineID?
+    public var entries: [FleetEntry]
+    /// `Studio -> ROGSTER [GAMING.flag] -> PROLED`, with the leader marked.
+    public var chainDescription: String
+}
+
+public enum FailoverResolver {
+    /// A heartbeat older than this is treated as down.
+    public static let defaultStaleAfter: TimeInterval = 45
+
+    /// The leader is the first machine in priority order that is alive and not gaming.
+    public static func resolve(_ heartbeats: [MachineHeartbeat], now: Date = Date(),
+                               staleAfter: TimeInterval = defaultStaleAfter) -> FleetStatus {
+        var latest: [MachineID: MachineHeartbeat] = [:]
+        for hb in heartbeats where (latest[hb.id]?.lastBeat ?? .distantPast) <= hb.lastBeat { latest[hb.id] = hb }
+
+        func isAlive(_ hb: MachineHeartbeat?) -> Bool {
+            guard let hb else { return false }
+            return now.timeIntervalSince(hb.lastBeat) <= staleAfter
+        }
+        let leader = MachineID.allCases.sorted().first { id in
+            let hb = latest[id]
+            return isAlive(hb) && !(hb?.gamingMode ?? false)
+        }
+        let entries = MachineID.allCases.sorted().map { id -> FleetEntry in
+            let hb = latest[id]
+            let role: FleetRole
+            if !isAlive(hb) { role = .down }
+            else if hb?.gamingMode == true { role = .gaming }
+            else if id == leader { role = .leader }
+            else { role = .standby }
+            return FleetEntry(id: id, heartbeat: hb, role: role, age: hb.map { max(0, now.timeIntervalSince($0.lastBeat)) })
+        }
+        let chain = entries.map { e -> String in
+            let short = e.id.displayName.components(separatedBy: " ").first ?? e.id.displayName
+            var s = short
+            if e.role == .gaming { s += " [GAMING.flag]" }
+            if e.role == .down { s += " (down)" }
+            if e.role == .leader { s += " *" }
+            return s
+        }.joined(separator: " -> ")
+        return FleetStatus(leader: leader, entries: entries, chainDescription: chain)
+    }
+}
+
+// MARK: - Market
+
+public enum MarketRegime: String, Codable, Sendable, Equatable {
+    case trendUp, trendDown, range, volatile
+
+    public var label: String {
+        switch self {
+        case .trendUp: return "Trend up"
+        case .trendDown: return "Trend down"
+        case .range: return "Range"
+        case .volatile: return "Volatile"
+        }
+    }
+}
+
+public enum OpeningRangeState: String, Sendable, Equatable { case aboveRange, insideRange, belowRange }
+
+public struct MarketIndicators: Codable, Sendable, Identifiable, Equatable {
+    public var symbol: String
+    public var price: Double
+    public var vwap: Double
+    public var orbHigh: Double
+    public var orbLow: Double
+    public var ema9: Double
+    public var ema20: Double
+    public var rvol: Double
+    public var atr: Double
+    public var regime: MarketRegime
+    public var asOf: Date
+    public var id: String { symbol }
+
+    public init(symbol: String, price: Double, vwap: Double, orbHigh: Double, orbLow: Double, ema9: Double,
+                ema20: Double, rvol: Double, atr: Double, regime: MarketRegime, asOf: Date) {
+        self.symbol = symbol; self.price = price; self.vwap = vwap; self.orbHigh = orbHigh; self.orbLow = orbLow
+        self.ema9 = ema9; self.ema20 = ema20; self.rvol = rvol; self.atr = atr; self.regime = regime; self.asOf = asOf
+    }
+
+    public var aboveVWAP: Bool { price >= vwap }
+    public var emaBullish: Bool { ema9 >= ema20 }
+    public var openingRange: OpeningRangeState {
+        price > orbHigh ? .aboveRange : (price < orbLow ? .belowRange : .insideRange)
+    }
+    /// RVOL at or above 1.5 counts as elevated participation.
+    public var rvolElevated: Bool { rvol >= 1.5 }
+}
+
+// MARK: - Positions (read-only monitors)
+
+public enum PositionSide: String, Codable, Sendable, Equatable { case long, short }
+
+/// A live position watched for its target and stop. Read-only: nothing in the app can change or close it.
+public struct PositionMonitor: Codable, Sendable, Identifiable, Equatable {
+    public var id: String
+    public var symbol: String
+    public var side: PositionSide
+    public var quantity: Double
+    public var entry: Double
+    public var last: Double
+    public var target: Double
+    public var stop: Double
+
+    public init(id: String, symbol: String, side: PositionSide, quantity: Double, entry: Double, last: Double,
+                target: Double, stop: Double) {
+        self.id = id; self.symbol = symbol; self.side = side; self.quantity = quantity; self.entry = entry
+        self.last = last; self.target = target; self.stop = stop
+    }
+
+    private var sign: Double { side == .long ? 1 : -1 }
+    public var unrealizedPnL: Double { (last - entry) * quantity * sign }
+    /// Points still to travel before the target is hit (0 once reached).
+    public var distanceToTarget: Double { max(0, (target - last) * sign) }
+    /// Points of room before the stop is hit (0 once breached).
+    public var distanceToStop: Double { max(0, (last - stop) * sign) }
+    /// Where `last` sits between the stop (0) and the target (1).
+    public var progress: Double {
+        let span = (target - stop) * sign
+        guard span > 0 else { return 0 }
+        return min(1, max(0, ((last - stop) * sign) / span))
+    }
+    /// Open profit in multiples of the initial risk.
+    public var rMultiple: Double {
+        let risk = (entry - stop) * sign
+        return risk > 0 ? ((last - entry) * sign) / risk : 0
+    }
+    public var targetHit: Bool { (last - target) * sign >= 0 }
+    public var stopHit: Bool { (last - stop) * sign <= 0 }
+}
+
+// MARK: - Shadow / What-If
+
+public struct ShadowTrade: Codable, Sendable, Identifiable, Equatable {
+    public var id: String
+    public var symbol: String
+    public var side: PositionSide
+    public var entry: Double
+    public var exit: Double
+    public var pnl: Double
+    public var closedAt: Date
+
+    public init(id: String, symbol: String, side: PositionSide, entry: Double, exit: Double, pnl: Double, closedAt: Date) {
+        self.id = id; self.symbol = symbol; self.side = side; self.entry = entry; self.exit = exit
+        self.pnl = pnl; self.closedAt = closedAt
+    }
+}
+
+public struct ShadowStrategy: Codable, Sendable, Identifiable, Equatable {
+    public var id: String
+    public var name: String
+    public var summary: String
+    public var virtualPnL: Double
+    /// 0...1
+    public var winRate: Double
+    /// Peak-to-trough in dollars, reported as a positive number.
+    public var maxDrawdown: Double
+    public var trades: [ShadowTrade]
+
+    public init(id: String, name: String, summary: String, virtualPnL: Double, winRate: Double, maxDrawdown: Double,
+                trades: [ShadowTrade]) {
+        self.id = id; self.name = name; self.summary = summary; self.virtualPnL = virtualPnL
+        self.winRate = winRate; self.maxDrawdown = maxDrawdown; self.trades = trades
+    }
+}
+
+public enum ShadowLeaderboard {
+    /// Best virtual P&L first; ties go to the higher win rate, then the smaller drawdown.
+    public static func ranked(_ strategies: [ShadowStrategy]) -> [ShadowStrategy] {
+        strategies.sorted {
+            if $0.virtualPnL != $1.virtualPnL { return $0.virtualPnL > $1.virtualPnL }
+            if $0.winRate != $1.winRate { return $0.winRate > $1.winRate }
+            return $0.maxDrawdown < $1.maxDrawdown
+        }
+    }
+}
+
+// MARK: - News, predictions, event packets
+
+public enum PredictedDirection: String, Codable, Sendable, CaseIterable, Equatable {
+    case bullish, bearish, neutral
+}
+
+public enum PredictedImpact: String, Codable, Sendable, CaseIterable, Equatable, Comparable {
+    case low, medium, high
+    var rank: Int { self == .low ? 0 : (self == .medium ? 1 : 2) }
+    public static func < (a: PredictedImpact, b: PredictedImpact) -> Bool { a.rank < b.rank }
+}
+
+public struct MovePrediction: Codable, Sendable, Equatable {
+    public var direction: PredictedDirection
+    public var impact: PredictedImpact
+    /// 0...1
+    public var confidence: Double
+    public var rationale: String
+    public var model: String
+
+    public init(direction: PredictedDirection, impact: PredictedImpact, confidence: Double, rationale: String,
+                model: String = "deepseek") {
+        self.direction = direction; self.impact = impact; self.confidence = confidence
+        self.rationale = rationale; self.model = model
+    }
+}
+
+public struct NewsHeadline: Codable, Sendable, Identifiable, Equatable {
+    public var id: String
+    public var title: String
+    public var source: String
+    public var publishedAt: Date
+    public var symbols: [String]
+    public var prediction: MovePrediction?
+
+    public init(id: String, title: String, source: String, publishedAt: Date, symbols: [String],
+                prediction: MovePrediction? = nil) {
+        self.id = id; self.title = title; self.source = source; self.publishedAt = publishedAt
+        self.symbols = symbols; self.prediction = prediction
+    }
+}
+
+/// A self-contained brief about one catalyst, meant to be pasted into any cloud agent.
+public struct EventPacket: Codable, Sendable, Identifiable, Equatable {
+    public var id: String
+    public var createdAt: Date
+    public var symbol: String
+    public var headline: String
+    public var source: String
+    public var prediction: MovePrediction
+    public var indicators: MarketIndicators?
+    public var notes: [String]
+
+    public init(id: String, createdAt: Date, symbol: String, headline: String, source: String,
+                prediction: MovePrediction, indicators: MarketIndicators? = nil, notes: [String] = []) {
+        self.id = id; self.createdAt = createdAt; self.symbol = symbol; self.headline = headline
+        self.source = source; self.prediction = prediction; self.indicators = indicators; self.notes = notes
+    }
+}
+
+public struct AlertTestResult: Codable, Sendable, Equatable {
+    public var delivered: Bool
+    public var message: String
+    public var sentAt: Date?
+
+    public init(delivered: Bool, message: String, sentAt: Date? = nil) {
+        self.delivered = delivered; self.message = message; self.sentAt = sentAt
+    }
+}
+
+// MARK: - Snapshot
+
+public struct MissionControlSnapshot: Sendable, Equatable {
+    public var heartbeats: [MachineHeartbeat]
+    public var indicators: [MarketIndicators]
+    public var positions: [PositionMonitor]
+    public var shadow: [ShadowStrategy]
+    public var headlines: [NewsHeadline]
+    public var packets: [EventPacket]
+    public var fetchedAt: Date
+
+    public init(heartbeats: [MachineHeartbeat] = [], indicators: [MarketIndicators] = [], positions: [PositionMonitor] = [],
+                shadow: [ShadowStrategy] = [], headlines: [NewsHeadline] = [], packets: [EventPacket] = [],
+                fetchedAt: Date = Date()) {
+        self.heartbeats = heartbeats; self.indicators = indicators; self.positions = positions
+        self.shadow = shadow; self.headlines = headlines; self.packets = packets; self.fetchedAt = fetchedAt
+    }
+
+    public static let empty = MissionControlSnapshot(fetchedAt: .distantPast)
+}

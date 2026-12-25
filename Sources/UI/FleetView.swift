@@ -1,0 +1,99 @@
+import SwiftUI
+
+struct FleetView: View {
+    @EnvironmentObject private var store: MissionControlStore
+
+    var body: some View {
+        let fleet = store.fleet
+        TabScroll(tab: .fleet) {
+            leaderCard(fleet).id("leader")
+            AdaptiveGrid {
+                ForEach(fleet.entries) { MachineCard(entry: $0) }
+            }.id("machines")
+            keepaliveCard(fleet).id("keepalive")
+        }
+    }
+
+    private func leaderCard(_ fleet: FleetStatus) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "Failover leader", trailing: store.isDemo ? "DEMO" : "LIVE")
+            HStack(spacing: 10) {
+                Image(systemName: fleet.leader == nil ? "exclamationmark.octagon.fill" : "crown.fill")
+                    .foregroundStyle(fleet.leader == nil ? Alena.red : Alena.green).font(.title2)
+                Text(fleet.leader?.displayName ?? "No leader")
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .foregroundStyle(fleet.leader == nil ? Alena.red : Alena.text)
+            }
+            Text(fleet.chainDescription).font(.system(.footnote, design: .monospaced)).foregroundStyle(Alena.textMuted)
+        }
+        .alenaCard(tint: fleet.leader == nil ? Alena.red : Alena.green)
+    }
+
+    private func keepaliveCard(_ fleet: FleetStatus) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(text: "Market-hours keepalive")
+            ForEach(fleet.entries) { e in
+                HStack {
+                    Text(e.id.displayName).foregroundStyle(Alena.text)
+                    Spacer()
+                    if let k = e.heartbeat?.keepalive { Badge(text: label(k), color: color(k)) }
+                    else { Badge(text: "no data", color: Alena.textDim) }
+                }
+            }
+        }
+        .alenaCard()
+    }
+
+    private func label(_ k: KeepaliveState) -> String {
+        switch k { case .active: return "active"; case .idle: return "idle"; case .offHours: return "off hours"; case .failed: return "failed" }
+    }
+    private func color(_ k: KeepaliveState) -> Color {
+        switch k { case .active: return Alena.green; case .idle: return Alena.cyan; case .offHours: return Alena.textMuted; case .failed: return Alena.red }
+    }
+}
+
+struct MachineCard: View {
+    let entry: FleetEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(entry.id.displayName).font(.headline).foregroundStyle(Alena.text)
+                Spacer()
+                roleBadge
+            }
+            if entry.heartbeat?.gamingMode == true {
+                Label("GAMING.flag set", systemImage: "gamecontroller.fill")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Alena.violet)
+            }
+            if let hb = entry.heartbeat {
+                gauge("CPU", hb.cpuPercent / 100, "\(Int(hb.cpuPercent))%", hb.cpuPercent > 85 ? Alena.red : Alena.cyan)
+                gauge("RAM", hb.ramPercent / 100, "\(Int(hb.ramPercent))%", hb.ramPercent > 90 ? Alena.red : Alena.cyan)
+                gauge("Temp", min(1, hb.tempC / 100), "\(Int(hb.tempC))°C", hb.tempC > 80 ? Alena.red : (hb.tempC > 68 ? Alena.amber : Alena.green))
+                Text("Heartbeat \(Int(entry.age ?? 0))s ago").font(.caption).foregroundStyle(Alena.textDim)
+            } else {
+                Text("No heartbeat received").font(.footnote).foregroundStyle(Alena.textMuted)
+            }
+        }
+        .alenaCard(tint: entry.role == .leader ? Alena.green : nil)
+        .opacity(entry.role == .down ? 0.6 : 1)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var roleBadge: some View {
+        switch entry.role {
+        case .leader: return Badge(text: "Leader", color: Alena.green, filled: true)
+        case .standby: return Badge(text: "Standby", color: Alena.cyan)
+        case .gaming: return Badge(text: "Gaming", color: Alena.violet)
+        case .down: return Badge(text: "Down", color: Alena.red)
+        }
+    }
+
+    private func gauge(_ name: String, _ v: Double, _ text: String, _ c: Color) -> some View {
+        VStack(spacing: 4) {
+            HStack { Text(name).font(.caption).foregroundStyle(Alena.textMuted); Spacer()
+                Text(text).font(.system(.caption, design: .monospaced).weight(.semibold)).foregroundStyle(Alena.text) }
+            Meter(value: v, color: c)
+        }
+    }
+}
