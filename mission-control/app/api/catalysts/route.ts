@@ -1,0 +1,46 @@
+import { NextResponse } from "next/server";
+import { sql } from "@/lib/db";
+import { forwardToGrok } from "@/lib/forward";
+import { bad, guardRead, num, readIngest, str } from "@/lib/http";
+import { buildPacket, packetToMarkdown } from "@/lib/packets";
+
+export const dynamic = "force-dynamic";
+const ALERT_SCORE = 0.7;
+
+/** Ingest a scored headline. Auto-builds an Event Packet; strong catalysts are forwarded to Grok Bot. */
+export async function POST(req: Request) {
+  const r = await readIngest(req);
+  if (r instanceof Response) return r;
+  const b = r.body;
+  const headline = str(b.headline);
+  if (!headline) return bad("headline required");
+  const symbol = str(b.symbol)?.toUpperCase() ?? null;
+  const c = {
+    symbol, headline, source: str(b.source), url: str(b.url), score: num(b.score),
+    predicted_move_pct: num(b.predicted_move_pct), confidence: num(b.confidence),
+    scored_by: str(b.scored_by), rationale: str(b.rationale),
+  };
+  const db = sql();
+  const rows = (await db`
+    INSERT INTO news_catalysts (symbol, headline, source, url, published_at, score, predicted_move_pct, confidence, scored_by, rationale)
+    VALUES (${symbol}, ${headline}, ${c.source}, ${c.url}, COALESCE(${str(b.published_at)}::timestamptz, now()),
+      ${c.score}, ${c.predicted_move_pct}, ${c.confidence}, ${c.scored_by}, ${c.rationale})
+    ON CONFLICT (headline, source) DO NOTHING RETURNING id`) as { id: number }[];
+  if (!rows.length) return NextResponse.json({ ok: true, duplicate: true });
+  const id = rows[0].id;
+  const mk = symbol ? ((await db`SELECT * FROM market_snapshots WHERE symbol = ${symbol}`) as Record<string, unknown>[])[0] : null;
+  const packet = buildPacket({ ...c, id }, mk);
+  await db`INSERT INTO event_packets (catalyst_id, symbol, title, packet_json, packet_md)
+    VALUES (${id}, ${symbol}, ${headline}, ${JSON.stringify(packet)}::jsonb, ${packetToMarkdown(packet)})`;
+  const forwarded = Math.abs(c.score ?? 0) >= ALERT_SCORE ? await forwardToGrok("catalyst", packet) : null;
+  return NextResponse.json({ ok: true, id, forwarded });
+}
+
+export async function GET(req: Request) {
+  const denied = guardRead(req);
+  if (denied) return denied;
+  const sym = new URL(req.url).searchParams.get("symbol")?.toUpperCase() ?? null;
+  const rows = await sql()`SELECT * FROM news_catalysts WHERE (${sym}::text IS NULL OR symbol = ${sym})
+    ORDER BY published_at DESC LIMIT 50`;
+  return NextResponse.json({ catalysts: rows });
+}

@@ -1,0 +1,18 @@
+:root{--bg:#000;--card:#0b0b0d;--line:#1c1c21;--fg:#e8e8ec;--dim:#8a8a94;--ok:#34d399;--warn:#fbbf24;--bad:#f87171;--acc:#60a5fa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:14px}
+h1{font-size:18px;margin:0}h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;overflow-x:auto}
+.chain{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}.arrow{align-self:center;color:var(--dim)}
+.m{flex:1;min-width:150px;border:1px solid var(--line);border-radius:10px;padding:10px}
+.m b{display:block}.leader{border-color:var(--ok)}.gaming{border-color:var(--warn)}.offline{opacity:.5;border-color:var(--bad)}
+.tag{font-size:11px;color:var(--dim)}.leader .tag{color:var(--ok)}.gaming .tag{color:var(--warn)}.offline .tag{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{color:var(--dim);font-weight:500;font-size:12px}
+.up{color:var(--ok)}.down{color:var(--bad)}.bar{position:relative;height:6px;background:var(--line);border-radius:3px;min-width:120px}
+.bar i{position:absolute;top:-3px;width:2px;height:12px;background:var(--fg)}.bar u{position:absolute;inset:0;border-radius:3px;background:linear-gradient(90deg,var(--bad),#333 50%,var(--ok));opacity:.5}
+.pk{border-top:1px solid var(--line);padding:8px 0;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.pk small{color:var(--dim);display:block}.btns{display:flex;gap:6px;flex-shrink:0}
+button{background:#15151a;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+button:active{background:#222}input{background:#0b0b0d;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
+.hd{display:flex;justify-content:space-between;align-items:center}.dim{color:var(--dim)}
