@@ -35,10 +35,10 @@ request during preemption; server fencing is mandatory. External webhooks have
 no fencing support, so receivers should deduplicate events.
 
 ROGSTER checks D:\AI\gen3d\GAMING.flag every 100 ms and before publishing; flag
-presence pauses it on every platform. Heartbeats continue while paused. Keepalive
-runs only for a leased leader during weekday 09:00–16:15 America/New_York, including
-DST handling. Holidays are not excluded. Use a process supervisor to restart the
-daemon after failures; Windows execution-state calls stay on the event-loop thread.
+presence pauses it on every platform. Heartbeats continue every 2 s while paused
+(plus one immediately when the flag flips). The watcher never keeps a machine awake:
+no `caffeinate`, no Windows execution-state calls; sleep is managed by the OS. Use a
+process supervisor to restart the daemon after failures.
 
 ## Positions and alerts
 

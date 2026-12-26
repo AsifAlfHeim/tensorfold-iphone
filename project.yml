@@ -10,6 +10,10 @@ schemes:
         Alena: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - AlenaUITests
 targets:
   Alena:
     type: application
@@ -36,3 +40,19 @@ targets:
       - sdk: SwiftUI.framework
       - sdk: Security.framework
       - sdk: UserNotifications.framework
+  AlenaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Alena
+    settings:
+      base:
+        TEST_TARGET_NAME: Alena
+        PRODUCT_BUNDLE_IDENTIFIER: com.asifalfheim.tensorfold.uitests
+        DEVELOPMENT_TEAM: YSAS3BSKVC
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"

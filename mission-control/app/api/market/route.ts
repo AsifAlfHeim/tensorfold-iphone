@@ -9,13 +9,17 @@ export async function POST(req: Request) {
   const r = await readIngest(req);
   if (r instanceof Response) return r;
   const items = Array.isArray(r.body.snapshots) ? r.body.snapshots : [r.body];
-  const db = sql();
-  let n = 0;
+  if (!items.length) return bad("snapshots must not be empty");
+  // Validate the whole batch before writing so one bad row cannot leave a partial upsert behind.
   for (const s of items) {
     if (!isObj(s)) return bad("snapshot must be an object");
-    const symbol = str(s.symbol)?.toUpperCase();
-    const price = num(s.price);
-    if (!symbol || price === null) return bad("symbol and price required");
+    if (!str(s.symbol) || num(s.price) === null) return bad("symbol and price required");
+  }
+  const db = sql();
+  let n = 0;
+  for (const s of items as Record<string, unknown>[]) {
+    const symbol = str(s.symbol)!.toUpperCase();
+    const price = num(s.price)!;
     await db`
       INSERT INTO market_snapshots (symbol, price, vwap, orb_high, orb_low, ema9, ema20, rvol, atr, regime, updated_at)
       VALUES (${symbol}, ${price}, ${num(s.vwap)}, ${num(s.orb_high)}, ${num(s.orb_low)}, ${num(s.ema9)},

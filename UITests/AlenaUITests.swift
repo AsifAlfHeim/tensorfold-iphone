@@ -1,0 +1,172 @@
+import XCTest
+
+/// End-to-end sweep of Alena on iPhone Duo and iPhone 18 Pro Max simulators (Xcode 27.3 / iOS 27.3 SDK).
+/// Elements are found by accessibility identifier first (`alena.tab.*`) and fall back to visible labels.
+final class AlenaUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    private static let tabs: [(id: String, label: String)] = [
+        ("alena.tab.market", "Market"), ("alena.tab.news", "News"), ("alena.tab.shadow", "Shadow"),
+        ("alena.tab.fleet", "Fleet"), ("alena.tab.settings", "Settings"),
+    ]
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        app = XCUIApplication()
+        app.launchArguments += ["-ui-testing", "-demo-mode"]
+        app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "Alena did not reach the foreground")
+    }
+
+    override func tearDownWithError() throws {
+        if isDuo { XCUIDevice.shared.hinge.angle = Double.pi }
+        XCUIDevice.shared.orientation = .portrait
+        app?.terminate()
+    }
+
+    // MARK: Helpers
+
+    /// iPhone Duo is the only simulator with a working hinge; on Pro Max the window is never wider than ~500 pt in portrait.
+    private var isDuo: Bool {
+        let name = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        return name.localizedCaseInsensitiveContains("Duo")
+    }
+
+    private func element(id: String, label: String) -> XCUIElement {
+        let byID = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        if byID.waitForExistence(timeout: 1) { return byID }
+        let tabButton = app.tabBars.buttons[label]
+        if tabButton.exists { return tabButton }
+        let button = app.buttons[label]
+        if button.waitForExistence(timeout: 2) { return button }
+        return app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    private func openTab(_ id: String, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let tab = element(id: id, label: label)
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing tab \(label)", file: file, line: line)
+        XCTAssertTrue(tab.isHittable, "Tab \(label) is not hittable", file: file, line: line)
+        tab.tap()
+        assertAlive(file: file, line: line)
+    }
+
+    private func assertAlive(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(app.state, .runningForeground, "Alena crashed or left the foreground", file: file, line: line)
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.exists, file: file, line: line)
+        XCTAssertGreaterThan(window.frame.width, 0, file: file, line: line)
+        XCTAssertGreaterThan(app.staticTexts.count + app.buttons.count, 0, "UI is empty", file: file, line: line)
+    }
+
+    private func isSelected(_ id: String, _ label: String) -> Bool {
+        let e = element(id: id, label: label)
+        return e.exists && (e.isSelected || (e.value as? String) == "1")
+    }
+
+    private func tapIfPresent(_ predicate: NSPredicate, limit: Int = 4) {
+        let matches = app.buttons.matching(predicate)
+        for i in 0..<min(matches.count, limit) {
+            let b = matches.element(boundBy: i)
+            guard b.exists, b.isHittable, b.isEnabled else { continue }
+            b.tap()
+            dismissSheets()
+            assertAlive()
+        }
+    }
+
+    /// Share sheets, alerts and the copy confirmation must not strand the sweep.
+    private func dismissSheets() {
+        if app.alerts.firstMatch.waitForExistence(timeout: 0.5) {
+            let a = app.alerts.firstMatch
+            (a.buttons["OK"].exists ? a.buttons["OK"] : a.buttons.firstMatch).tap()
+        }
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Done", "Cancel"])).firstMatch
+        if close.exists && close.isHittable { close.tap() }
+        let other = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if other.otherElements["ActivityListView"].exists { app.swipeDown(velocity: .fast) }
+    }
+
+    private func snapshot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    // MARK: Tests
+
+    func testTabAndButtonSweep() throws {
+        let refresh = NSPredicate(format: "identifier CONTAINS[c] 'refresh' OR label CONTAINS[c] 'Refresh'")
+        let actions = NSPredicate(format: """
+            identifier BEGINSWITH 'alena.' AND NOT identifier BEGINSWITH 'alena.tab.' \
+            OR label CONTAINS[c] 'Copy' OR label CONTAINS[c] 'Export' OR label CONTAINS[c] 'Filter' \
+            OR label CONTAINS[c] 'All' OR label CONTAINS[c] 'Markdown' OR label CONTAINS[c] 'JSON'
+            """)
+        for (id, label) in Self.tabs {
+            openTab(id, label)
+            tapIfPresent(refresh, limit: 1)
+            tapIfPresent(actions)
+            if id == "alena.tab.settings" {
+                // Toggles and pickers in Settings; flip each twice so the persisted state is unchanged.
+                let toggles = app.switches
+                for i in 0..<min(toggles.count, 4) {
+                    let t = toggles.element(boundBy: i)
+                    guard t.exists, t.isHittable, t.isEnabled else { continue }
+                    t.tap(); assertAlive(); t.tap(); assertAlive()
+                }
+                let segments = app.segmentedControls.firstMatch
+                if segments.exists {
+                    for i in 0..<segments.buttons.count where segments.buttons.element(boundBy: i).isHittable {
+                        segments.buttons.element(boundBy: i).tap(); assertAlive()
+                    }
+                }
+                // Return to Demo so the rest of the sweep does not depend on a live endpoint.
+                let demo = app.buttons["Demo"]
+                if demo.exists && demo.isHittable { demo.tap() }
+            }
+            app.swipeUp(); app.swipeDown()
+            assertAlive()
+        }
+    }
+
+    func testDuoPosturesAndPlacePreservation() throws {
+        let duo = isDuo
+        let place = Self.tabs[2] // Shadow: not the default tab, so a reset would be visible
+        openTab(place.id, place.label)
+        XCTAssertTrue(isSelected(place.id, place.label) || app.navigationBars[place.label].exists || app.staticTexts[place.label].exists)
+
+        struct Step { let name: String; let angle: Double; let orientation: UIDeviceOrientation }
+        let steps = [
+            Step(name: "Folded portrait", angle: 0, orientation: .portrait),
+            Step(name: "Unfolded portrait", angle: Double.pi, orientation: .portrait),
+            Step(name: "Unfolded landscape", angle: Double.pi, orientation: .landscapeLeft),
+            Step(name: "Tabletop", angle: Double.pi / 2, orientation: .landscapeLeft),
+            Step(name: "Unfolded portrait (return)", angle: Double.pi, orientation: .portrait),
+        ]
+        var widths: [String: CGFloat] = [:]
+        for s in steps {
+            if duo { XCUIDevice.shared.hinge.angle = s.angle } // radians only
+            XCUIDevice.shared.orientation = s.orientation
+            Thread.sleep(forTimeInterval: 1.5) // let the window resize and the posture settle
+            assertAlive()
+            let frame = app.windows.firstMatch.frame
+            widths[s.name] = frame.width
+            XCTAssertFalse(frame.isEmpty, s.name)
+            let tab = element(id: place.id, label: place.label)
+            XCTAssertTrue(tab.waitForExistence(timeout: 5), "Tab control vanished in \(s.name)")
+            XCTAssertTrue(isSelected(place.id, place.label) || app.staticTexts[place.label].exists,
+                          "Selected place was lost in \(s.name)")
+            snapshot(s.name)
+        }
+
+        guard duo else {
+            // iPhone 18 Pro Max and other slabs: rotation only, no hinge-specific frame checks.
+            return
+        }
+        let folded = widths["Folded portrait"] ?? 0, unfolded = widths["Unfolded portrait"] ?? 0
+        XCTAssertLessThan(folded, 500, "Folded Duo should be compact (466 pt)")
+        XCTAssertGreaterThanOrEqual(unfolded, 500, "Unfolded Duo should be wider than compact (669 pt)")
+        XCTAssertGreaterThan(widths["Unfolded landscape"] ?? 0, unfolded)
+    }
+}

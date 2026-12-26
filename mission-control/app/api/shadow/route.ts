@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
-import { bad, guardRead, num, readIngest, str } from "@/lib/http";
+import { bad, guardRead, isObj, num, readIngest, str } from "@/lib/http";
 import { leaderboardQuery } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -12,9 +12,14 @@ export async function POST(req: Request) {
   const db = sql();
   const { strategy, trade } = r.body as { strategy?: Record<string, unknown>; trade?: Record<string, unknown> };
   if (!strategy && !trade) return bad("strategy or trade required");
+  if (strategy !== undefined && (!isObj(strategy) || !str(strategy.id) || !str(strategy.name)))
+    return bad("strategy.id and strategy.name required");
+  if (trade !== undefined && (!isObj(trade) || !str(trade.strategy_id) || !str(trade.symbol) ||
+      (str(trade.side) !== "long" && str(trade.side) !== "short") || num(trade.entry_price) === null))
+    return bad("trade needs strategy_id, symbol, side, entry_price");
+  // Both halves are validated above, so a bad trade can no longer leave a half-written strategy behind.
   if (strategy) {
     const id = str(strategy.id), name = str(strategy.name);
-    if (!id || !name) return bad("strategy.id and strategy.name required");
     await db`INSERT INTO shadow_strategies (id, name, description, parked, params)
       VALUES (${id}, ${name}, ${str(strategy.description)}, ${strategy.parked !== false}, ${JSON.stringify(strategy.params ?? {})}::jsonb)
       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
