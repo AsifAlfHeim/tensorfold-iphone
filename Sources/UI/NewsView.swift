@@ -3,8 +3,8 @@ import UIKit
 
 struct NewsView: View {
     @EnvironmentObject private var store: MissionControlStore
-    @State private var direction: PredictedDirection?
-    @State private var toast: String?
+    @EnvironmentObject private var ui: UIState
+    private var direction: PredictedDirection? { ui.newsDirection }
 
     private var headlines: [NewsHeadline] {
         store.snapshot.headlines
@@ -16,30 +16,28 @@ struct NewsView: View {
         TabScroll(tab: .news) {
             filterBar.id("filter")
             SectionTitle(text: "Live headlines", trailing: "\(headlines.count)").id("headlines-title")
-            AdaptiveGrid {
-                ForEach(headlines) { HeadlineCard(headline: $0) }
-            }.id("headlines")
+            if headlines.isEmpty {
+                EmptyState(icon: "newspaper", title: direction == nil ? "No headlines yet" : "No \(direction!.rawValue) headlines",
+                           detail: direction == nil ? "Pull to refresh or tap Refresh." : "Try another filter.").id("headlines-empty")
+            } else {
+                AdaptiveGrid {
+                    ForEach(headlines) { HeadlineCard(headline: $0) }
+                }.id("headlines")
+            }
             SectionTitle(text: "Event packets", trailing: "tap to copy").id("packets-title")
+            if store.snapshot.packets.isEmpty {
+                EmptyState(icon: "shippingbox", title: "No event packets yet").id("packets-empty")
+            }
             AdaptiveGrid {
                 ForEach(store.snapshot.packets.sorted { $0.createdAt > $1.createdAt }) { pkt in
                     PacketCard(packet: pkt) { kind, text in
                         UIPasteboard.general.string = text
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        toast = "\(kind) copied · \(pkt.symbol)"
+                        ui.toast("\(kind) copied · \(pkt.symbol)")
                     }
                 }
             }.id("packets")
         }
-        .overlay(alignment: .bottom) {
-            if let toast {
-                Text(toast).font(.footnote.weight(.semibold)).foregroundStyle(.black)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Capsule().fill(Alena.green)).padding(.bottom, 12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .task(id: toast) { try? await Task.sleep(nanoseconds: 1_800_000_000); withAnimation { self.toast = nil } }
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: toast)
     }
 
     private var filterBar: some View {
@@ -52,12 +50,16 @@ struct NewsView: View {
     }
 
     private func chip(_ title: String, _ value: PredictedDirection?) -> some View {
-        Button { direction = value } label: {
-            Text(title).font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14).padding(.vertical, 7)
+        Button { ui.newsDirection = value } label: {
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                .padding(.horizontal, 16).frame(minWidth: 44, minHeight: 44)
                 .foregroundStyle(direction == value ? Color.black : Alena.text)
                 .background(Capsule().fill(direction == value ? Alena.cyan : Alena.cardRaised))
-        }.buttonStyle(.plain)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(direction == value ? .isSelected : [])
+        .accessibilityIdentifier("alena.news.filter.\(value?.rawValue ?? "all")")
     }
 }
 
@@ -78,7 +80,7 @@ struct HeadlineCard: View {
                 if let p = headline.prediction {
                     Badge(text: p.direction.rawValue, color: directionColor(p.direction), filled: true)
                     Badge(text: "\(p.impact.rawValue) impact", color: impactColor(p.impact))
-                    Text(Fmt.percent(p.confidence)).font(.caption.monospaced()).foregroundStyle(Alena.textMuted)
+                    Text(Fmt.percent(p.confidence)).font(.caption.monospaced().monospacedDigit()).lineLimit(1).foregroundStyle(Alena.textMuted)
                 } else {
                     Badge(text: "awaiting prediction", color: Alena.textDim)
                 }
@@ -88,9 +90,10 @@ struct HeadlineCard: View {
             }
             HStack {
                 Text(headline.symbols.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(Alena.cyan)
-                Spacer()
+                    .lineLimit(1)
+                Spacer(minLength: 8)
                 Text("\(headline.source) · \(headline.publishedAt.formatted(.relative(presentation: .numeric)))")
-                    .font(.caption).foregroundStyle(Alena.textDim)
+                    .font(.caption).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
         .alenaCard()
@@ -100,6 +103,7 @@ struct HeadlineCard: View {
 struct PacketCard: View {
     let packet: EventPacket
     let copy: (String, String) -> Void
+    @State private var copied: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -107,23 +111,33 @@ struct PacketCard: View {
                 Text(packet.symbol).font(.headline).foregroundStyle(Alena.text)
                 Badge(text: packet.prediction.direction.rawValue, color: directionColor(packet.prediction.direction))
                 Spacer()
-                Text(packet.createdAt.shortClock).font(.caption).foregroundStyle(Alena.textDim)
+                Text(packet.createdAt.shortClock).font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1)
             }
             Text(packet.headline).font(.footnote).foregroundStyle(Alena.textMuted).lineLimit(3)
             HStack(spacing: 10) {
-                copyButton("Copy Markdown", "doc.plaintext") { copy("Markdown", packet.markdown()) }
-                copyButton("Copy JSON", "curlybraces") { copy("JSON", packet.jsonString()) }
+                copyButton("Markdown", "Copy Markdown", "doc.plaintext", id: "md") { copy("Markdown", packet.markdown()) }
+                copyButton("JSON", "Copy JSON", "curlybraces", id: "json") { copy("JSON", packet.jsonString()) }
             }
         }
         .alenaCard()
     }
 
-    private func copyButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon).font(.footnote.weight(.semibold))
-                .frame(maxWidth: .infinity).padding(.vertical, 9)
-                .foregroundStyle(Alena.cyan)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cyan.opacity(0.14)))
-        }.buttonStyle(.plain)
+    private func copyButton(_ kind: String, _ title: String, _ icon: String, id: String, action: @escaping () -> Void) -> some View {
+        let done = copied == kind
+        return Button {
+            action()
+            withAnimation(.easeOut(duration: 0.15)) { copied = kind }
+            Task { try? await Task.sleep(nanoseconds: 1_500_000_000); withAnimation { if copied == kind { copied = nil } } }
+        } label: {
+            Label(done ? "Copied" : title, systemImage: done ? "checkmark" : icon)
+                .font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(done ? Alena.green : Alena.cyan)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill((done ? Alena.green : Alena.cyan).opacity(0.14)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("alena.action.copy.\(packet.id).\(id)")
     }
 }

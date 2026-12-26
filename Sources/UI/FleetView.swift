@@ -22,9 +22,11 @@ struct FleetView: View {
                     .foregroundStyle(fleet.leader == nil ? Alena.red : Alena.green).font(.title2)
                 Text(fleet.leader?.displayName ?? "No leader")
                     .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.6)
                     .foregroundStyle(fleet.leader == nil ? Alena.red : Alena.text)
             }
             Text(fleet.chainDescription).font(.system(.footnote, design: .monospaced)).foregroundStyle(Alena.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .alenaCard(tint: fleet.leader == nil ? Alena.red : Alena.green)
     }
@@ -34,8 +36,8 @@ struct FleetView: View {
             SectionTitle(text: "Market-hours keepalive")
             ForEach(fleet.entries) { e in
                 HStack {
-                    Text(e.id.displayName).foregroundStyle(Alena.text)
-                    Spacer()
+                    Text(e.id.displayName).foregroundStyle(Alena.text).lineLimit(1)
+                    Spacer(minLength: 8)
                     if let k = e.heartbeat?.keepalive { Badge(text: label(k), color: color(k)) }
                     else { Badge(text: "no data", color: Alena.textDim) }
                 }
@@ -58,8 +60,8 @@ struct MachineCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(entry.id.displayName).font(.headline).foregroundStyle(Alena.text)
-                Spacer()
+                Text(entry.id.displayName).font(.headline).foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
                 roleBadge
             }
             if entry.heartbeat?.gamingMode == true {
@@ -70,13 +72,13 @@ struct MachineCard: View {
                 gauge("CPU", hb.cpuPercent / 100, "\(Int(hb.cpuPercent))%", hb.cpuPercent > 85 ? Alena.red : Alena.cyan)
                 gauge("RAM", hb.ramPercent / 100, "\(Int(hb.ramPercent))%", hb.ramPercent > 90 ? Alena.red : Alena.cyan)
                 gauge("Temp", min(1, hb.tempC / 100), "\(Int(hb.tempC))°C", hb.tempC > 80 ? Alena.red : (hb.tempC > 68 ? Alena.amber : Alena.green))
-                Text("Heartbeat \(Int(entry.age ?? 0))s ago").font(.caption).foregroundStyle(Alena.textDim)
+                Text("Heartbeat \(Int(entry.age ?? 0))s ago").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
             } else {
                 Text("No heartbeat received").font(.footnote).foregroundStyle(Alena.textMuted)
             }
         }
         .alenaCard(tint: entry.role == .leader ? Alena.green : nil)
-        .opacity(entry.role == .down ? 0.6 : 1)
+        .opacity(entry.role == .down ? 0.75 : 1)
         .accessibilityElement(children: .combine)
     }
 
@@ -92,7 +94,7 @@ struct MachineCard: View {
     private func gauge(_ name: String, _ v: Double, _ text: String, _ c: Color) -> some View {
         VStack(spacing: 4) {
             HStack { Text(name).font(.caption).foregroundStyle(Alena.textMuted); Spacer()
-                Text(text).font(.system(.caption, design: .monospaced).weight(.semibold)).foregroundStyle(Alena.text) }
+                Text(text).font(.system(.caption, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(Alena.text) }
             Meter(value: v, color: c)
         }
     }
