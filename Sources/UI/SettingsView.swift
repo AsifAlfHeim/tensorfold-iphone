@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject private var store: MissionControlStore
@@ -60,15 +61,24 @@ struct SettingsView: View {
                 }
                 if store.pushState.needsPermissionPrompt {
                     Button {
-                        AlenaPushBridge.shared.requestAuthorization()
+                        AlenaPushBridge.shared.requestAuthorization(store: store)
                     } label: {
-                        Text("Enable Push Notifications")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .foregroundStyle(Alena.cyan)
-                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Alena.cyan.opacity(0.6), lineWidth: 1))
+                        pushActionLabel("Enable Push Notifications")
                     }.buttonStyle(.plain)
+                }
+                if store.pushState == .denied {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    } label: {
+                        pushActionLabel("Open iOS Settings")
+                    }.buttonStyle(.plain)
+                }
+                if case .failed = store.pushState {
+                    retryPushButton
+                } else if store.pushState == .awaitingToken {
+                    retryPushButton
                 }
                 Button { Task { await store.sendTestAlert() } } label: {
                     HStack {
@@ -87,6 +97,30 @@ struct SettingsView: View {
             Text("Alena").font(.caption).foregroundStyle(Alena.textDim).id("about")
         }
         .onAppear { if !loaded { apiKey = store.apiKey; endpoint = store.settings.endpoint; loaded = true } }
+    }
+
+    private var retryPushButton: some View {
+        Button {
+            AlenaPushBridge.shared.requestAuthorization(store: store)
+            Task { await store.syncDeviceRegistrationIfNeeded() }
+        } label: {
+            pushActionLabel("Retry Push Registration")
+        }.buttonStyle(.plain)
+    }
+
+    /// Outlined pill whose whole area is tappable (a plain stroke leaves the interior hit-test transparent).
+    private func pushActionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .foregroundStyle(Alena.cyan)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Alena.cyan.opacity(0.12))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Alena.cyan.opacity(0.6), lineWidth: 1))
+            )
+            .contentShape(Rectangle())
     }
 
     private var pushDotColor: Color {

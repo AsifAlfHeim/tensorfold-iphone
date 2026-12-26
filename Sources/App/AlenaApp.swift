@@ -51,7 +51,28 @@ final class AlenaPushBridge {
         }
     }
 
-    func requestAuthorization() {
+    func requestAuthorization(store passedStore: MissionControlStore? = nil) {
+        if let passedStore {
+            self.store = passedStore
+        }
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch settings.authorizationStatus {
+                case .denied:
+                    self.store?.updatePushAuthorization(granted: false, denied: true)
+                case .authorized, .provisional, .ephemeral:
+                    self.store?.updatePushAuthorization(granted: true, denied: false)
+                    UIApplication.shared.registerForRemoteNotifications()
+                    await self.store?.syncDeviceRegistrationIfNeeded()
+                default:
+                    self.promptForAuthorization()
+                }
+            }
+        }
+    }
+
+    private func promptForAuthorization() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, error in
             Task { @MainActor [weak self] in
                 guard let self, let store = self.store else { return }
@@ -59,9 +80,11 @@ final class AlenaPushBridge {
                     store.handlePushRegistrationError(error.localizedDescription)
                     return
                 }
+                // A refusal comes back as granted == false with no error; surface it as denied.
                 store.updatePushAuthorization(granted: granted, denied: !granted)
                 if granted {
                     UIApplication.shared.registerForRemoteNotifications()
+                    await store.syncDeviceRegistrationIfNeeded()
                 }
             }
         }
