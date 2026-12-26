@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Combine)
 import Combine
+#endif
 
 public enum DataMode: String, Codable, Sendable, CaseIterable { case live, demo }
 
@@ -30,7 +32,21 @@ public final class MissionControlStore: ObservableObject {
     @Published public private(set) var isSendingAlert = false
     @Published public private(set) var pushState: PushRegistrationState = .unknown
     @Published public private(set) var deviceToken: String?
-    @Published public var settings: MissionControlSettings { didSet { persistSettings(); if oldValue != settings { restartPolling() } } }
+    /// When the last successful refresh landed (nil until one succeeds in the current mode).
+    @Published public private(set) var lastSuccessAt: Date?
+    @Published public var settings: MissionControlSettings {
+        didSet {
+            persistSettings()
+            guard oldValue != settings else { return }
+            if oldValue.usesLive != settings.usesLive || oldValue.endpoint != settings.endpoint { modeDidChange() }
+            restartPolling()
+        }
+    }
+    /// Bumped on every mode/endpoint/key change so a response from the previous service can never land.
+    private var generation = 0
+    private var refreshTask: Task<Void, Never>?
+    /// True when an error is showing over previously loaded data (offline/stale banner, not a blank screen).
+    public var isShowingStaleData: Bool { lastError != nil && !snapshot.heartbeats.isEmpty }
 
     private let defaults: UserDefaults
     private let secrets: SecretStore
@@ -63,7 +79,7 @@ public final class MissionControlStore: ObservableObject {
 
     public var apiKey: String { secrets.read() ?? "" }
     public func setAPIKey(_ key: String) {
-        do { try secrets.write(key.isEmpty ? nil : key); lastError = nil }
+        do { try secrets.write(key.isEmpty ? nil : key); generation += 1; refreshTask?.cancel(); lastError = nil }
         catch { lastError = error.localizedDescription }
         restartPolling()
     }
@@ -77,17 +93,37 @@ public final class MissionControlStore: ObservableObject {
 
     // MARK: Refresh + polling
 
+    private func modeDidChange() {
+        generation += 1
+        refreshTask?.cancel(); refreshTask = nil
+        isRefreshing = false
+        // Errors belong to the old mode; never carry a live failure into demo or vice versa.
+        lastError = nil; alertStatus = nil; lastSuccessAt = nil
+    }
+
+    /// Coalesces: a refresh while one is in flight for the same mode awaits it instead of starting another.
     public func refresh() async {
-        guard !isRefreshing else { return }
+        if let running = refreshTask { await running.value; return }
+        let gen = generation
+        let task = Task<Void, Never> { [weak self] in await self?.performRefresh(generation: gen) }
+        refreshTask = task
         isRefreshing = true
-        defer { isRefreshing = false }
+        await task.value
+        if generation == gen { refreshTask = nil; isRefreshing = false }
+    }
+
+    private func performRefresh(generation gen: Int) async {
         do {
             let svc = try makeService(settings, apiKey)
-            snapshot = try await svc.snapshot(now: clock())
+            let snap = try await svc.snapshot(now: clock())
+            guard gen == generation, !Task.isCancelled else { return }
+            snapshot = snap
             lastError = nil
+            lastSuccessAt = clock()
         } catch is CancellationError {
             return
         } catch {
+            guard gen == generation else { return }
             // Keep the last good data on screen and say what went wrong.
             lastError = error.localizedDescription
         }
@@ -105,7 +141,10 @@ public final class MissionControlStore: ObservableObject {
         }
     }
 
-    public func stopPolling() { pollTask?.cancel(); pollTask = nil }
+    public func stopPolling() {
+        pollTask?.cancel(); pollTask = nil
+        refreshTask?.cancel(); refreshTask = nil; isRefreshing = false
+    }
 
     private func restartPolling() {
         guard pollTask != nil else { return }
@@ -128,6 +167,15 @@ public final class MissionControlStore: ObservableObject {
 
     // MARK: Native APNs push registration
 
+    /// Maps a platform authorization status (UNAuthorizationStatus raw meaning) onto the push state.
+    public func updatePushAuthorization(_ status: PushAuthorizationStatus) {
+        switch status {
+        case .authorized, .provisional, .ephemeral: updatePushAuthorization(granted: true, denied: false)
+        case .denied: updatePushAuthorization(granted: false, denied: true)
+        case .notDetermined: updatePushAuthorization(granted: false, denied: false)
+        }
+    }
+
     public func updatePushAuthorization(granted: Bool, denied: Bool) {
         if denied {
             pushState = .denied
@@ -149,7 +197,7 @@ public final class MissionControlStore: ObservableObject {
         defaults.set(hex, forKey: Self.deviceTokenKey)
         defaults.set(environment.rawValue, forKey: Self.deviceEnvKey)
         if let label { defaults.set(label, forKey: Self.deviceLabelKey) }
-        Task { await syncDeviceRegistrationIfNeeded() }
+        Task { [weak self] in await self?.syncDeviceRegistrationIfNeeded() }
     }
 
     public func handlePushRegistrationError(_ message: String) {
@@ -159,7 +207,8 @@ public final class MissionControlStore: ObservableObject {
     public func syncDeviceRegistrationIfNeeded() async {
         guard let token = deviceToken, !token.isEmpty else { return }
         guard settings.usesLive, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            pushState = .awaitingToken
+            // Demo mode or no key: the token is kept and synced once live settings exist.
+            if !pushState.isRegistered { pushState = .awaitingToken }
             return
         }
         do {
@@ -170,6 +219,8 @@ public final class MissionControlStore: ObservableObject {
             } else {
                 pushState = .failed("Server did not confirm registration")
             }
+        } catch is CancellationError {
+            return
         } catch {
             pushState = .failed(error.localizedDescription)
         }

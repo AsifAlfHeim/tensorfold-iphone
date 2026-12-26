@@ -82,3 +82,18 @@ public enum PushRegistrationState: Equatable, Sendable {
         }
     }
 }
+
+/// Platform-neutral mirror of UNAuthorizationStatus so the store stays testable on macOS.
+public enum PushAuthorizationStatus: String, Sendable, Equatable, CaseIterable {
+    case notDetermined, denied, authorized, provisional, ephemeral
+}
+
+/// Launch arguments XCUITests pass. Production launches carry none of these and are unchanged.
+public struct LaunchConfiguration: Sendable, Equatable {
+    public var isUITesting: Bool
+    public var forceDemo: Bool
+    public init(arguments: [String] = ProcessInfo.processInfo.arguments) {
+        isUITesting = arguments.contains("-ui-testing")
+        forceDemo = isUITesting || arguments.contains("-demo-mode")
+    }
+}
