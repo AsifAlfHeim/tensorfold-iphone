@@ -20,7 +20,7 @@ final class AlenaUITests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        if isDuo { XCUIDevice.shared.hinge.angle = Double.pi }
+        if isDuo { XCUIDevice.shared.hinge?.angle = Double.pi }
         XCUIDevice.shared.orientation = .portrait
         app?.terminate()
     }
