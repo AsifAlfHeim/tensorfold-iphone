@@ -14,7 +14,7 @@ struct ShadowLabView: View {
                 EmptyState(icon: "square.stack.3d.up", title: "No shadow strategies reporting",
                            detail: "Strategies appear here once the shadow runner posts results.").id("empty")
             } else {
-                AdaptiveGrid(columns: min(layout.posture.columns, max(1, ranked.count))) {
+                AdaptiveGrid(columns: min(layout.posture.columns, 2, max(1, ranked.count))) {
                     ForEach(Array(ranked.enumerated()), id: \.element.id) { idx, s in
                         StrategyCard(rank: idx + 1, strategy: s, expanded: ui.expandedStrategies.contains(s.id)) {
                             withAnimation(.easeOut(duration: 0.2)) {
