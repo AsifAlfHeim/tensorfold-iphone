@@ -72,8 +72,23 @@ public extension MissionControlService {
     /// Fetches every endpoint concurrently. Throws the first failure so the caller keeps its previous data.
     func snapshot(now: Date = Date()) async throws -> MissionControlSnapshot {
         async let h = heartbeats(), m = market(), p = positions(), s = shadow(), c = catalysts(), k = packets()
-        return try await MissionControlSnapshot(heartbeats: h, indicators: m, positions: p, shadow: s,
-                                                headlines: c, packets: k, fetchedAt: now)
+        let snap = try await MissionControlSnapshot(heartbeats: h, indicators: m, positions: p, shadow: s,
+                                                    headlines: c, packets: k, fetchedAt: now)
+        return snap.fillingPositionPrices()
+    }
+}
+
+public extension MissionControlSnapshot {
+    /// Live position rows carry no last price; use the latest market snapshot for the same symbol.
+    func fillingPositionPrices() -> MissionControlSnapshot {
+        var out = self
+        let prices = Dictionary(indicators.map { ($0.symbol.uppercased(), $0.price) }, uniquingKeysWith: { a, _ in a })
+        out.positions = positions.map { p in
+            guard !p.lastIsLive, let px = prices[p.symbol.uppercased()] else { return p }
+            var q = p; q.last = px; q.lastIsLive = true
+            return q
+        }
+        return out
     }
 }
 
@@ -123,32 +138,63 @@ public struct MissionControlClient: MissionControlService {
     }
 
     /// Endpoints may return a bare array or `{ "<key>": [...] }`; both are accepted.
-    private func list<T: Decodable>(_ path: String, key: String, as: T.Type) async throws -> [T] {
+    private func list<T: Decodable>(_ path: String, keys: [String], as: T.Type) async throws -> [T] {
         let data = try await send(request(path: path))
-        return try Self.decodeList(data, key: key)
+        return try Self.decodeList(data, keys: keys)
     }
 
     static func decodeList<T: Decodable>(_ data: Data, key: String) throws -> [T] {
+        try decodeList(data, keys: [key])
+    }
+
+    /// Accepts a bare array or an object wrapping the array under any of keys (the live API uses
+    /// machines, snapshots, positions, leaderboard, catalysts, packets).
+    static func decodeList<T: Decodable>(_ data: Data, keys: [String]) throws -> [T] {
         let dec = MissionControlCoding.decoder()
         do {
-            if let arr = try? dec.decode([T].self, from: data) { return arr }
-            guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any], let inner = obj[key] else {
-                throw MissionControlError.decoding("expected an array or an object with \"\(key)\"")
+            let top = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+            if top is [Any] {
+                return try dec.decode([T].self, from: data)
+            }
+            guard let obj = top as? [String: Any] else {
+                throw MissionControlError.decoding("expected an array or an object")
+            }
+            guard let key = keys.first(where: { obj[$0] != nil }) else {
+                throw MissionControlError.decoding("missing list; expected one of: " + keys.joined(separator: ", "))
+            }
+            if obj[key] is NSNull { return [] }
+            guard let inner = obj[key] as? [Any] else {
+                throw MissionControlError.decoding("\"\(key)\" is not an array")
             }
             return try dec.decode([T].self, from: JSONSerialization.data(withJSONObject: inner))
         } catch let e as MissionControlError {
             throw e
         } catch {
-            throw MissionControlError.decoding(String(String(describing: error).prefix(160)))
+            throw MissionControlError.decoding(describe(error))
         }
     }
 
-    public func heartbeats() async throws -> [MachineHeartbeat] { try await list("/api/heartbeat", key: "machines", as: MachineHeartbeat.self) }
-    public func market() async throws -> [MarketIndicators] { try await list("/api/market", key: "indicators", as: MarketIndicators.self) }
-    public func positions() async throws -> [PositionMonitor] { try await list("/api/positions", key: "positions", as: PositionMonitor.self) }
-    public func shadow() async throws -> [ShadowStrategy] { try await list("/api/shadow", key: "strategies", as: ShadowStrategy.self) }
-    public func catalysts() async throws -> [NewsHeadline] { try await list("/api/catalysts", key: "headlines", as: NewsHeadline.self) }
-    public func packets() async throws -> [EventPacket] { try await list("/api/packets", key: "packets", as: EventPacket.self) }
+    /// Human-readable DecodingError with its coding path.
+    static func describe(_ error: Error) -> String {
+        func path(_ ctx: DecodingError.Context) -> String {
+            let p = ctx.codingPath.map { $0.intValue.map { "[\($0)]" } ?? $0.stringValue }.joined(separator: ".")
+            return p.isEmpty ? "" : " at \(p)"
+        }
+        switch error {
+        case DecodingError.keyNotFound(let k, let ctx): return "Key '\(k.stringValue)' not found\(path(ctx))"
+        case DecodingError.typeMismatch(_, let ctx): return "Type mismatch\(path(ctx)): \(ctx.debugDescription)"
+        case DecodingError.valueNotFound(_, let ctx): return "Value missing\(path(ctx))"
+        case DecodingError.dataCorrupted(let ctx): return "Bad value\(path(ctx)): \(ctx.debugDescription)"
+        default: return String(String(describing: error).prefix(160))
+        }
+    }
+
+    public func heartbeats() async throws -> [MachineHeartbeat] { try await list("/api/heartbeat", keys: ["machines", "heartbeats"], as: MachineHeartbeat.self) }
+    public func market() async throws -> [MarketIndicators] { try await list("/api/market", keys: ["snapshots", "indicators", "market"], as: MarketIndicators.self) }
+    public func positions() async throws -> [PositionMonitor] { try await list("/api/positions", keys: ["positions"], as: PositionMonitor.self) }
+    public func shadow() async throws -> [ShadowStrategy] { try await list("/api/shadow", keys: ["leaderboard", "strategies"], as: ShadowStrategy.self) }
+    public func catalysts() async throws -> [NewsHeadline] { try await list("/api/catalysts", keys: ["catalysts", "headlines"], as: NewsHeadline.self) }
+    public func packets() async throws -> [EventPacket] { try await list("/api/packets", keys: ["packets"], as: EventPacket.self) }
 
     /// POSTs `/api/alerts/test`: the server pushes a real webhook alert to the configured channel.
     public func sendTestAlert() async throws -> AlertTestResult {

@@ -41,7 +41,7 @@ struct StrategyCard: View {
             HStack(spacing: 14) {
                 stat("Win rate", Fmt.percent(s.winRate), s.winRate >= 0.5 ? Alena.green : Alena.amber)
                 stat("Max DD", "-$\(Int(s.maxDrawdown))", Alena.red)
-                stat("Trades", "\(s.trades.count)", Alena.text)
+                stat("Trades", "\(s.tradeCount)", Alena.text)
             }
             Button(action: toggle) {
                 HStack {

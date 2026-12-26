@@ -168,6 +168,8 @@ public struct PositionMonitor: Codable, Sendable, Identifiable, Equatable {
     public var last: Double
     public var target: Double
     public var stop: Double
+    /// False when the server row had no last price (live position_monitors has none); filled from the market snapshot.
+    public var lastIsLive: Bool = true
 
     public init(id: String, symbol: String, side: PositionSide, quantity: Double, entry: Double, last: Double,
                 target: Double, stop: Double) {
@@ -223,6 +225,9 @@ public struct ShadowStrategy: Codable, Sendable, Identifiable, Equatable {
     /// Peak-to-trough in dollars, reported as a positive number.
     public var maxDrawdown: Double
     public var trades: [ShadowTrade]
+    /// Live leaderboard reports only a closed-trade count (no trade list).
+    public var reportedTradeCount: Int? = nil
+    public var tradeCount: Int { reportedTradeCount ?? trades.count }
 
     public init(id: String, name: String, summary: String, virtualPnL: Double, winRate: Double, maxDrawdown: Double,
                 trades: [ShadowTrade]) {
