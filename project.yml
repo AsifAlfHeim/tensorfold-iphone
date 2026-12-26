@@ -36,6 +36,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         DEAD_CODE_STRIPPING: YES
+        ALWAYS_SEARCH_USER_PATHS: NO
     dependencies:
       - sdk: SwiftUI.framework
       - sdk: Security.framework
@@ -50,7 +51,9 @@ targets:
       - target: Alena
     settings:
       base:
+        PRODUCT_NAME: AlenaUITests
         TEST_TARGET_NAME: Alena
+        ALWAYS_SEARCH_USER_PATHS: NO
         PRODUCT_BUNDLE_IDENTIFIER: com.asifalfheim.tensorfold.uitests
         DEVELOPMENT_TEAM: YSAS3BSKVC
         GENERATE_INFOPLIST_FILE: YES
