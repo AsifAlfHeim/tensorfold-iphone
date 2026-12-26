@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sendApnsAlert } from "@/lib/apns";
 import { sql } from "@/lib/db";
 import { bad, guardRead, num, readIngest, str } from "@/lib/http";
 
@@ -22,6 +23,15 @@ export async function POST(req: Request) {
   if (status !== "open") {
     await db`UPDATE position_monitors SET status = ${status}, updated_at = now()
              WHERE symbol = ${symbol} AND side = ${side} AND status = 'open'`;
+    if (status === "stopped" || status === "target_hit") {
+      const label = status === "target_hit" ? "Target Hit" : "Stop Triggered";
+      await sendApnsAlert({
+        title: `Alena ${label}: ${symbol}`,
+        body: `${symbol} (${side}, qty ${qty}) marked ${status}.`,
+        sound: "default",
+        data: { event_type: "position", symbol, side, status },
+      }).catch(() => null);
+    }
     return NextResponse.json({ ok: true, closed: true });
   }
   await db`

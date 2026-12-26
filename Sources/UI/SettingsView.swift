@@ -30,7 +30,10 @@ struct SettingsView: View {
                 Button("Save & connect") {
                     store.setAPIKey(apiKey)
                     store.settings.endpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-                    Task { await store.refresh() }
+                    Task {
+                        await store.refresh()
+                        await store.syncDeviceRegistrationIfNeeded()
+                    }
                 }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Alena.cyan)
                 Text("Plain public HTTPS. No VPN or Tailscale needed, so it works on any Wi-Fi.")
@@ -47,6 +50,26 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "Alerts")
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(pushDotColor)
+                        .frame(width: 8, height: 8)
+                    Text(store.pushState.label)
+                        .font(.footnote)
+                        .foregroundStyle(Alena.text)
+                }
+                if store.pushState.needsPermissionPrompt {
+                    Button {
+                        AlenaPushBridge.shared.requestAuthorization()
+                    } label: {
+                        Text("Enable Push Notifications")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .foregroundStyle(Alena.cyan)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Alena.cyan.opacity(0.6), lineWidth: 1))
+                    }.buttonStyle(.plain)
+                }
                 Button { Task { await store.sendTestAlert() } } label: {
                     HStack {
                         if store.isSendingAlert { ProgressView().tint(.black) }
@@ -64,6 +87,14 @@ struct SettingsView: View {
             Text("Alena").font(.caption).foregroundStyle(Alena.textDim).id("about")
         }
         .onAppear { if !loaded { apiKey = store.apiKey; endpoint = store.settings.endpoint; loaded = true } }
+    }
+
+    private var pushDotColor: Color {
+        switch store.pushState {
+        case .registered: return Alena.green
+        case .denied, .failed: return Alena.red
+        default: return Alena.amber
+        }
     }
 
     private func field(_ placeholder: String, text: Binding<String>) -> some View {

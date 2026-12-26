@@ -28,6 +28,8 @@ public final class MissionControlStore: ObservableObject {
     @Published public private(set) var isRefreshing = false
     @Published public private(set) var alertStatus: String?
     @Published public private(set) var isSendingAlert = false
+    @Published public private(set) var pushState: PushRegistrationState = .unknown
+    @Published public private(set) var deviceToken: String?
     @Published public var settings: MissionControlSettings { didSet { persistSettings(); if oldValue != settings { restartPolling() } } }
 
     private let defaults: UserDefaults
@@ -36,6 +38,11 @@ public final class MissionControlStore: ObservableObject {
     private let clock: @Sendable () -> Date
     private var pollTask: Task<Void, Never>?
     private static let settingsKey = "alena.missioncontrol.settings"
+    private static let deviceTokenKey = "alena.apns.deviceToken"
+    private static let deviceEnvKey = "alena.apns.environment"
+    private static let deviceLabelKey = "alena.apns.label"
+    private var deviceEnvironment: APNsEnvironment = .production
+    private var deviceLabel: String?
 
     public init(defaults: UserDefaults = .standard, secrets: SecretStore = KeychainSecretStore(),
                 clock: @escaping @Sendable () -> Date = { Date() },
@@ -43,6 +50,11 @@ public final class MissionControlStore: ObservableObject {
         self.defaults = defaults; self.secrets = secrets; self.makeService = makeService; self.clock = clock
         if let d = defaults.data(forKey: Self.settingsKey),
            let s = try? JSONDecoder().decode(MissionControlSettings.self, from: d) { settings = s } else { settings = .default }
+        self.deviceToken = defaults.string(forKey: Self.deviceTokenKey)
+        if let rawEnv = defaults.string(forKey: Self.deviceEnvKey), let env = APNsEnvironment(rawValue: rawEnv) {
+            self.deviceEnvironment = env
+        }
+        self.deviceLabel = defaults.string(forKey: Self.deviceLabelKey)
     }
 
     public nonisolated static let defaultFactory: ServiceFactory = { settings, key in
@@ -111,6 +123,55 @@ public final class MissionControlStore: ObservableObject {
             alertStatus = (r.delivered ? "Sent: " : "Not delivered: ") + r.message
         } catch {
             alertStatus = "Failed: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: Native APNs push registration
+
+    public func updatePushAuthorization(granted: Bool, denied: Bool) {
+        if denied {
+            pushState = .denied
+        } else if !granted {
+            pushState = .notAuthorized
+        } else if let token = deviceToken, !token.isEmpty {
+            if !pushState.isRegistered { pushState = .awaitingToken }
+        } else {
+            pushState = .awaitingToken
+        }
+    }
+
+    public func handleDeviceToken(_ data: Data, environment: APNsEnvironment = .production, label: String? = nil) {
+        let hex = APNsTokenEncoding.hexString(from: data)
+        guard !hex.isEmpty else { return }
+        deviceToken = hex
+        deviceEnvironment = environment
+        deviceLabel = label
+        defaults.set(hex, forKey: Self.deviceTokenKey)
+        defaults.set(environment.rawValue, forKey: Self.deviceEnvKey)
+        if let label { defaults.set(label, forKey: Self.deviceLabelKey) }
+        Task { await syncDeviceRegistrationIfNeeded() }
+    }
+
+    public func handlePushRegistrationError(_ message: String) {
+        pushState = .failed(message)
+    }
+
+    public func syncDeviceRegistrationIfNeeded() async {
+        guard let token = deviceToken, !token.isEmpty else { return }
+        guard settings.usesLive, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            pushState = .awaitingToken
+            return
+        }
+        do {
+            let svc = try makeService(settings, apiKey)
+            let res = try await svc.registerDevice(token: token, environment: deviceEnvironment, label: deviceLabel)
+            if res.ok && res.registered {
+                pushState = .registered(tokenPrefix: res.tokenPrefix ?? String(token.prefix(8)))
+            } else {
+                pushState = .failed("Server did not confirm registration")
+            }
+        } catch {
+            pushState = .failed(error.localizedDescription)
         }
     }
 }

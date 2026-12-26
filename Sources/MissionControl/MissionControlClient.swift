@@ -66,9 +66,14 @@ public protocol MissionControlService: Sendable {
     func catalysts() async throws -> [NewsHeadline]
     func packets() async throws -> [EventPacket]
     func sendTestAlert() async throws -> AlertTestResult
+    func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult
 }
 
 public extension MissionControlService {
+    func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
+        DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
+    }
+
     /// Fetches every endpoint concurrently. Throws the first failure so the caller keeps its previous data.
     func snapshot(now: Date = Date()) async throws -> MissionControlSnapshot {
         async let h = heartbeats(), m = market(), p = positions(), s = shadow(), c = catalysts(), k = packets()
@@ -204,5 +209,15 @@ public struct MissionControlClient: MissionControlService {
         if let r = try? MissionControlCoding.decoder().decode(AlertTestResult.self, from: data) { return r }
         // A 2xx with an unrecognised body still means the server accepted the request.
         return AlertTestResult(delivered: true, message: "Server accepted the test alert.", sentAt: Date())
+    }
+
+    /// POSTs `/api/devices` to upsert this device's APNs token on Mission Control.
+    public func registerDevice(token: String, environment: APNsEnvironment = .production, label: String? = nil) async throws -> DeviceRegistrationResult {
+        var req = request(path: "/api/devices", method: "POST")
+        let payload = DeviceRegistrationPayload(deviceToken: token, environment: environment, label: label)
+        req.httpBody = try MissionControlCoding.encoder().encode(payload)
+        let data = try await send(req)
+        if let r = try? MissionControlCoding.decoder().decode(DeviceRegistrationResult.self, from: data) { return r }
+        return DeviceRegistrationResult(ok: true, registered: true, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
     }
 }

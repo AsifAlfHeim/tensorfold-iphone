@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sendApnsAlert } from "@/lib/apns";
 import { sql } from "@/lib/db";
 import { forwardToGrok } from "@/lib/forward";
 import { bad, guardRead, num, readIngest, str } from "@/lib/http";
@@ -7,7 +8,7 @@ import { buildPacket, packetToMarkdown } from "@/lib/packets";
 export const dynamic = "force-dynamic";
 const ALERT_SCORE = 0.7;
 
-/** Ingest a scored headline. Auto-builds an Event Packet; strong catalysts are forwarded to Grok Bot. */
+/** Ingest a scored headline. Auto-builds an Event Packet; strong catalysts are forwarded to Grok Bot + APNs. */
 export async function POST(req: Request) {
   const r = await readIngest(req);
   if (r instanceof Response) return r;
@@ -32,8 +33,21 @@ export async function POST(req: Request) {
   const packet = buildPacket({ ...c, id }, mk);
   await db`INSERT INTO event_packets (catalyst_id, symbol, title, packet_json, packet_md)
     VALUES (${id}, ${symbol}, ${headline}, ${JSON.stringify(packet)}::jsonb, ${packetToMarkdown(packet)})`;
-  const forwarded = Math.abs(c.score ?? 0) >= ALERT_SCORE ? await forwardToGrok("catalyst", packet) : null;
-  return NextResponse.json({ ok: true, id, forwarded });
+
+  const isStrong = Math.abs(c.score ?? 0) >= ALERT_SCORE;
+  const [forwarded, apns] = isStrong
+    ? await Promise.all([
+        forwardToGrok("catalyst", packet),
+        sendApnsAlert({
+          title: symbol ? `Alena Catalyst: ${symbol}` : "Alena Catalyst",
+          body: headline,
+          sound: "default",
+          data: { event_type: "catalyst", id, symbol },
+        }).catch(() => null),
+      ])
+    : [null, null];
+
+  return NextResponse.json({ ok: true, id, forwarded, apns });
 }
 
 export async function GET(req: Request) {

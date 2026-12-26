@@ -97,3 +97,12 @@ CREATE TABLE IF NOT EXISTS event_packets (
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS event_packets_recent_idx ON event_packets(created_at DESC);
+
+-- Layer 4: Native Apple Push Notifications (APNs) device registry
+CREATE TABLE IF NOT EXISTS apns_devices (
+  device_token TEXT PRIMARY KEY,
+  environment  TEXT NOT NULL DEFAULT 'production' CHECK (environment IN ('production','sandbox')),
+  bundle_id    TEXT NOT NULL DEFAULT 'com.asifalfheim.tensorfold',
+  label        TEXT,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
