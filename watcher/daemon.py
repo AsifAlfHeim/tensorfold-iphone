@@ -1,17 +1,14 @@
 """Outbound-only observation service. No broker/order or Robinhood imports."""
 import asyncio
-import ctypes
 import hashlib
 import hmac
 import json
 import os
 from pathlib import Path
-import platform
-import subprocess
 import time
 from datetime import datetime, timezone
 import httpx
-from core import Indicators, Shadow, Packet, PRIORITY, market_hours
+from core import Indicators, Shadow, Packet, PRIORITY
 from feeds import feed
 
 GROK = 'https://api2.cursor.sh/automations/webhook/df5e6604-dca6-5de3-8c3c-a6e33fb59a8d'
@@ -42,17 +39,6 @@ def gaming(machine):
     override = os.getenv('GAMING_FLAG_PATH')
     flag_path = Path(override) if override and GAMING == Path(r'D:\AI\gen3d\GAMING.flag') else GAMING
     return flag_path.exists()
-
-class Keepalive:
-    def __init__(self): self.process = None; self.active = False
-    def set(self, active):
-        if active == self.active: return
-        if platform.system() == 'Darwin':
-            if active: self.process = subprocess.Popen(['caffeinate','-i'])
-            elif self.process: self.process.terminate(); self.process.wait(); self.process = None
-        elif platform.system() == 'Windows':
-            ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if active else 0x80000000)
-        self.active = active
 
 SHADOW_NAMES = {'orb': 'Opening Range Breakout', 'vwap': 'VWAP Reclaim', 'ema': 'EMA 9/20 Trend'}
 
@@ -149,7 +135,6 @@ class Daemon:
         if not self.base.startswith('https://'): raise ValueError('ALENA_URL must use HTTPS')
         self.deadline = 0
         self.epoch = None
-        self.keepalive = Keepalive()
         self.indicators = {}
         self.shadow = Shadow()
         self.shadow_registered = set()
@@ -171,11 +156,13 @@ class Daemon:
 
     async def heartbeat(self):
         next_beat = 0
+        was_paused = None
         while True:
             paused = gaming(self.machine)
             if paused: self.deadline = 0
-            self.keepalive.set(self.active() and market_hours(datetime.now(timezone.utc)))
-            if time.monotonic() >= next_beat or paused:
+            # Beat every 2 s, plus immediately when GAMING.flag flips. Never flood the public API while gaming.
+            if time.monotonic() >= next_beat or paused != was_paused:
+                was_paused = paused
                 start = time.monotonic()
                 try:
                     r = await self.client.post(
@@ -304,7 +291,7 @@ class Daemon:
         try:
             async with asyncio.TaskGroup() as tasks:
                 for work in (self.heartbeat, self.market, self.publish, self.news): tasks.create_task(work())
-        finally: self.deadline = 0; self.keepalive.set(False)
+        finally: self.deadline = 0
 
 async def main():
     load_dotenv()

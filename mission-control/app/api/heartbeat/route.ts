@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { CHAIN, computeFailover, type MachineId } from "@/lib/failover";
-import { bad, guardRead, num, readIngest, str } from "@/lib/http";
+import { bad, guardRead, num, readIngest, str, ts } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     INSERT INTO machine_heartbeats (machine_id, priority, gaming_mode, is_leader, lease_holder, lease_expires_at,
       cpu_pct, gpu_pct, ram_pct, temp_c, meta, last_seen)
     VALUES (${id}, ${CHAIN.indexOf(id) + 1}, ${b.gaming_mode === true}, ${b.is_leader === true},
-      ${str(b.lease_holder)}, ${str(b.lease_expires_at)}, ${num(b.cpu_pct)}, ${num(b.gpu_pct)},
+      ${str(b.lease_holder)}, ${ts(b.lease_expires_at)}, ${num(b.cpu_pct)}, ${num(b.gpu_pct)},
       ${num(b.ram_pct)}, ${num(b.temp_c)}, ${JSON.stringify(b.meta ?? {})}::jsonb, now())
     ON CONFLICT (machine_id) DO UPDATE SET gaming_mode = EXCLUDED.gaming_mode, is_leader = EXCLUDED.is_leader,
       lease_holder = EXCLUDED.lease_holder, lease_expires_at = EXCLUDED.lease_expires_at,

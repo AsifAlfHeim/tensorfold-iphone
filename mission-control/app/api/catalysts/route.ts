@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { sendApnsAlert } from "@/lib/apns";
 import { sql } from "@/lib/db";
 import { forwardToGrok } from "@/lib/forward";
-import { bad, guardRead, num, readIngest, str } from "@/lib/http";
+import { bad, guardRead, num, readIngest, str, ts } from "@/lib/http";
 import { buildPacket, packetToMarkdown } from "@/lib/packets";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   const db = sql();
   const rows = (await db`
     INSERT INTO news_catalysts (symbol, headline, source, url, published_at, score, predicted_move_pct, confidence, scored_by, rationale)
-    VALUES (${symbol}, ${headline}, ${c.source}, ${c.url}, COALESCE(${str(b.published_at)}::timestamptz, now()),
+    VALUES (${symbol}, ${headline}, ${c.source}, ${c.url}, COALESCE(${ts(b.published_at)}::timestamptz, now()),
       ${c.score}, ${c.predicted_move_pct}, ${c.confidence}, ${c.scored_by}, ${c.rationale})
     ON CONFLICT (headline, source) DO NOTHING RETURNING id`) as { id: number }[];
   if (!rows.length) return NextResponse.json({ ok: true, duplicate: true });

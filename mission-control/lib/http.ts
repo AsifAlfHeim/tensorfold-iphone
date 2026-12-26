@@ -26,4 +26,11 @@ export const num = (v: unknown): number | null => {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
+/** ISO/Postgres timestamp string, or null when missing or unparsable (never let Postgres throw on a bad cast). */
+export const ts = (v: unknown): string | null => {
+  const s = str(v);
+  if (!s) return null;
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+};
 export const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
