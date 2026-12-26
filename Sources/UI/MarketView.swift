@@ -15,7 +15,8 @@ struct MarketView: View {
                 Picker("Symbol", selection: Binding(get: { selected?.symbol ?? "" }, set: { layout.nav.symbol = $0 })) {
                     ForEach(symbols, id: \.self) { Text($0).tag($0) }
                 }
-                .pickerStyle(.segmented).id("picker")
+                .pickerStyle(.segmented).frame(minHeight: 44)
+                .accessibilityIdentifier("alena.market.symbol").id("picker")
             }
             if let i = selected {
                 headerCard(i).id("header")
@@ -23,12 +24,17 @@ struct MarketView: View {
                     vwap(i); orb(i); ema(i); rvol(i); atr(i)
                 }.id("indicators")
             } else {
-                Text("No market data yet").foregroundStyle(Alena.textMuted).alenaCard().id("empty")
+                EmptyState(icon: "chart.xyaxis.line", title: "No market data yet",
+                           detail: "Indicators appear once the first snapshot arrives.").id("empty")
             }
             SectionTitle(text: "Positions", trailing: "read-only").id("positions-title")
-            AdaptiveGrid {
-                ForEach(store.snapshot.positions) { PositionCard(position: $0) }
-            }.id("positions")
+            if store.snapshot.positions.isEmpty {
+                EmptyState(icon: "eye", title: "No open positions").id("positions-empty")
+            } else {
+                AdaptiveGrid(columns: layout.posture == .landscape ? 2 : nil) {
+                    ForEach(store.snapshot.positions) { PositionCard(position: $0) }
+                }.id("positions")
+            }
         }
     }
 
@@ -36,11 +42,13 @@ struct MarketView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(i.symbol).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
-                Text("as of \(i.asOf.shortClock)").font(.caption).foregroundStyle(Alena.textDim)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Text("as of \(i.asOf.shortClock)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
             }
-            Spacer()
+            Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 4) {
-                Text(Fmt.price(i.price)).font(.system(size: 28, weight: .semibold, design: .monospaced)).foregroundStyle(Alena.text)
+                Text(Fmt.price(i.price)).font(.system(size: 28, weight: .semibold, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
+                    .lineLimit(1).minimumScaleFactor(0.6)
                 Badge(text: i.regime.label, color: regimeColor(i.regime))
             }
         }
@@ -73,7 +81,7 @@ struct MarketView: View {
     private func indicator(_ name: String, _ value: String, _ tag: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(name).font(.caption.weight(.semibold)).textCase(.uppercase).tracking(1).foregroundStyle(Alena.textMuted)
-            Text(value).font(.system(.title3, design: .monospaced).weight(.semibold)).foregroundStyle(Alena.text)
+            Text(value).font(.system(.title3, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(Alena.text)
                 .minimumScaleFactor(0.7).lineLimit(1)
             Badge(text: tag, color: color)
         }
@@ -88,10 +96,11 @@ struct PositionCard: View {
         let p = position
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(p.symbol).font(.headline).foregroundStyle(Alena.text)
+                Text(p.symbol).font(.headline).foregroundStyle(Alena.text).lineLimit(1)
                 Badge(text: p.side.rawValue, color: p.side == .long ? Alena.green : Alena.red)
-                Spacer()
-                Text(Fmt.money(p.unrealizedPnL)).font(.system(.headline, design: .monospaced)).foregroundStyle(pnlColor(p.unrealizedPnL))
+                Spacer(minLength: 8)
+                Text(Fmt.money(p.unrealizedPnL)).font(.system(.headline, design: .monospaced).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(pnlColor(p.unrealizedPnL))
             }
             VStack(spacing: 4) {
                 Meter(value: p.progress, color: p.progress > 0.5 ? Alena.green : (p.progress < 0.2 ? Alena.red : Alena.amber))
@@ -101,7 +110,9 @@ struct PositionCard: View {
                     Text(Fmt.price(p.last)).foregroundStyle(Alena.text)
                     Spacer()
                     Text("Target \(Fmt.price(p.target))").foregroundStyle(Alena.green)
-                }.font(.system(.caption, design: .monospaced))
+                }
+                .font(.system(.caption, design: .monospaced).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.7)
             }
             MetricRow(label: "To target", value: Fmt.price(p.distanceToTarget) + (p.targetHit ? "  HIT" : ""))
             MetricRow(label: "To stop", value: Fmt.price(p.distanceToStop) + (p.stopHit ? "  HIT" : ""))

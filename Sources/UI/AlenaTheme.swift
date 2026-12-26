@@ -7,8 +7,8 @@ enum Alena {
     static let cardRaised = Color(red: 0.086, green: 0.090, blue: 0.106)          // #16171B
     static let hairline = Color.white.opacity(0.08)
     static let text = Color(white: 0.94)
-    static let textMuted = Color(white: 0.62)
-    static let textDim = Color(white: 0.40)
+    static let textMuted = Color(white: 0.72)                                     // ~10:1 on #000 / card
+    static let textDim = Color(white: 0.58)                                       // ~6.4:1, WCAG AA for small text
     static let green = Color(red: 0.188, green: 0.820, blue: 0.345)               // #30D158
     static let red = Color(red: 1.0, green: 0.271, blue: 0.227)                   // #FF453A
     static let amber = Color(red: 1.0, green: 0.690, blue: 0.125)                 // #FFB020
@@ -44,8 +44,10 @@ struct Badge: View {
             .tracking(0.6)
             .foregroundStyle(filled ? Color.black : color)
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Capsule().fill(filled ? color : color.opacity(0.14)))
+            .background(Capsule().fill(filled ? color : color.opacity(0.18)))
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -55,9 +57,9 @@ struct SectionTitle: View {
     var body: some View {
         HStack {
             Text(text).font(.system(size: 13, weight: .semibold)).textCase(.uppercase).tracking(1.1)
-                .foregroundStyle(Alena.textMuted)
-            Spacer()
-            if let trailing { Text(trailing).font(.caption).foregroundStyle(Alena.textDim) }
+                .foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 8)
+            if let trailing { Text(trailing).font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1) }
         }
         .padding(.top, 6)
     }
@@ -84,9 +86,10 @@ struct MetricRow: View {
     var color: Color = Alena.text
     var body: some View {
         HStack {
-            Text(label).font(.subheadline).foregroundStyle(Alena.textMuted)
-            Spacer()
-            Text(value).font(.system(.subheadline, design: .monospaced).weight(.semibold)).foregroundStyle(color)
+            Text(label).font(.subheadline).foregroundStyle(Alena.textMuted).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(value).font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(color)
+                .lineLimit(1).minimumScaleFactor(0.75)
         }
     }
 }
@@ -121,11 +124,13 @@ struct TabScroll<Content: View>: View {
             set: { layout.setScrollAnchor($0, for: tab) })
         ScrollView {
             VStack(spacing: 14) {
-                if let err = store.lastError { ErrorBanner(text: err).id("error") }
+                StatusBanner().id("status")
                 content()
             }
             .scrollTargetLayout()
-            .padding(.horizontal, 16).padding(.vertical, 12)
+            .padding(.horizontal, layout.posture == .compact ? 16 : 22).padding(.vertical, 12)
+            .frame(maxWidth: layout.posture == .portrait ? 900 : .infinity)
+            .frame(maxWidth: .infinity)
         }
         .scrollPosition(id: anchor, anchor: .top)
         .refreshable { await store.refresh() }
@@ -134,14 +139,146 @@ struct TabScroll<Content: View>: View {
     }
 }
 
+/// Error / offline / loading banner shown at the top of every tab. Never leaves a blank screen.
+struct StatusBanner: View {
+    @EnvironmentObject private var store: MissionControlStore
+    var body: some View {
+        if let err = store.lastError {
+            ErrorBanner(text: err)
+        } else if store.snapshot.fetchedAt == MissionControlSnapshot.empty.fetchedAt && store.isRefreshing {
+            HStack(spacing: 10) {
+                ProgressView().tint(Alena.cyan)
+                Text(store.isDemo ? "Loading demo data…" : "Connecting over public HTTPS…")
+                    .font(.footnote).foregroundStyle(Alena.text)
+                Spacer(minLength: 0)
+            }
+            .alenaCard()
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("alena.status.banner")
+        }
+    }
+}
+
 struct ErrorBanner: View {
+    @EnvironmentObject private var store: MissionControlStore
     let text: String
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Alena.amber)
-            Text(text).font(.footnote).foregroundStyle(Alena.text)
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "wifi.exclamationmark").foregroundStyle(Alena.amber)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.isDemo ? "Data unavailable" : "Can't reach Mission Control (public HTTPS)")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Alena.text)
+                    Text(text).font(.footnote).foregroundStyle(Alena.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Showing the last good data. No VPN needed.").font(.caption).foregroundStyle(Alena.textDim)
+                }
+                Spacer(minLength: 0)
+            }
+            Button { Task { await store.refresh() } } label: {
+                HStack(spacing: 6) {
+                    if store.isRefreshing { ProgressView().tint(.black) } else { Image(systemName: "arrow.clockwise") }
+                    Text(store.isRefreshing ? "Retrying…" : "Retry").fontWeight(.semibold)
+                }
+                .font(.footnote).foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.amber))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(store.isRefreshing)
+            .accessibilityIdentifier("alena.action.retry")
         }
         .alenaCard(tint: Alena.amber)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("alena.status.banner")
+    }
+}
+
+/// Friendly placeholder for lists with no rows.
+struct EmptyState: View {
+    let icon: String
+    let title: String
+    var detail: String? = nil
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.title2).foregroundStyle(Alena.textMuted)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
+            if let detail { Text(detail).font(.caption).foregroundStyle(Alena.textDim).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true) }
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 10)
+        .alenaCard()
+    }
+}
+
+/// Global refresh control with spinner + "Updated" confirmation. Always >= 44x44pt.
+struct RefreshButton: View {
+    @EnvironmentObject private var store: MissionControlStore
+    @EnvironmentObject private var ui: UIState
+    var showsLabel = false
+    var body: some View {
+        Button {
+            Task {
+                await store.refresh()
+                ui.toast(store.lastError == nil ? "Updated \(Date().shortClock)" : "Refresh failed", ok: store.lastError == nil)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if store.isRefreshing { ProgressView().tint(Alena.cyan) } else { Image(systemName: "arrow.clockwise") }
+                if showsLabel { Text("Refresh").font(.subheadline.weight(.semibold)) }
+            }
+            .foregroundStyle(Alena.cyan)
+            .frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, showsLabel ? 10 : 0)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cyan.opacity(0.14)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(store.isRefreshing)
+        .accessibilityLabel("Refresh")
+        .accessibilityIdentifier("alena.action.refresh")
+    }
+}
+
+/// UI-only state that must survive posture swaps. Owned by RootView (above the layout switch).
+@MainActor
+final class UIState: ObservableObject {
+    @Published var newsDirection: PredictedDirection?
+    @Published var expandedStrategies: Set<String> = []
+    @Published var endpointDraft: String?
+    @Published var apiKeyDraft: String?
+    @Published private(set) var toastText: String?
+    @Published private(set) var toastOK = true
+    private var toastTask: Task<Void, Never>?
+
+    func toast(_ text: String, ok: Bool = true) {
+        toastText = text; toastOK = ok
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
+            self?.toastText = nil
+        }
+    }
+}
+
+/// Bottom toast overlay driven by `UIState`.
+struct ToastOverlay: View {
+    @EnvironmentObject private var ui: UIState
+    var body: some View {
+        VStack {
+            Spacer()
+            if let t = ui.toastText {
+                Label(t, systemImage: ui.toastOK ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(.black)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(Capsule().fill(ui.toastOK ? Alena.green : Alena.amber))
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityIdentifier("alena.toast")
+            }
+        }
+        .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.2), value: ui.toastText)
     }
 }

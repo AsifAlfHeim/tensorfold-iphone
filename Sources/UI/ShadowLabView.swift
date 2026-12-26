@@ -2,20 +2,28 @@ import SwiftUI
 
 struct ShadowLabView: View {
     @EnvironmentObject private var store: MissionControlStore
-    @State private var expanded: Set<String> = []
+    @EnvironmentObject private var ui: UIState
+    @EnvironmentObject private var layout: LayoutCoordinator
 
     var body: some View {
         let ranked = ShadowLeaderboard.ranked(store.snapshot.shadow)
         TabScroll(tab: .shadow) {
             Text("What-if paper strategies running beside the live system. Nothing here places an order.")
                 .font(.footnote).foregroundStyle(Alena.textMuted).frame(maxWidth: .infinity, alignment: .leading).id("intro")
-            AdaptiveGrid(columns: min(2, max(1, ranked.count))) {
-                ForEach(Array(ranked.enumerated()), id: \.element.id) { idx, s in
-                    StrategyCard(rank: idx + 1, strategy: s, expanded: expanded.contains(s.id)) {
-                        if expanded.contains(s.id) { expanded.remove(s.id) } else { expanded.insert(s.id) }
+            if ranked.isEmpty {
+                EmptyState(icon: "square.stack.3d.up", title: "No shadow strategies reporting",
+                           detail: "Strategies appear here once the shadow runner posts results.").id("empty")
+            } else {
+                AdaptiveGrid(columns: min(layout.posture.columns, max(1, ranked.count))) {
+                    ForEach(Array(ranked.enumerated()), id: \.element.id) { idx, s in
+                        StrategyCard(rank: idx + 1, strategy: s, expanded: ui.expandedStrategies.contains(s.id)) {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                if ui.expandedStrategies.contains(s.id) { ui.expandedStrategies.remove(s.id) } else { ui.expandedStrategies.insert(s.id) }
+                            }
+                        }
                     }
-                }
-            }.id("leaderboard")
+                }.id("leaderboard")
+            }
         }
     }
 }
@@ -32,11 +40,12 @@ struct StrategyCard: View {
             HStack(alignment: .top) {
                 Text("#\(rank)").font(.system(.title3, design: .rounded).weight(.bold)).foregroundStyle(rank == 1 ? Alena.amber : Alena.textMuted)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(s.name).font(.headline).foregroundStyle(Alena.text)
-                    Text(s.summary).font(.caption).foregroundStyle(Alena.textMuted)
+                    Text(s.name).font(.headline).foregroundStyle(Alena.text).fixedSize(horizontal: false, vertical: true)
+                    Text(s.summary).font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                Text(Fmt.money(s.virtualPnL)).font(.system(.headline, design: .monospaced)).foregroundStyle(pnlColor(s.virtualPnL))
+                Text(Fmt.money(s.virtualPnL)).font(.system(.headline, design: .monospaced).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1).foregroundStyle(pnlColor(s.virtualPnL))
             }
             HStack(spacing: 14) {
                 stat("Win rate", Fmt.percent(s.winRate), s.winRate >= 0.5 ? Alena.green : Alena.amber)
@@ -48,17 +57,26 @@ struct StrategyCard: View {
                     Text(expanded ? "Hide trade log" : "Show trade log").font(.footnote.weight(.semibold))
                     Spacer()
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                }.foregroundStyle(Alena.cyan)
-            }.buttonStyle(.plain)
+                }
+                .foregroundStyle(Alena.cyan)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("alena.shadow.toggle.\(s.id)")
             if expanded {
                 VStack(spacing: 8) {
+                    if s.trades.isEmpty {
+                        Text("No closed trades yet").font(.caption).foregroundStyle(Alena.textDim)
+                    }
                     ForEach(s.trades) { t in
                         HStack {
                             Text(t.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
                             Badge(text: t.side.rawValue, color: t.side == .long ? Alena.green : Alena.red)
                             Spacer()
-                            Text("\(Fmt.price(t.entry)) → \(Fmt.price(t.exit))").font(.system(.caption, design: .monospaced)).foregroundStyle(Alena.textMuted)
-                            Text(Fmt.money(t.pnl)).font(.system(.caption, design: .monospaced).weight(.semibold)).foregroundStyle(pnlColor(t.pnl))
+                            Text("\(Fmt.price(t.entry)) → \(Fmt.price(t.exit))").font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                            Text(Fmt.money(t.pnl)).font(.system(.caption, design: .monospaced).weight(.semibold).monospacedDigit()).lineLimit(1).foregroundStyle(pnlColor(t.pnl))
                                 .frame(minWidth: 62, alignment: .trailing)
                         }
                     }
@@ -71,7 +89,8 @@ struct StrategyCard: View {
     private func stat(_ name: String, _ value: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(name).font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim)
-            Text(value).font(.system(.subheadline, design: .monospaced).weight(.semibold)).foregroundStyle(color)
+            Text(value).font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(color)
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 }

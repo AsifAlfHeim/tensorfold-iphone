@@ -3,9 +3,17 @@ import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject private var store: MissionControlStore
-    @State private var endpoint = ""
-    @State private var apiKey = ""
-    @State private var loaded = false
+    @EnvironmentObject private var ui: UIState
+    @State private var saved = false
+    @State private var saving = false
+
+    // Drafts live in UIState so a fold/rotation mid-typing never loses input.
+    private var endpoint: Binding<String> {
+        Binding(get: { ui.endpointDraft ?? store.settings.endpoint }, set: { ui.endpointDraft = $0 })
+    }
+    private var apiKey: Binding<String> {
+        Binding(get: { ui.apiKeyDraft ?? store.apiKey }, set: { ui.apiKeyDraft = $0 })
+    }
 
     var body: some View {
         TabScroll(tab: .settings) {
@@ -14,7 +22,9 @@ struct SettingsView: View {
                 Picker("Mode", selection: $store.settings.mode) {
                     Text("Demo").tag(DataMode.demo)
                     Text("Live").tag(DataMode.live)
-                }.pickerStyle(.segmented)
+                }
+                .pickerStyle(.segmented).frame(minHeight: 44)
+                .accessibilityIdentifier("alena.settings.demoMode")
                 if store.settings.mode == .live && !store.settings.usesLive {
                     Label("Live needs a URL; showing demo data until you add one.", systemImage: "info.circle")
                         .font(.footnote).foregroundStyle(Alena.amber)
@@ -23,20 +33,33 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "Mission Control server")
-                field("https://your-app.vercel.app", text: $endpoint)
-                SecureField("API key (stored in Keychain)", text: $apiKey)
+                field("https://your-app.vercel.app", text: endpoint)
+                    .accessibilityIdentifier("alena.settings.endpoint")
+                SecureField("API key (stored in Keychain)", text: apiKey)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(12).foregroundStyle(Alena.text)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
-                Button("Save & connect") {
-                    store.setAPIKey(apiKey)
-                    store.settings.endpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-                    Task {
-                        await store.refresh()
-                        await store.syncDeviceRegistrationIfNeeded()
-                    }
+                    .padding(12).frame(minHeight: 44).foregroundStyle(Alena.text)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised)
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.16))))
+                    .accessibilityIdentifier("alena.settings.apiKey")
+                if !endpoint.wrappedValue.isEmpty && !endpoint.wrappedValue.lowercased().hasPrefix("https://") {
+                    Label("Use a public https:// URL.", systemImage: "lock.trianglebadge.exclamationmark")
+                        .font(.footnote).foregroundStyle(Alena.amber)
                 }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Alena.cyan)
+                Button { save() } label: {
+                    HStack(spacing: 6) {
+                        if saving { ProgressView().tint(.black) }
+                        else { Image(systemName: saved ? "checkmark.circle.fill" : "link") }
+                        Text(saving ? "Connecting…" : (saved ? (store.lastError == nil ? "Saved & connected" : "Saved · connection failed") : "Save & connect"))
+                            .fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(.black)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(saved ? (store.lastError == nil ? Alena.green : Alena.amber) : Alena.cyan))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(saving)
+                .accessibilityIdentifier("alena.settings.saveConnection")
                 Text("Plain public HTTPS. No VPN or Tailscale needed, so it works on any Wi-Fi.")
                     .font(.caption).foregroundStyle(Alena.textDim)
             }.alenaCard().id("server")
@@ -45,7 +68,9 @@ struct SettingsView: View {
                 SectionTitle(text: "Refresh")
                 Picker("Interval", selection: $store.settings.refreshSeconds) {
                     ForEach(MissionControlSettings.refreshChoices, id: \.self) { Text("\(Int($0))s").tag($0) }
-                }.pickerStyle(.segmented)
+                }
+                .pickerStyle(.segmented).frame(minHeight: 44)
+                .accessibilityIdentifier("alena.settings.refreshInterval")
                 Text("Pull down on any screen to refresh now.").font(.caption).foregroundStyle(Alena.textDim)
             }.alenaCard().id("refresh")
 
@@ -58,13 +83,18 @@ struct SettingsView: View {
                     Text(store.pushState.label)
                         .font(.footnote)
                         .foregroundStyle(Alena.text)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("alena.settings.pushStatus")
                 if store.pushState.needsPermissionPrompt {
                     Button {
                         AlenaPushBridge.shared.requestAuthorization(store: store)
                     } label: {
                         pushActionLabel("Enable Push Notifications")
-                    }.buttonStyle(.plain)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("alena.settings.enablePush")
                 }
                 if store.pushState == .denied {
                     Button {
@@ -73,7 +103,9 @@ struct SettingsView: View {
                         }
                     } label: {
                         pushActionLabel("Open iOS Settings")
-                    }.buttonStyle(.plain)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("alena.settings.openSystemSettings")
                 }
                 if case .failed = store.pushState {
                     retryPushButton
@@ -85,18 +117,37 @@ struct SettingsView: View {
                         if store.isSendingAlert { ProgressView().tint(.black) }
                         Text(store.isSendingAlert ? "Sending…" : "Send Test Alert").fontWeight(.semibold)
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .foregroundStyle(.black)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Alena.cyan))
-                }.buttonStyle(.plain).disabled(store.isSendingAlert)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(store.isSendingAlert)
+                .accessibilityIdentifier("alena.settings.testAlert")
                 if let s = store.alertStatus {
                     Text(s).font(.footnote).foregroundStyle(s.hasPrefix("Failed") || s.hasPrefix("Not") ? Alena.red : Alena.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("alena.settings.alertStatus")
                 }
             }.alenaCard().id("alerts")
 
             Text("Alena").font(.caption).foregroundStyle(Alena.textDim).id("about")
         }
-        .onAppear { if !loaded { apiKey = store.apiKey; endpoint = store.settings.endpoint; loaded = true } }
+    }
+
+    private func save() {
+        store.setAPIKey(apiKey.wrappedValue)
+        store.settings.endpoint = endpoint.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        ui.endpointDraft = nil; ui.apiKeyDraft = nil
+        saving = true; saved = false
+        Task {
+            await store.refresh()
+            await store.syncDeviceRegistrationIfNeeded()
+            saving = false; saved = true
+            ui.toast(store.lastError == nil ? "Connection saved" : "Saved · can't reach server", ok: store.lastError == nil)
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            saved = false
+        }
     }
 
     private var retryPushButton: some View {
@@ -105,7 +156,9 @@ struct SettingsView: View {
             Task { await store.syncDeviceRegistrationIfNeeded() }
         } label: {
             pushActionLabel("Retry Push Registration")
-        }.buttonStyle(.plain)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("alena.settings.retryPush")
     }
 
     /// Outlined pill whose whole area is tappable (a plain stroke leaves the interior hit-test transparent).
@@ -113,7 +166,7 @@ struct SettingsView: View {
         Text(title)
             .font(.subheadline.weight(.semibold))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .frame(minHeight: 44)
             .foregroundStyle(Alena.cyan)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -134,7 +187,8 @@ struct SettingsView: View {
     private func field(_ placeholder: String, text: Binding<String>) -> some View {
         TextField(placeholder, text: text)
             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-            .padding(12).foregroundStyle(Alena.text)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
+            .padding(12).frame(minHeight: 44).foregroundStyle(Alena.text)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised)
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.16))))
     }
 }
