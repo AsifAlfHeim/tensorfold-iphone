@@ -32,10 +32,13 @@ final class AlenaPushBridge {
     }
 
     func refreshAuthorizationStatus() {
+        guard !LaunchConfiguration().isUITesting else { return }
         UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+            // Read the status here: UNNotificationSettings is not Sendable.
+            let status = settings.authorizationStatus
             Task { @MainActor [weak self] in
                 guard let self, let store = self.store else { return }
-                switch settings.authorizationStatus {
+                switch status {
                 case .authorized, .provisional, .ephemeral:
                     store.updatePushAuthorization(granted: true, denied: false)
                     UIApplication.shared.registerForRemoteNotifications()
@@ -56,9 +59,11 @@ final class AlenaPushBridge {
             self.store = passedStore
         }
         UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+            // Read the status here: UNNotificationSettings is not Sendable.
+            let status = settings.authorizationStatus
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                switch settings.authorizationStatus {
+                switch status {
                 case .denied:
                     self.store?.updatePushAuthorization(granted: false, denied: true)
                 case .authorized, .provisional, .ephemeral:
@@ -115,7 +120,7 @@ final class AlenaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        UNUserNotificationCenter.current().delegate = self
+        if !LaunchConfiguration().isUITesting { UNUserNotificationCenter.current().delegate = self }
         return true
     }
 
@@ -143,8 +148,26 @@ final class AlenaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
 @main
 struct AlenaApp: App {
     @UIApplicationDelegateAdaptor(AlenaAppDelegate.self) private var appDelegate
-    @StateObject private var store = MissionControlStore()
-    @StateObject private var layout = LayoutCoordinator(defaults: .standard)
+    @StateObject private var store: MissionControlStore
+    @StateObject private var layout: LayoutCoordinator
+    private let launch = LaunchConfiguration()
+
+    init() {
+        let launch = LaunchConfiguration()
+        if launch.forceDemo {
+            // Isolated, throwaway defaults + in-memory key: deterministic demo data, no network, no real Keychain.
+            let suite = "alena.uitest"
+            let defaults = UserDefaults(suiteName: suite) ?? .standard
+            defaults.removePersistentDomain(forName: suite)
+            defaults.set(try? JSONEncoder().encode(MissionControlSettings.default), forKey: "alena.missioncontrol.settings")
+            _store = StateObject(wrappedValue: MissionControlStore(defaults: defaults, secrets: InMemorySecretStore()))
+            _layout = StateObject(wrappedValue: LayoutCoordinator(defaults: nil))
+            if launch.isUITesting { UIView.setAnimationsEnabled(false) }
+        } else {
+            _store = StateObject(wrappedValue: MissionControlStore())
+            _layout = StateObject(wrappedValue: LayoutCoordinator(defaults: .standard))
+        }
+    }
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -153,7 +176,7 @@ struct AlenaApp: App {
                 .environmentObject(store)
                 .environmentObject(layout)
                 .onAppear {
-                    AlenaPushBridge.shared.attach(store: store)
+                    if !launch.isUITesting { AlenaPushBridge.shared.attach(store: store) }
                 }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     if phase == .active {

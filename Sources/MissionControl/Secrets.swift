@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Security)
 import Security
+#endif
 
 public protocol SecretStore: Sendable {
     func read() -> String?
@@ -14,6 +16,7 @@ public final class InMemorySecretStore: SecretStore, @unchecked Sendable {
     public func write(_ value: String?) throws { lock.lock(); self.value = value; lock.unlock() }
 }
 
+#if canImport(Security)
 /// Stores the API key as a generic password in the Keychain (this device only, after first unlock).
 public struct KeychainSecretStore: SecretStore {
     public let service: String
@@ -36,7 +39,8 @@ public struct KeychainSecretStore: SecretStore {
     }
 
     public func write(_ value: String?) throws {
-        SecItemDelete(baseQuery as CFDictionary)
+        let del = SecItemDelete(baseQuery as CFDictionary)
+        guard del == errSecSuccess || del == errSecItemNotFound else { throw MissionControlError.transport("Keychain error \(del).") }
         guard let value, !value.isEmpty else { return }
         var q = baseQuery
         q[kSecValueData as String] = Data(value.utf8)
@@ -45,3 +49,4 @@ public struct KeychainSecretStore: SecretStore {
         guard status == errSecSuccess else { throw MissionControlError.transport("Keychain error \(status).") }
     }
 }
+#endif

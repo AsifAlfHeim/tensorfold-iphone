@@ -1,6 +1,10 @@
 import Foundation
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
+#if canImport(Combine)
 import Combine
+#endif
 
 /// How the window is shaped on iPhone Duo (`iPhone19,4`). Derived from the live window size, never from the model name,
 /// so it also behaves on split view, Stage-style windows and the Simulator.

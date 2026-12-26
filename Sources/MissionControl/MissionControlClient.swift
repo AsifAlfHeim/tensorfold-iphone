@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 // MARK: - Coding
 
@@ -51,7 +54,7 @@ public enum MissionControlError: Error, Equatable, LocalizedError {
         case .insecureEndpoint: return "Mission Control needs an https:// URL."
         case .missingAPIKey: return "Add your API key in Settings."
         case .unauthorized: return "The server rejected the API key (401/403)."
-        case .http(let c): return "The server answered HTTP \(c)."
+        case .http(let c): return "The server answered HTTP \(c)" + (MissionControlClient.isTransient(status: c) ? " (temporary; showing last data)." : ".")
         case .decoding(let m): return "Could not read the server's answer: \(m)"
         case .transport(let m): return m
         }
@@ -106,14 +109,35 @@ public struct MissionControlClient: MissionControlService {
     /// Validates the endpoint (https only) and the key up front.
     public init(endpoint: String, apiKey: String, session: URLSession = .shared) throws {
         let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), url.host?.isEmpty == false else {
-            throw MissionControlError.invalidEndpoint
-        }
-        guard scheme == "https" else { throw MissionControlError.insecureEndpoint }
+        let url = try Self.normalizedBaseURL(trimmed)
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw MissionControlError.missingAPIKey }
         self.baseURL = url; self.apiKey = key; self.session = session
     }
+
+    /// Retries for transient failures (network errors, 408/429/5xx). Exponential backoff from `retryBaseDelay`.
+    public var maxRetries: Int = 2
+    public var retryBaseDelay: Double = 0.5
+
+    /// Validates and normalises a base URL: https only, a host, no query/fragment, no trailing slash.
+    public static func normalizedBaseURL(_ endpoint: String) throws -> URL {
+        let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, var comps = URLComponents(string: trimmed), let scheme = comps.scheme?.lowercased(),
+              let host = comps.host, !host.isEmpty, !host.contains(" ") else {
+            throw MissionControlError.invalidEndpoint
+        }
+        guard scheme == "https" else { throw MissionControlError.insecureEndpoint }
+        guard comps.query == nil, comps.fragment == nil, comps.user == nil, comps.password == nil else {
+            throw MissionControlError.invalidEndpoint
+        }
+        comps.scheme = "https"
+        comps.host = host.lowercased()
+        while comps.path.hasSuffix("/") { comps.path.removeLast() }
+        guard let url = comps.url else { throw MissionControlError.invalidEndpoint }
+        return url
+    }
+
+    static func isTransient(status: Int) -> Bool { status == 408 || status == 429 || (500...599).contains(status) }
 
     public func request(path: String, method: String = "GET") -> URLRequest {
         var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
@@ -130,9 +154,33 @@ public struct MissionControlClient: MissionControlService {
     }
 
     private func send(_ req: URLRequest) async throws -> Data {
+        // Only idempotent GETs are retried; a POST (test alert / device upsert) is sent once.
+        let attempts = req.httpMethod == "GET" ? max(0, maxRetries) + 1 : 1
+        var lastError: Error = MissionControlError.transport("No HTTP response.")
+        for attempt in 0..<attempts {
+            try Task.checkCancellation()
+            if attempt > 0 {
+                let delay = retryBaseDelay * pow(2, Double(attempt - 1))
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            do { return try await sendOnce(req) }
+            catch let e as MissionControlError {
+                lastError = e
+                switch e {
+                case .transport: continue
+                case .http(let c) where Self.isTransient(status: c): continue
+                default: throw e
+                }
+            }
+        }
+        throw lastError
+    }
+
+    private func sendOnce(_ req: URLRequest) async throws -> Data {
         let data: Data, response: URLResponse
         do { (data, response) = try await session.data(for: req) }
         catch is CancellationError { throw CancellationError() }
+        catch let e as URLError where e.code == .cancelled { throw CancellationError() }
         catch { throw MissionControlError.transport((error as NSError).localizedDescription) }
         guard let http = response as? HTTPURLResponse else { throw MissionControlError.transport("No HTTP response.") }
         switch http.statusCode {
