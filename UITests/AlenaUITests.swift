@@ -137,16 +137,20 @@ final class AlenaUITests: XCTestCase {
         XCTAssertTrue(isSelected(place.id, place.label) || app.navigationBars[place.label].exists || app.staticTexts[place.label].exists)
 
         struct Step { let name: String; let angle: Double; let orientation: UIDeviceOrientation }
-        let steps = [
+        let steps: [Step] = duo ? [
             Step(name: "Folded portrait", angle: 0, orientation: .portrait),
-            Step(name: "Unfolded portrait", angle: Double.pi, orientation: .portrait),
-            Step(name: "Unfolded landscape", angle: Double.pi, orientation: .landscapeLeft),
-            Step(name: "Tabletop", angle: Double.pi / 2, orientation: .landscapeLeft),
-            Step(name: "Unfolded portrait (return)", angle: Double.pi, orientation: .portrait),
+            Step(name: "Unfolded portrait", angle: Double.pi, orientation: .landscapeLeft),
+            Step(name: "Unfolded landscape", angle: Double.pi, orientation: .portrait),
+            Step(name: "Tabletop", angle: Double.pi / 2, orientation: .portrait),
+            Step(name: "Unfolded portrait (return)", angle: Double.pi, orientation: .landscapeLeft),
+        ] : [
+            Step(name: "Portrait", angle: 0, orientation: .portrait),
+            Step(name: "Landscape", angle: 0, orientation: .landscapeLeft),
+            Step(name: "Portrait (return)", angle: 0, orientation: .portrait),
         ]
         var widths: [String: CGFloat] = [:]
         for s in steps {
-            if duo { XCUIDevice.shared.hinge.angle = s.angle } // radians only
+            if duo { XCUIDevice.shared.hinge?.angle = s.angle } // radians only
             XCUIDevice.shared.orientation = s.orientation
             Thread.sleep(forTimeInterval: 1.5) // let the window resize and the posture settle
             assertAlive()
