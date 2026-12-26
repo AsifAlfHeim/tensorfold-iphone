@@ -12,7 +12,7 @@ import {
 describe("apns helpers", () => {
   it("normalizes escaped newlines in PEM strings", () => {
     const escaped = "-----BEGIN PRIVATE KEY-----\\nABC\\n-----END PRIVATE KEY-----";
-    expect(normalizeP8(escaped)).toBe("-----BEGIN PRIVATE KEY-----\nABC\n-----END PRIVATE KEY-----");
+    expect(normalizeP8(escaped)).toBe("-----BEGIN PRIVATE KEY-----\nABC\n-----END PRIVATE KEY-----\n");
   });
 
   it("validates hex APNs device tokens", () => {
@@ -55,5 +55,49 @@ describe("apns helpers", () => {
     expect(res.configured).toBe(false);
     expect(res.sent).toBe(0);
     expect(res.error).toContain("APNs not configured");
+  });
+
+  function verifyJwt(jwt: string, publicKey: crypto.KeyObject) {
+    const parts = jwt.split(".");
+    expect(parts).toHaveLength(3);
+    const ok = crypto.verify(
+      "sha256",
+      Buffer.from(`${parts[0]}.${parts[1]}`),
+      { key: publicKey, dsaEncoding: "ieee-p1363" },
+      Buffer.from(parts[2], "base64url")
+    );
+    expect(ok).toBe(true);
+  }
+
+  it("signs a JWT from a space-flattened single-line PEM", () => {
+    const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    const flattened = pem.trim().replace(/\s+/g, " ");
+    expect(flattened.includes("\n")).toBe(false);
+    expect(flattened.startsWith("-----BEGIN PRIVATE KEY----- ")).toBe(true);
+    const jwt = signApnsJwt(flattened, "CCWNDUU6UA", "YSAS3BSKVC", 1700000000);
+    verifyJwt(jwt, publicKey);
+  });
+
+  it("signs a JWT from a double-quoted PEM with literal \\n", () => {
+    const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString().trim();
+    const quoted = `"${pem.replace(/\n/g, "\\n")}"`;
+    expect(quoted.startsWith('"')).toBe(true);
+    expect(quoted.includes("\\n")).toBe(true);
+    const jwt = signApnsJwt(quoted, "CCWNDUU6UA", "YSAS3BSKVC", 1700000000);
+    verifyJwt(jwt, publicKey);
+  });
+
+  it("signs a JWT from raw base64 without PEM headers", () => {
+    const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    const raw = pem
+      .replace(/-----BEGIN [^-]+-----/, "")
+      .replace(/-----END [^-]+-----/, "")
+      .replace(/\s+/g, "");
+    expect(raw.includes("BEGIN")).toBe(false);
+    const jwt = signApnsJwt(raw, "CCWNDUU6UA", "YSAS3BSKVC", 1700000000);
+    verifyJwt(jwt, publicKey);
   });
 });

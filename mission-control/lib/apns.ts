@@ -32,12 +32,36 @@ const APNS_HOSTS: Record<ApnsEnvironment, string> = {
 
 const DEFAULT_BUNDLE_ID = "com.asifalfheim.tensorfold";
 
-/** Normalizes PEM keys pasted into env vars with literal \\n escapes. */
+/** Normalizes PEM keys pasted into env vars (literal \\n, flattened spaces, quotes, or raw base64). */
 export function normalizeP8(raw: string): string {
-  const trimmed = raw.trim();
-  return trimmed.includes("\\n") && !trimmed.includes("\n")
-    ? trimmed.replace(/\\n/g, "\n")
-    : trimmed;
+  let s = raw.trim();
+  if (
+    s.length >= 2 &&
+    ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+
+  s = s.replace(/\\n/g, "\n").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+
+  const begin = s.match(/-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----/);
+  let label = "PRIVATE KEY";
+  let body = s;
+  if (begin && begin.index !== undefined) {
+    const captured = begin[1].trim();
+    if (captured === "EC PRIVATE KEY") label = "EC PRIVATE KEY";
+    const afterBegin = begin.index + begin[0].length;
+    const rest = s.slice(afterBegin);
+    const endMatch = rest.match(/-----END [A-Z0-9 ]*PRIVATE KEY-----/);
+    body = endMatch && endMatch.index !== undefined ? rest.slice(0, endMatch.index) : rest;
+  }
+
+  const b64 = body.replace(/\s+/g, "");
+  const lines: string[] = [];
+  for (let i = 0; i < b64.length; i += 64) {
+    lines.push(b64.slice(i, i + 64));
+  }
+  return `-----BEGIN ${label}-----\n${lines.join("\n")}\n-----END ${label}-----\n`;
 }
 
 export function isValidDeviceToken(token: string): boolean {
@@ -185,7 +209,20 @@ export async function sendApnsAlert(input: ApnsAlertInput, env: Record<string, s
     return { configured: true, sent: 0, failed: 0, devices: 0, pruned: 0 };
   }
 
-  const jwt = getCachedJwt(keyP8, keyId, teamId);
+  let jwt: string;
+  try {
+    jwt = getCachedJwt(keyP8, keyId, teamId);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      configured: true,
+      sent: 0,
+      failed: rows.length,
+      devices: rows.length,
+      pruned: 0,
+      error: message,
+    };
+  }
   const payload = buildApnsPayload(input);
 
   const results = await Promise.all(
