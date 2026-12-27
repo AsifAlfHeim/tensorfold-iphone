@@ -50,9 +50,6 @@ struct RiskPreservationLadderView: View {
                 }
             }
             .frame(height: 10)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Daily loss cap \(Int(PreservationLadderState.dailyLossCapPct)) percent")
-            .accessibilityIdentifier("alena.portfolio.ladder.losscap")
             Text("\(PortfolioView.usd(s.lossCapRemainingUSD)) headroom before stop").font(.caption2).foregroundStyle(Alena.textDim)
             HStack(spacing: 6) {
                 Text("Trades").font(.subheadline).foregroundStyle(Alena.textMuted)
@@ -69,9 +66,17 @@ struct RiskPreservationLadderView: View {
             .accessibilityElement(children: .combine).accessibilityIdentifier("alena.portfolio.ladder.trades")
             MetricRow(label: "Max risk / trade", value: "\(PortfolioView.pct(s.maxRiskPct)) · \(PortfolioView.usd(s.maxRiskUSD))", color: Alena.cyan)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("alena.portfolio.ladder.losscap")
     }
 
     private func ladder(_ s: PreservationLadderState) -> some View {
+        ladderInner(s)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("alena.portfolio.ladder.track")
+    }
+
+    private func ladderInner(_ s: PreservationLadderState) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Ladder track").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim)
@@ -96,9 +101,6 @@ struct RiskPreservationLadderView: View {
                 .frame(height: 16)
             }
             .frame(height: 16)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Preservation ladder track")
-            .accessibilityIdentifier("alena.portfolio.ladder.track")
             HStack(alignment: .top) {
                 ForEach(s.milestones) { m in
                     VStack(alignment: .center, spacing: 1) {

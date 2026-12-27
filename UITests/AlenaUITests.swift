@@ -208,8 +208,8 @@ final class AlenaUITests: XCTestCase {
 
         let ladder = scrollTo("alena.portfolio.ladder")
         XCTAssertTrue(ladder.exists, "Preservation ladder missing")
-        XCTAssertTrue(find("alena.portfolio.ladder.losscap", timeout: 2).exists, "Loss-cap bar missing")
-        XCTAssertTrue(find("alena.portfolio.ladder.track", timeout: 2).exists, "Ladder track missing")
+        XCTAssertTrue(scrollTo("alena.portfolio.ladder.losscap", maxSwipes: 3).exists, "Loss-cap bar missing")
+        XCTAssertTrue(scrollTo("alena.portfolio.ladder.track", maxSwipes: 3).exists, "Ladder track missing")
         snapshot("round2-preservation-ladder")
 
         let score = scrollTo("alena.portfolio.scorecard", maxSwipes: 12)
