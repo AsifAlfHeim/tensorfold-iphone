@@ -115,6 +115,20 @@ final class AlenaUITests: XCTestCase {
         return e
     }
 
+    /// Scrolls until the element's top is actually visible inside the window viewport.
+    private func scrollIntoView(_ id: String, maxSwipes: Int = 14) -> XCUIElement {
+        let e = scrollTo(id, maxSwipes: maxSwipes)
+        let win = app.windows.firstMatch.frame
+        var n = 0
+        while e.exists && n < maxSwipes {
+            let f = e.frame
+            if f.height > 0 && f.minY < win.maxY - 160 && f.maxY > win.minY + 100 { break }
+            if f.minY >= win.maxY - 160 { app.swipeUp() } else { app.swipeDown() }
+            n += 1
+        }
+        return e
+    }
+
     // MARK: Round 1: Trade Companion
 
     func testBrandingShowsTradeCompanion() throws {
@@ -184,7 +198,7 @@ final class AlenaUITests: XCTestCase {
     func testRound2PayoffLadderScorecard() throws {
         openTab("alena.tab.portfolio", "Portfolio")
 
-        let payoff = scrollTo("alena.options.payoff")
+        let payoff = scrollIntoView("alena.options.payoff")
         XCTAssertTrue(payoff.exists, "Options payoff lab missing")
         let whatIf = scrollTo("alena.options.payoff.mode.whatif", maxSwipes: 3)
         if whatIf.exists {
@@ -209,13 +223,13 @@ final class AlenaUITests: XCTestCase {
         snapshot("round2-options-payoff")
         if pct.exists && pct.isHittable { pct.tap() }
 
-        let ladder = scrollTo("alena.portfolio.ladder")
+        let ladder = scrollIntoView("alena.portfolio.ladder")
         XCTAssertTrue(ladder.exists, "Preservation ladder missing")
         XCTAssertTrue(scrollTo("alena.portfolio.ladder.losscap", maxSwipes: 3).exists, "Loss-cap bar missing")
         XCTAssertTrue(scrollTo("alena.portfolio.ladder.track", maxSwipes: 3).exists, "Ladder track missing")
         snapshot("round2-preservation-ladder")
 
-        let score = scrollTo("alena.portfolio.scorecard", maxSwipes: 12)
+        let score = scrollIntoView("alena.portfolio.scorecard", maxSwipes: 16)
         XCTAssertTrue(score.exists, "Strategy scorecard missing")
         let spct = scrollTo("alena.scorecard.pct", maxSwipes: 2)
         if spct.exists && spct.isHittable { spct.tap(); assertAlive(); spct.tap() }

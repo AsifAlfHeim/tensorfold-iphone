@@ -205,6 +205,7 @@ struct OptionsPayoffView: View {
                     PointMark(x: .value("Scrub", sp.price), y: .value("P&L", showPct ? sp.currentPct : sp.currentPnl)).foregroundStyle(Alena.cyan)
                 }
             }
+            .padding(.top, 18)
             .chartXScale(domain: (pts.first?.price ?? 0)...(pts.last?.price ?? 1))
             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisGridLine().foregroundStyle(Alena.hairline); AxisValueLabel().foregroundStyle(Alena.textDim) } }
             .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { _ in AxisGridLine().foregroundStyle(Alena.hairline); AxisValueLabel().foregroundStyle(Alena.textDim) } }
