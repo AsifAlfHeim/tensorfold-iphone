@@ -35,6 +35,7 @@ struct AnalyticsBreakdownView: View {
             ForEach(buckets) { b in row(b, maxAbs) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.analytics.\(id)")
     }
 

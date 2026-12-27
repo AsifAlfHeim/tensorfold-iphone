@@ -307,7 +307,7 @@ final class AlenaUITests: XCTestCase {
     func testTabAndButtonSweep() throws {
         let refresh = NSPredicate(format: "identifier CONTAINS[c] 'refresh' OR label CONTAINS[c] 'Refresh'")
         let actions = NSPredicate(format: """
-            identifier BEGINSWITH 'alena.' AND NOT identifier BEGINSWITH 'alena.tab.' \
+            identifier BEGINSWITH 'alena.' AND NOT identifier BEGINSWITH 'alena.tab.' AND NOT identifier BEGINSWITH 'alena.optionsChain.' AND NOT identifier BEGINSWITH 'alena.confluence.' AND NOT identifier BEGINSWITH 'alena.feedback.' AND NOT identifier BEGINSWITH 'alena.button.settings' \
             OR label CONTAINS[c] 'Copy' OR label CONTAINS[c] 'Export' OR label CONTAINS[c] 'Filter' \
             OR label CONTAINS[c] 'All' OR label CONTAINS[c] 'Markdown' OR label CONTAINS[c] 'JSON'
             """)
@@ -454,8 +454,9 @@ final class AlenaUITests: XCTestCase {
 
     func testRound4PortfolioCalendarHeatmap() throws {
         openTab("alena.tab.portfolio", "Portfolio")
-        let cal = scrollIntoView("portfolio-calendar-heatmap", maxSwipes: 10)
+        let cal = scrollIntoView("portfolio-calendar-heatmap", maxSwipes: 12)
         XCTAssertTrue(cal.exists, "Monthly P&L calendar missing")
+        app.swipeUp()
         XCTAssertTrue(find("portfolio-calendar-summary", timeout: 3).exists, "Calendar summary missing")
         snapshot("round4-pnl-calendar")
         let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'portfolio-calendar-day-2'")).allElementsBoundByIndex

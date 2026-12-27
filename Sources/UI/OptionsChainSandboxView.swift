@@ -68,6 +68,7 @@ struct OptionsChainSandboxView: View {
             await store.fetchOptionsChain(symbol: symbol, expiry: expiry)
             if expiry == nil { expiry = chain?.expiry }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.optionsChain")
     }
 
@@ -94,6 +95,7 @@ struct OptionsChainSandboxView: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.optionsChain.expiries")
     }
 
