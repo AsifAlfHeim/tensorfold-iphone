@@ -235,8 +235,10 @@ struct MarketChartView: View {
     private func scrubLayer(_ proxy: ChartProxy, _ d: MarketBarsResponse) -> some View {
         GeometryReader { geo in
             Rectangle().fill(.clear).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
+                .simultaneousGesture(DragGesture(minimumDistance: 8)
                     .onChanged { v in
+                        // Vertical drags belong to the tab scroll view so content below the chart stays reachable.
+                        guard abs(v.translation.width) >= abs(v.translation.height) else { return }
                         if let frame = proxy.plotFrame {
                             let origin = geo[frame].origin
                             if let date: Date = proxy.value(atX: v.location.x - origin.x) { scrubbed = d.bar(nearest: date) }

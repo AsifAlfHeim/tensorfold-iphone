@@ -85,6 +85,10 @@ final class AlenaUITests: XCTestCase {
             let a = app.alerts.firstMatch
             (a.buttons["OK"].exists ? a.buttons["OK"] : a.buttons.firstMatch).tap()
         }
+        let confluenceDone = app.buttons["alena.confluence.done"].firstMatch
+        if confluenceDone.exists {
+            confluenceDone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Done", "Cancel"])).firstMatch
         if close.exists && close.isHittable { close.tap() }
         // Confluence factor popover has no Done button; tap its dismiss region.
