@@ -11,7 +11,7 @@ public struct MissionControlSettings: Codable, Sendable, Equatable {
     public var mode: DataMode
 
     public static let refreshChoices: [Double] = [5, 10, 15, 30, 60]
-    public static let `default` = MissionControlSettings(endpoint: "", refreshSeconds: 15, mode: .demo)
+    public static let `default` = MissionControlSettings(endpoint: "https://alena-mission-control-asif-alf-heim.vercel.app", refreshSeconds: 15, mode: .demo)
 
     public init(endpoint: String, refreshSeconds: Double, mode: DataMode) {
         self.endpoint = endpoint; self.refreshSeconds = refreshSeconds; self.mode = mode

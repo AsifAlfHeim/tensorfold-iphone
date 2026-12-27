@@ -43,6 +43,7 @@ class Indicators:
         self.expected = expected_volume_per_minute
         self.day = None
         self.last = None
+        self.prev_price = self.prev_vwap = None
         self.reset()
 
     def reset(self):
@@ -83,10 +84,41 @@ class Indicators:
         self.bar = [minute, max(self.bar[1], p), min(self.bar[2], p), p] if self.bar else [minute,p,p,p]
         elapsed = max(1, (t.hour*60+t.minute)-570+1)
         ratio = (self.atr or 0)/p
-        return dict(symbol=tick.symbol, price=p, vwap=self.pv/self.volume if self.volume else p,
+        vwap = self.pv/self.volume if self.volume else p
+        rvol = self.volume/(self.expected*elapsed)
+        orb_ready = t.time() >= time(9,45)
+        snap = dict(symbol=tick.symbol, price=p, vwap=vwap,
                     ema9=self.ema9, ema20=self.ema20, orb_high=self.high, orb_low=self.low,
-                    orb_ready=t.time() >= time(9,45), rvol=self.volume/(self.expected*elapsed),
+                    orb_ready=orb_ready, rvol=rvol,
                     atr=self.atr, volatility_regime='warming' if self.atr is None else 'high' if ratio>.02 else 'normal' if ratio>.005 else 'low')
+        snap['orb_breakout'] = ('high' if orb_ready and self.high is not None and p > self.high
+                                else 'low' if orb_ready and self.low is not None and p < self.low else None)
+        pp, pv = self.prev_price, self.prev_vwap
+        if pp is not None and pv is not None and pp <= pv and p > vwap:
+            vwap_state = 'reclaim'
+        elif pp is not None and pv is not None and pp >= pv and p < vwap:
+            vwap_state = 'reject'
+        else:
+            vwap_state = 'above' if p >= vwap else 'below'
+        snap['vwap_state'] = vwap_state
+        snap['ema_trend'] = 'bullish' if self.ema9 > self.ema20 else 'bearish' if self.ema9 < self.ema20 else 'neutral'
+        snap['rvol_spike'] = bool(rvol >= 1.5)
+        snap['regime'] = intraday_regime(p, vwap, self.ema9, self.ema20, self.atr, rvol)
+        self.prev_price, self.prev_vwap = p, vwap
+        return snap
+
+
+def intraday_regime(price, vwap, ema9, ema20, atr, rvol):
+    """Classify the intraday regime from one snapshot's fields."""
+    if atr is None:
+        return 'warming'
+    if atr/price > .02 or rvol >= 2.0:
+        return 'catalyst_vol'
+    if ema9 > ema20 and price > vwap:
+        return 'trend_up'
+    if ema9 < ema20 and price < vwap:
+        return 'trend_down'
+    return 'calm_range'
 
 class Shadow:
     def __init__(self):

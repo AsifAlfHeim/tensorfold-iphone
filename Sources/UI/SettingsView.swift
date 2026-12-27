@@ -33,7 +33,7 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "Mission Control server")
-                field("https://your-app.vercel.app", text: endpoint)
+                field("https://alena-mission-control-asif-alf-heim.vercel.app", text: endpoint)
                     .accessibilityIdentifier("alena.settings.endpoint")
                 SecureField("API key (stored in Keychain)", text: apiKey)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()

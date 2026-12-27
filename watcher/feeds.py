@@ -15,7 +15,15 @@ def normalize(provider, raw):
         elif provider == 'tradier' and r.get('type') == 'trade':
             yield Tick(r['symbol'], float(r['price']), float(r['size']), datetime.fromtimestamp(float(r['date'])/1000, timezone.utc))
 
-async def feed(client, symbols):
+def resolve_symbols(symbols):
+    """Return the current symbol list from a static list or a zero-arg callable."""
+    current = symbols() if callable(symbols) else symbols
+    return [s for s in dict.fromkeys(str(x).strip().upper() for x in current) if s]
+
+
+async def feed(client, symbols, check_seconds=5.0):
+    """Yield ticks. `symbols` may be a list or a callable; when the callable's set changes the
+    stream reconnects and resubscribes."""
     provider = os.getenv('MARKET_PROVIDER', 'replay')
     if provider == 'replay':
         with open(os.environ['REPLAY_FILE']) as f:
@@ -25,24 +33,31 @@ async def feed(client, symbols):
                 await asyncio.sleep(0)
         return
     while True:
+        subscribed = resolve_symbols(symbols)
         try:
             if provider == 'finnhub':
                 url = 'wss://ws.finnhub.io?token='+os.environ['FINNHUB_API_KEY']
-                messages = [dict(type='subscribe', symbol=s) for s in symbols]
+                messages = [dict(type='subscribe', symbol=s) for s in subscribed]
             elif provider == 'alpaca':
                 url = 'wss://stream.data.alpaca.markets/v2/'+os.getenv('ALPACA_FEED','iex')
-                messages = [dict(action='auth', key=os.environ['ALPACA_API_KEY'], secret=os.getenv('ALPACA_SECRET_KEY') or os.environ['ALPACA_API_SECRET']), dict(action='subscribe', trades=symbols)]
+                messages = [dict(action='auth', key=os.environ['ALPACA_API_KEY'], secret=os.getenv('ALPACA_SECRET_KEY') or os.environ['ALPACA_API_SECRET']), dict(action='subscribe', trades=subscribed)]
             elif provider == 'tradier':
                 response = await client.post('https://api.tradier.com/v1/markets/events/session', headers={'Authorization':'Bearer '+os.environ['TRADIER_TOKEN'], 'Accept':'application/json'})
                 response.raise_for_status()
                 url = 'wss://ws.tradier.com/v1/markets/events'
-                messages = [dict(sessionid=response.json()['stream']['sessionid'], symbols=symbols, linebreak=True)]
+                messages = [dict(sessionid=response.json()['stream']['sessionid'], symbols=subscribed, linebreak=True)]
             else:
                 raise ValueError('Unknown MARKET_PROVIDER')
             async with websockets.connect(url) as ws:
                 for message in messages:
                     await ws.send(json.dumps(message))
-                async for message in ws:
+                while True:
+                    if callable(symbols) and set(resolve_symbols(symbols)) != set(subscribed):
+                        break  # symbol set changed: reconnect and resubscribe
+                    try:
+                        message = await asyncio.wait_for(ws.recv(), timeout=check_seconds) if callable(symbols) else await ws.recv()
+                    except asyncio.TimeoutError:
+                        continue
                     for tick in normalize(provider, json.loads(message)):
                         yield tick
         except (OSError, websockets.WebSocketException):
