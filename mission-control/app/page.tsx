@@ -4,7 +4,7 @@ import { sql } from "@/lib/db";
 import { LABEL, computeFailover } from "@/lib/failover";
 import { orderFocus, toFocusItem } from "@/lib/focus";
 import { leaderboardQuery, orderQuotes } from "@/lib/queries";
-import { ensureFocusSchema, ensureMarketSchema, ensurePortfolioSchema, ensurePositionsSchema, ensureShadowClean, ensureTelemetrySchema } from "@/lib/migrate";
+import { ensureDecisionsSchema, ensureFocusSchema, ensureMarketBarsSchema, ensureMarketSchema, ensurePortfolioHistorySchema, ensurePortfolioSchema, ensurePositionsSchema, ensureShadowClean, ensureTelemetrySchema } from "@/lib/migrate";
 import { normalizePositionRow } from "@/lib/options";
 import { watchlistSymbols } from "@/lib/watchlist";
 import { loadWatchlist } from "@/lib/watchlistData";
@@ -16,6 +16,8 @@ import { MarketView } from "@/components/MarketView";
 import { ShadowLab } from "@/components/ShadowLab";
 import { PositionsRisk } from "@/components/PositionsRisk";
 import { TradeFeed } from "@/components/TradeFeed";
+import { EquityCurve } from "@/components/EquityCurve";
+import { DecisionLog } from "@/components/DecisionLog";
 import { SessionRecap } from "@/components/SessionRecap";
 import { ago, isVix, n, type Row } from "@/components/format";
 
@@ -24,7 +26,7 @@ export const dynamic = "force-dynamic";
 function Login({ err }: { err: boolean }) {
   return (
     <main><form className="card" method="post" action="/api/login" style={{ display: "grid", gap: 10, maxWidth: 320 }}>
-      <h1>Mission Control</h1>
+      <h1>Alena: Trade Companion</h1>
       <input type="password" name="password" placeholder="Password" autoFocus required />
       <button>Unlock</button>{err && <span className="down">Wrong password</span>}
     </form></main>
@@ -38,9 +40,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   if (!verifySession(jar.get(SESSION_COOKIE)?.value)) return <Login err={!!(await searchParams).err} />;
 
   await Promise.all([ensureTelemetrySchema(), ensurePortfolioSchema(), ensureFocusSchema(), ensureShadowClean(),
-    ensureMarketSchema(), ensurePositionsSchema()]);
+    ensureMarketSchema(), ensurePositionsSchema(), ensureDecisionsSchema(), ensurePortfolioHistorySchema(), ensureMarketBarsSchema()]);
   const db = sql();
-  const pf = await loadPortfolio();
+  const pf = await loadPortfolio({ decisions: true });
   const watchlist = watchlistSymbols(await loadWatchlist());
   const [beats, market, rawPositions, board, packets, catalysts, focus] = (await Promise.all([
     db`SELECT * FROM machine_heartbeats`, db`SELECT * FROM market_snapshots ORDER BY symbol`,
@@ -55,14 +57,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
 
   return (
     <main>
-      <div className="hd"><h1>Alena Mission Control</h1>
+      <div className="hd"><h1>Alena: Trade Companion</h1>
         <span className="dim">{fo.leader ? `Leader: ${LABEL[fo.leader]}` : "No leader"}{fo.degraded && fo.leader ? " (failover)" : ""}</span></div>
-      <nav className="tabs">{[["fleet", "Fleet"], ["focus", "Focus"], ["positions", "Positions"], ["feed", "Trades"], ["recap", "Recap"],
+      <nav className="tabs">{[["fleet", "Fleet"], ["focus", "Focus"], ["portfolio", "Portfolio"], ["positions", "Positions"], ["feed", "Trades"], ["decisions", "Decisions"], ["recap", "Recap"],
         ["market", "Market"], ["shadow", "Shadow Lab"], ["news", "News"]].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}</nav>
       <FleetCards beats={plain(beats)} states={fo.states as Record<string, string>} />
       <FocusSection items={focusItems} />
+      <section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /></section>
       <PositionsRisk initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} />
       <TradeFeed trades={plain(pf.trades)} />
+      <DecisionLog initial={plain(pf.decisions ?? [])} />
       <SessionRecap pf={plain(pf)} openCount={positions.length} />
       <MarketView rows={plain(orderQuotes(market))} watchlist={watchlist} positions={plain(positions)} openPositions={plain(pf.open_positions)} />
       <ShadowLab board={plain(board.filter((r) => !isVix(r)))} />

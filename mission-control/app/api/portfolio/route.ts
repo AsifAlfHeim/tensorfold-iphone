@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { bad, guardRead, isObj, num, readIngest, str, ts } from "@/lib/http";
-import { ensurePortfolioSchema } from "@/lib/migrate";
+import { ensureDecisionsSchema, ensurePortfolioHistorySchema, ensurePortfolioSchema } from "@/lib/migrate";
+import { parseDecisions, parseThoughtProcess, upsertDecisions } from "@/lib/decisions";
+import { appendHistory } from "@/lib/portfolioHistory";
 import { loadPortfolio } from "@/lib/portfolioData";
 import { normalizeOpenPosition } from "@/lib/options";
 
@@ -31,6 +33,11 @@ function parseAccount(a: O): O | string {
     out[k] = v;
   }
   out.updated_at = ts(a.updated_at);
+  if (a.total_pnl !== undefined && a.total_pnl !== null) {
+    const v = num(a.total_pnl);
+    if (v === null) return "account.total_pnl must be a number";
+    out.total_pnl = v;
+  }
   out.meta = isObj(a.meta) ? a.meta : {};
   if (a.open_positions !== undefined && a.open_positions !== null) {
     if (!Array.isArray(a.open_positions)) return "open_positions must be an array";
@@ -59,6 +66,7 @@ function parseTrade(t: unknown, i: number): O | string {
   const outcome = str(t.outcome)?.toLowerCase() ?? null;
   if (outcome && !OUTCOMES.has(outcome)) return `trades[${i}].outcome must be win|loss|breakeven|open`;
   out.outcome = outcome;
+  out.thought_process = parseThoughtProcess(t);
   return out;
 }
 
@@ -89,7 +97,8 @@ export async function POST(req: Request) {
   const rawTrades = b.trades !== undefined ? b.trades : b.trade !== undefined ? [b.trade] : undefined;
   if (rawTrades !== undefined && !Array.isArray(rawTrades)) return bad("trades must be an array");
   if (b.strategies !== undefined && !Array.isArray(b.strategies)) return bad("strategies must be an array");
-  if (!rawAccount && !rawTrades && !b.strategies) return bad("account, trade(s) or strategies required");
+  if (b.decisions !== undefined && !Array.isArray(b.decisions)) return bad("decisions must be an array");
+  if (!rawAccount && !rawTrades && !b.strategies && !b.decisions) return bad("account, trade(s), strategies or decisions required");
 
   // Validate everything before any write.
   const account = rawAccount ? parseAccount(rawAccount) : null;
@@ -100,6 +109,8 @@ export async function POST(req: Request) {
   const strategies = ((b.strategies as unknown[]) ?? []).map(parseStrategy);
   const sErr = strategies.find((s) => typeof s === "string");
   if (sErr) return bad(sErr as string);
+  const decisions = Array.isArray(b.decisions) ? parseDecisions(b.decisions) : [];
+  if (typeof decisions === "string") return bad(decisions);
 
   await ensurePortfolioSchema();
   const db = sql();
@@ -114,16 +125,20 @@ export async function POST(req: Request) {
         ${a.daily_loss_cap_pct}, ${JSON.stringify(a.meta)}::jsonb, COALESCE(${a.updated_at}::timestamptz, now()))
       RETURNING id`) as { id: unknown }[];
     snapshot_id = rows?.[0]?.id ?? null;
+    await ensurePortfolioHistorySchema();
+    await appendHistory(a);
   }
   for (const t of trades as O[]) {
     await db`
-      INSERT INTO portfolio_trades (id, symbol, strategy, day_type, side, qty, entry_price, exit_price, pnl, outcome, notes, opened_at, closed_at, updated_at)
+      INSERT INTO portfolio_trades (id, symbol, strategy, day_type, side, qty, entry_price, exit_price, pnl, outcome, notes, opened_at, closed_at, updated_at, thought_process)
       VALUES (${t.id}, ${t.symbol}, ${t.strategy}, ${t.day_type}, ${t.side}, ${t.qty}, ${t.entry_price}, ${t.exit_price},
-        ${t.pnl}, ${t.outcome}, ${t.notes}, ${t.opened_at}, ${t.closed_at}, now())
+        ${t.pnl}, ${t.outcome}, ${t.notes}, ${t.opened_at}, ${t.closed_at}, now(),
+        ${t.thought_process ? JSON.stringify(t.thought_process) : null}::jsonb)
       ON CONFLICT (id) DO UPDATE SET symbol = EXCLUDED.symbol, strategy = EXCLUDED.strategy, day_type = EXCLUDED.day_type,
         side = EXCLUDED.side, qty = EXCLUDED.qty, entry_price = EXCLUDED.entry_price, exit_price = EXCLUDED.exit_price,
         pnl = EXCLUDED.pnl, outcome = EXCLUDED.outcome, notes = EXCLUDED.notes, opened_at = EXCLUDED.opened_at,
-        closed_at = EXCLUDED.closed_at, updated_at = now()`;
+        closed_at = EXCLUDED.closed_at, updated_at = now(),
+        thought_process = COALESCE(EXCLUDED.thought_process, portfolio_trades.thought_process)`;
   }
   const names = (strategies as O[]).map((s) => s.name as string);
   if (b.replace_strategies === true && Array.isArray(b.strategies))
@@ -135,16 +150,18 @@ export async function POST(req: Request) {
       ON CONFLICT (name) DO UPDATE SET rating = EXCLUDED.rating, weight_pct = EXCLUDED.weight_pct,
         active = EXCLUDED.active, notes = EXCLUDED.notes, updated_at = now()`;
   }
+  if (decisions.length) { await ensureDecisionsSchema(); await upsertDecisions(decisions); }
   return NextResponse.json({
     ok: true, snapshot: !!account, snapshot_id,
     ...(account && Array.isArray(account.open_positions) ? { open_positions_upserted: (account.open_positions as O[]).length } : {}),
     trades_upserted: trades.length, trade_ids: (trades as O[]).map((t) => t.id), strategies_upserted: strategies.length,
+    ...(decisions.length ? { decisions_upserted: decisions.length, decision_ids: decisions.map((d) => d.id) } : {}),
   });
 }
 
 export async function GET(req: Request) {
   const denied = guardRead(req);
   if (denied) return denied;
-  await ensurePortfolioSchema();
-  return NextResponse.json(await loadPortfolio());
+  await Promise.all([ensurePortfolioSchema(), ensureDecisionsSchema()]);
+  return NextResponse.json(await loadPortfolio({ decisions: true }));
 }

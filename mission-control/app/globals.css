@@ -38,3 +38,32 @@ h3{font-size:12px;color:var(--dim);margin:14px 0 6px;font-weight:600}.small{font
 .feed{list-style:none;margin:0;padding:0;display:grid;gap:8px}.ev{border-left:3px solid var(--line);padding:4px 10px}.ev.entry{border-color:var(--acc)}.ev.scale_out{border-color:var(--warn)}.ev.exit{border-color:var(--ok)}
 td.wrap{white-space:normal;min-width:200px}
 @media (max-width:520px){.levels{grid-template-columns:repeat(3,1fr)}}
+/* Round 1: brokerage-style charts (Robinhood / thinkorswim / Fidelity inspired) */
+.small{font-size:12px}
+.mchart,.equity{display:grid;gap:8px}
+.mc-head{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.mc-price{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.mc-delta{font-size:13px;font-variant-numeric:tabular-nums;font-weight:500}
+.seg.compact button{padding:5px 11px;font-size:12px;border-radius:999px;background:transparent;border-color:transparent;color:var(--dim)}
+.seg.compact button.on{background:#15151a;border-color:var(--line);color:var(--fg)}
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pill{padding:4px 10px;font-size:12px;border-radius:999px;background:transparent;color:var(--dim);display:inline-flex;align-items:center;gap:6px}
+.pill.on{color:var(--fg);border-color:#3a3a42;background:#15151a}.pill:disabled{opacity:.35;cursor:not-allowed}
+.pill i{width:10px;height:2px;border-radius:1px;display:inline-block}.pill .cnt{font-size:10px;color:var(--dim);background:#1c1c21;border-radius:999px;padding:0 6px}
+.mc-svg{width:100%;height:auto;display:block;touch-action:pan-y;user-select:none;cursor:crosshair}
+.mc-svg.lower{border-top:1px solid var(--line)}
+.mc-tip{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}.mc-tip b{color:var(--fg);font-weight:500}
+.statstrip{display:flex;flex-wrap:wrap;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.statstrip>div{flex:1 1 90px;padding:8px 10px;border-right:1px solid var(--line)}.statstrip>div:last-child{border-right:0}
+.statstrip small{display:block;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.statstrip b{font-variant-numeric:tabular-nums;font-weight:500}.statstrip b span{font-size:12px}
+.statstrip.sub{border-top:0;margin-top:-1px}.statstrip.sub b{font-size:13px}
+.mc-src{text-align:right}
+.tp{margin-top:6px}.tp-toggle{padding:3px 8px;font-size:12px;background:transparent;color:var(--acc);border-color:transparent}
+.tp-body{display:grid;gap:8px;border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:4px;background:#08080a}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px}
+.rgrid>div{border:1px solid var(--line);border-radius:8px;padding:6px 8px}.rgrid small{display:block;color:var(--dim);font-size:11px}.rgrid b{font-variant-numeric:tabular-nums}
+.chip.trig{border-color:#3b3b7a;color:#c4b5fd}.chip.acc{border-color:#1e3a5f;color:var(--acc)}
+.lesson{border-left:2px solid var(--warn);padding-left:8px}
+.act{font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:1px 6px;border-radius:6px;margin-right:4px;border:1px solid var(--line)}
+.act-enter{color:var(--ok);border-color:#1f5f47}.act-exit{color:var(--acc);border-color:#1e3a5f}.act-trim{color:var(--warn);border-color:#6b5414}.act-skip{color:var(--dim)}

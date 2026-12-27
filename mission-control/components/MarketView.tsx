@@ -3,7 +3,8 @@ import { useState } from "react";
 import { activeOptionStrategies, underlyingOf } from "@/lib/options";
 import { CORE_SYMBOLS, isCoreSymbol, normalizeTicker, watchlistSymbols } from "@/lib/watchlist";
 import { OptionStrategies } from "./OptionStrategies";
-import { ago, n, pct, pnlCls, type Row } from "./format";
+import { MarketChart } from "./MarketChart";
+import { ago, n, pnlCls, type Row } from "./format";
 
 const vol = (v: unknown) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—"
   : Number(v) >= 1e9 ? `${(Number(v) / 1e9).toFixed(2)}B` : Number(v) >= 1e6 ? `${(Number(v) / 1e6).toFixed(2)}M`
@@ -56,24 +57,18 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
           <button type="submit" disabled={busy || !input.trim()}>Add Ticker</button>
         </form></div>
       {err && <div className="down" role="alert">{err}</div>}
-      {!m ? <div className="banner">No {sel} quote yet. It appears after the watcher&apos;s next quote or last-close seed.</div> : (
-        <div className="grid">
-          <div><small className="dim">Price</small><b className={m.vwap !== null && m.vwap !== undefined && Number(m.price) >= Number(m.vwap) ? "up" : m.vwap != null ? "down" : ""}>{n(m.price)}</b></div>
-          <div><small className="dim">Day change</small><b className={pnlCls(m.day_change)}>{m.day_change == null ? "—" : `${Number(m.day_change) > 0 ? "+" : ""}${n(m.day_change)}`} ({pct(m.day_change_pct)})</b></div>
-          <div><small className="dim">Day H / L</small><b>{n(m.day_high)} / {n(m.day_low)}</b></div>
-          <div><small className="dim">Volume</small><b>{vol(m.volume)}</b></div>
-          <div><small className="dim">VWAP</small><b>{n(m.vwap)}</b></div>
-          <div><small className="dim">ORB H / L</small><b>{n(m.orb_high)} / {n(m.orb_low)}</b></div>
-          <div><small className="dim">EMA 9 / 20</small><b>{n(m.ema9)} / {n(m.ema20)}</b></div>
-          <div><small className="dim">RSI 14</small><b className={m.rsi_14 == null ? "" : Number(m.rsi_14) >= 70 ? "down" : Number(m.rsi_14) <= 30 ? "up" : ""}>{n(m.rsi_14, 1)}</b></div>
-          <div><small className="dim">MACD line / signal / hist</small><b>{macd ? <>{n(macd.line)} / {n(macd.signal)} / <span className={pnlCls(macd.histogram)}>{n(macd.histogram)}</span></> : "—"}</b></div>
-          <div><small className="dim">Trend strength</small><b>{m.trend_strength == null ? "—" : `${n(m.trend_strength, 0)}/100`}</b></div>
-          <div><small className="dim">Support</small><b className="up">{levels(kl?.support)}</b></div>
-          <div><small className="dim">Resistance</small><b className="down">{levels(kl?.resistance)}</b></div>
-          <div><small className="dim">RVOL</small><b>{m.rvol == null ? "—" : `${n(m.rvol, 1)}x`}</b></div>
-          <div><small className="dim">ATR</small><b>{n(m.atr)}</b></div>
-          <div><small className="dim">Regime</small><b>{m.regime ?? "—"}</b></div>
-          <div><small className="dim">Updated</small><b>{ago(m.updated_at)}</b></div>
+      <MarketChart symbol={sel} />
+      {!m ? <div className="dim small">No {sel} snapshot yet. Live indicators appear after the watcher&apos;s next quote.</div> : (
+        <div className="statstrip sub">
+          <div><small>Volume</small><b>{vol(m.volume)}</b></div>
+          <div><small>ORB H / L</small><b>{n(m.orb_high)} / {n(m.orb_low)}</b></div>
+          <div><small>EMA 9 / 20</small><b>{n(m.ema9)} / {n(m.ema20)}</b></div>
+          <div><small>MACD</small><b>{macd ? <>{n(macd.line)} / {n(macd.signal)} / <span className={pnlCls(macd.histogram)}>{n(macd.histogram)}</span></> : "—"}</b></div>
+          <div><small>Trend</small><b>{m.trend_strength == null ? "—" : `${n(m.trend_strength, 0)}/100`}</b></div>
+          <div><small>Support</small><b className="up">{levels(kl?.support)}</b></div>
+          <div><small>Resistance</small><b className="down">{levels(kl?.resistance)}</b></div>
+          <div><small>Regime</small><b>{m.regime ?? "—"}</b></div>
+          <div><small>Updated</small><b>{ago(m.updated_at)}</b></div>
         </div>)}
       {opts.length > 0 && (<>
         <h3>Options on {sel}</h3>

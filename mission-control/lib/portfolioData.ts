@@ -1,6 +1,7 @@
 import { sql } from "./db";
 import { leaderboardQuery } from "./queries";
 import { normalizeOpenPosition } from "./options";
+import { loadDecisions, normalizeTriggers } from "./decisions";
 import { buildPredictionScorecard, computeRiskMeters, type Account } from "./portfolio";
 
 type Row = Record<string, any>;
@@ -20,7 +21,13 @@ export function toAccount(r: Row): Account {
 const safeJson = (s: string): Row => { try { const v = JSON.parse(s); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
 
 /** Full portfolio view. Unsynced => account/risk are null (never placeholder numbers). */
-export async function loadPortfolio() {
+export function parseThought(v: unknown): Row | null {
+  const o = typeof v === "string" ? safeJson(v) : v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : null;
+  if (!o || !Object.keys(o).length) return null;
+  return o.technical_triggers !== undefined ? { ...o, technical_triggers: normalizeTriggers(o.technical_triggers) } : o;
+}
+
+export async function loadPortfolio(opts: { decisions?: boolean } = {}) {
   const db = sql();
   const [snaps, trades, strategies, board, catalysts, market] = (await Promise.all([
     db`SELECT * FROM portfolio_snapshots ORDER BY updated_at DESC, id DESC LIMIT 1`,
@@ -38,7 +45,9 @@ export async function loadPortfolio() {
     : [];
   const tradeRows: Row[] = (trades ?? []).map((t) => ({
     ...t, qty: f(t.qty), entry_price: f(t.entry_price), exit_price: f(t.exit_price), pnl: f(t.pnl),
+    thought_process: parseThought(t.thought_process),
   }));
+  const decisions = opts.decisions ? (await loadDecisions({ limit: 30 }).catch(() => null))?.decisions ?? [] : undefined;
   const closed = tradeRows.filter((t) => t.closed_at && t.pnl !== null);
   const realClosed = Math.round(closed.reduce((s, t) => s + (t.pnl as number), 0) * 100) / 100;
   const wins = closed.filter((t) => (t.pnl as number) > 0).length;
@@ -67,5 +76,6 @@ export async function loadPortfolio() {
       delta_pnl: Math.round((realClosed - shadowPnl) * 100) / 100,
     },
     prediction_scorecard: buildPredictionScorecard(catalysts ?? [], bySym),
+    ...(decisions ? { decisions } : {}),
   };
 }

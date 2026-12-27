@@ -28,6 +28,33 @@ export const PORTFOLIO_DDL = [
   `CREATE TABLE IF NOT EXISTS portfolio_strategies (
     name TEXT PRIMARY KEY, rating SMALLINT CHECK (rating BETWEEN 1 AND 5), weight_pct REAL,
     active BOOLEAN NOT NULL DEFAULT TRUE, notes TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  "ALTER TABLE portfolio_trades ADD COLUMN IF NOT EXISTS thought_process JSONB",
+];
+
+export const MARKET_BARS_DDL = [
+  `CREATE TABLE IF NOT EXISTS market_bars (
+    id BIGSERIAL PRIMARY KEY, symbol TEXT NOT NULL, timeframe TEXT NOT NULL DEFAULT '5m', ts TIMESTAMPTZ NOT NULL,
+    open NUMERIC(14,4) NOT NULL, high NUMERIC(14,4) NOT NULL, low NUMERIC(14,4) NOT NULL, close NUMERIC(14,4) NOT NULL,
+    volume NUMERIC(18,2) NOT NULL DEFAULT 0, vwap NUMERIC(14,4), ema9 NUMERIC(14,4), ema20 NUMERIC(14,4), rsi14 NUMERIC(8,2),
+    UNIQUE (symbol, timeframe, ts))`,
+];
+
+export const PORTFOLIO_HISTORY_DDL = [
+  `CREATE TABLE IF NOT EXISTS portfolio_history (
+    id BIGSERIAL PRIMARY KEY, recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), account_mask TEXT NOT NULL,
+    total_equity NUMERIC(14,2) NOT NULL, cash NUMERIC(14,2) NOT NULL DEFAULT 0, buying_power NUMERIC(14,2) NOT NULL DEFAULT 0,
+    day_pnl NUMERIC(14,2) NOT NULL DEFAULT 0, total_pnl NUMERIC(14,2) NOT NULL DEFAULT 0)`,
+  "CREATE INDEX IF NOT EXISTS portfolio_history_recorded_idx ON portfolio_history(recorded_at)",
+];
+
+export const DECISIONS_DDL = [
+  `CREATE TABLE IF NOT EXISTS trade_decisions (
+    id TEXT PRIMARY KEY, timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(), symbol TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('enter','trim','exit','skip')), day_type TEXT, strategy TEXT, catalyst_summary TEXT,
+    technical_triggers JSONB NOT NULL DEFAULT '[]'::jsonb, risk_math JSONB NOT NULL DEFAULT '{}'::jsonb,
+    rationale TEXT NOT NULL, post_trade_lesson TEXT, position_id TEXT, trade_id TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+  "CREATE INDEX IF NOT EXISTS trade_decisions_ts_idx ON trade_decisions(timestamp DESC)",
 ];
 
 export const FOCUS_DDL = [
@@ -75,6 +102,7 @@ export const POSITIONS_DDL = [
   "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS net_type TEXT",
   "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS live_pnl NUMERIC(14,4)",
   "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS dte INTEGER",
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS thought_process JSONB",
 ];
 
 const memo = new Map<string, Promise<boolean>>();
@@ -104,4 +132,7 @@ export const ensureShadowClean = () => run("shadow-vix", SHADOW_CLEANUP_DDL);
 export const ensureMarketSchema = () => run("market", MARKET_DDL);
 export const ensureWatchlistSchema = () => run("watchlist", WATCHLIST_DDL);
 export const ensurePositionsSchema = () => run("positions", POSITIONS_DDL);
+export const ensureMarketBarsSchema = () => run("market-bars", MARKET_BARS_DDL);
+export const ensurePortfolioHistorySchema = () => run("portfolio-history", PORTFOLIO_HISTORY_DDL);
+export const ensureDecisionsSchema = () => run("decisions", DECISIONS_DDL);
 export const _resetMigrations = () => memo.clear();

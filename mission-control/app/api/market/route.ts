@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
-import { ensureMarketSchema } from "@/lib/migrate";
+import { ensureMarketBarsSchema, ensureMarketSchema } from "@/lib/migrate";
+import { parseBarsBody, upsertBars } from "@/lib/marketBars";
 import { orderQuotes } from "@/lib/queries";
 import { bad, guardRead, isObj, num, readIngest, str } from "@/lib/http";
 import { watchlistSymbols } from "@/lib/watchlist";
@@ -16,8 +17,13 @@ const OPTIONAL_NUMS = ["vwap", "orb_high", "orb_low", "ema9", "ema20", "rvol", "
 export async function POST(req: Request) {
   const r = await readIngest(req);
   if (r instanceof Response) return r;
-  const items = Array.isArray(r.body.snapshots) ? r.body.snapshots : [r.body];
-  if (!items.length) return bad("snapshots must not be empty");
+  const hasBars = r.body.bars !== undefined;
+  const bars = hasBars ? parseBarsBody(r.body) : [];
+  if (typeof bars === "string") return bad(bars);
+  // Bars-only payloads (no snapshot fields) skip snapshot handling entirely.
+  const barsOnly = hasBars && !Array.isArray(r.body.snapshots) && r.body.price === undefined;
+  const items = barsOnly ? [] : Array.isArray(r.body.snapshots) ? r.body.snapshots : [r.body];
+  if (!barsOnly && !items.length) return bad("snapshots must not be empty");
   // Validate the whole batch before writing so one bad row cannot leave a partial upsert behind.
   for (const s of items) {
     if (!isObj(s)) return bad("snapshot must be an object");
@@ -29,8 +35,8 @@ export async function POST(req: Request) {
     if (s.macd != null && !parseMacd(s.macd)) return bad("macd must be { line, signal, histogram }");
     if (s.key_levels != null && !parseKeyLevels(s.key_levels)) return bad("key_levels must be { support, resistance }");
   }
-  await ensureMarketSchema();
   const db = sql();
+  if (items.length) await ensureMarketSchema();
   let n = 0;
   for (const s of items as Record<string, unknown>[]) {
     const symbol = str(s.symbol)!.toUpperCase();
@@ -59,6 +65,10 @@ export async function POST(req: Request) {
         trend_strength = COALESCE(EXCLUDED.trend_strength, market_snapshots.trend_strength),
         key_levels = COALESCE(EXCLUDED.key_levels, market_snapshots.key_levels), updated_at = now()`;
     n++;
+  }
+  if (hasBars) {
+    await ensureMarketBarsSchema();
+    return NextResponse.json({ ok: true, upserted: n, bars_upserted: await upsertBars(bars) });
   }
   return NextResponse.json({ ok: true, upserted: n });
 }

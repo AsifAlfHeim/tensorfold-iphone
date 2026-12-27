@@ -187,3 +187,44 @@ CREATE TABLE IF NOT EXISTS portfolio_strategies (
   notes       TEXT,
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Round 1 (Alena: Trade Companion) — additive only.
+ALTER TABLE portfolio_trades ADD COLUMN IF NOT EXISTS thought_process JSONB;
+ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS thought_process JSONB;
+
+CREATE TABLE IF NOT EXISTS market_bars (
+  id BIGSERIAL PRIMARY KEY,
+  symbol TEXT NOT NULL,
+  timeframe TEXT NOT NULL DEFAULT '5m',        -- 1m | 5m | 15m | 1d
+  ts TIMESTAMPTZ NOT NULL,
+  open NUMERIC(14,4) NOT NULL, high NUMERIC(14,4) NOT NULL, low NUMERIC(14,4) NOT NULL, close NUMERIC(14,4) NOT NULL,
+  volume NUMERIC(18,2) NOT NULL DEFAULT 0,
+  vwap NUMERIC(14,4), ema9 NUMERIC(14,4), ema20 NUMERIC(14,4), rsi14 NUMERIC(8,2),
+  UNIQUE (symbol, timeframe, ts)
+);
+
+CREATE TABLE IF NOT EXISTS portfolio_history (
+  id BIGSERIAL PRIMARY KEY,
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  account_mask TEXT NOT NULL,
+  total_equity NUMERIC(14,2) NOT NULL,
+  cash NUMERIC(14,2) NOT NULL DEFAULT 0,
+  buying_power NUMERIC(14,2) NOT NULL DEFAULT 0,
+  day_pnl NUMERIC(14,2) NOT NULL DEFAULT 0,
+  total_pnl NUMERIC(14,2) NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS portfolio_history_recorded_idx ON portfolio_history(recorded_at);
+
+CREATE TABLE IF NOT EXISTS trade_decisions (
+  id TEXT PRIMARY KEY,
+  timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  symbol TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('enter','trim','exit','skip')),
+  day_type TEXT, strategy TEXT, catalyst_summary TEXT,
+  technical_triggers JSONB NOT NULL DEFAULT '[]'::jsonb,
+  risk_math JSONB NOT NULL DEFAULT '{}'::jsonb,
+  rationale TEXT NOT NULL,
+  post_trade_lesson TEXT, position_id TEXT, trade_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS trade_decisions_ts_idx ON trade_decisions(timestamp DESC);

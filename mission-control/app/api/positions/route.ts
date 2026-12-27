@@ -3,6 +3,7 @@ import { sendApnsAlert } from "@/lib/apns";
 import { sql } from "@/lib/db";
 import { bad, guardRead, num, readIngest, str } from "@/lib/http";
 import { ensurePositionsSchema } from "@/lib/migrate";
+import { parseThoughtProcess } from "@/lib/decisions";
 import { deriveSymbol, first, normalizePositionRow, parseOptionFields } from "@/lib/options";
 
 export const dynamic = "force-dynamic";
@@ -25,13 +26,16 @@ export async function POST(req: Request) {
   const target = num(first(b, ["target_price", "target", "profit_target", "profitTarget"]));
   const stop = num(first(b, ["stop_price", "stop", "stop_loss"]));
   const status = str(b.status) ?? "open";
+  const thought = parseThoughtProcess(b);
+  const tp = thought ? JSON.stringify(thought) : null;
   if (!symbol || (side !== "long" && side !== "short") || qty === null || entry === null)
     return bad("symbol, side(long|short), qty, avg_entry required");
   if (!STATUSES.includes(status)) return bad("invalid status");
   await ensurePositionsSchema();
   const db = sql();
   if (status !== "open") {
-    await db`UPDATE position_monitors SET status = ${status}, live_pnl = COALESCE(${opt.live_pnl}, live_pnl), updated_at = now()
+    await db`UPDATE position_monitors SET status = ${status}, live_pnl = COALESCE(${opt.live_pnl}, live_pnl),
+             thought_process = COALESCE(${tp}::jsonb, thought_process), updated_at = now()
              WHERE symbol = ${symbol} AND side = ${side} AND status = 'open'`;
     if (status === "stopped" || status === "target_hit") {
       const label = status === "target_hit" ? "Target Hit" : "Stop Triggered";
@@ -47,16 +51,17 @@ export async function POST(req: Request) {
   }
   await db`
     INSERT INTO position_monitors (symbol, side, qty, avg_entry, target_price, stop_price, trailing_stop, status,
-      instrument_type, underlying, strategy_name, legs, net_debit_credit, net_type, live_pnl, dte)
+      instrument_type, underlying, strategy_name, legs, net_debit_credit, net_type, live_pnl, dte, thought_process)
     VALUES (${symbol}, ${side}, ${qty}, ${entry}, ${target}, ${stop}, ${num(b.trailing_stop)}, 'open',
       ${opt.instrument_type}, ${opt.underlying}, ${opt.strategy_name}, ${JSON.stringify(opt.legs)}::jsonb,
-      ${opt.net_debit_credit}, ${opt.net_type}, ${opt.live_pnl}, ${opt.dte})
+      ${opt.net_debit_credit}, ${opt.net_type}, ${opt.live_pnl}, ${opt.dte}, ${tp}::jsonb)
     ON CONFLICT (symbol, side) WHERE status = 'open' DO UPDATE SET qty = EXCLUDED.qty, avg_entry = EXCLUDED.avg_entry,
       target_price = EXCLUDED.target_price, stop_price = EXCLUDED.stop_price,
       trailing_stop = EXCLUDED.trailing_stop, instrument_type = EXCLUDED.instrument_type,
       underlying = EXCLUDED.underlying, strategy_name = EXCLUDED.strategy_name, legs = EXCLUDED.legs,
       net_debit_credit = EXCLUDED.net_debit_credit, net_type = EXCLUDED.net_type, live_pnl = EXCLUDED.live_pnl,
-      dte = EXCLUDED.dte, updated_at = now()`;
+      dte = EXCLUDED.dte,
+      thought_process = COALESCE(EXCLUDED.thought_process, position_monitors.thought_process), updated_at = now()`;
   return NextResponse.json({ ok: true });
 }
 

@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { buildTradeEvents, filterEvents, type FeedFilter } from "@/lib/hub";
+import { ThoughtProcess } from "./ThoughtProcess";
 import { n, pnlCls, usd, type Row } from "./format";
 
 const KIND = { entry: "Entry", scale_out: "Scale-out", exit: "Exit" } as const;
@@ -12,6 +13,11 @@ export function TradeFeed({ trades }: { trades: Row[] }) {
   const [filter, setFilter] = useState<FeedFilter>("all");
   const [strategy, setStrategy] = useState<string | null>(null);
   const shown = filterEvents(events, filter, strategy);
+  const tpById = useMemo(() => new Map(trades.map((t) => [String(t.id), t.thought_process])), [trades]);
+  const idOf = (k: string) => k.slice(0, k.lastIndexOf(":"));
+  // Show the drawer once per trade (on its newest visible event).
+  const tpOn = new Set<string>(); const seen = new Set<string>();
+  for (const e of shown) { const id = idOf(e.key); if (!seen.has(id)) { seen.add(id); tpOn.add(e.key); } }
   return (
     <section className="card" id="feed"><h2>Brokerage Manager Trade &amp; Decision Feed</h2>
       <div className="seg">{(["all", "wins", "losses", "open"] as FeedFilter[]).map((f) => (
@@ -26,6 +32,7 @@ export function TradeFeed({ trades }: { trades: Row[] }) {
               {e.outcome && <span className={`chip out-${e.outcome}`}>{e.outcome}</span>}</div>
             <div className="small">@ {n(e.price)}{e.pnl !== null && <> · <span className={pnlCls(e.pnl)}>{usd(e.pnl)}</span></>}</div>
             {e.notes && <div className="dim small">{e.notes}</div>}
+            {tpOn.has(e.key) && <ThoughtProcess tp={tpById.get(idOf(e.key))} />}
           </li>))}</ol>)}
     </section>
   );
