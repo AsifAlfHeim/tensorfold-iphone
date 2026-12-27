@@ -49,6 +49,16 @@ public final class MissionControlStore: ObservableObject {
             restartPolling()
         }
     }
+    // MARK: Round 1 state
+    @Published public private(set) var marketBars: [String: MarketBarsResponse] = [:]
+    @Published public private(set) var portfolioHistory: PortfolioHistoryResponse = .empty
+    @Published public private(set) var decisions: DecisionsResponse = .empty
+    /// Non-fatal error for chart/history/decision feeds (cancellations never land here).
+    @Published public private(set) var chartError: String?
+
+    public static func barsKey(_ symbol: String, _ range: ChartRange) -> String { "\(symbol.uppercased())|\(range.rawValue)" }
+    public func bars(for symbol: String, range: ChartRange) -> MarketBarsResponse? { marketBars[Self.barsKey(symbol, range)] }
+
     /// Bumped on every mode/endpoint/key change so a response from the previous service can never land.
     private var generation = 0
     private var refreshTask: Task<Void, Never>?
@@ -114,6 +124,38 @@ public final class MissionControlStore: ObservableObject {
         lastError = nil; alertStatus = nil; lastSuccessAt = nil
         portfolio = .unsynced
         watchlist = []; coreSymbols = Set(WatchlistResponse.defaultCore)
+        marketBars = [:]; portfolioHistory = .empty; decisions = .empty; chartError = nil
+    }
+
+    /// Runs a Round 1 fetch; ignores CancellationError / URLError.cancelled and stale generations.
+    private func fetchExtra<T>(_ op: (MissionControlService) async throws -> T, apply: (T) -> Void) async -> Bool {
+        let gen = generation
+        do {
+            let v = try await op(try makeService(settings, apiKey))
+            guard gen == generation, !Task.isCancelled else { return false }
+            apply(v); chartError = nil
+            return true
+        } catch {
+            if isCancellationError(error) || Task.isCancelled { return false }
+            guard gen == generation else { return false }
+            chartError = error.localizedDescription
+            return false
+        }
+    }
+
+    @discardableResult
+    public func loadMarketBars(symbol: String, range: ChartRange) async -> Bool {
+        await fetchExtra({ try await $0.marketBars(symbol: symbol, range: range) }) { self.marketBars[Self.barsKey(symbol, range)] = $0 }
+    }
+
+    @discardableResult
+    public func loadPortfolioHistory(range: EquityRange) async -> Bool {
+        await fetchExtra({ try await $0.portfolioHistory(range: range) }) { self.portfolioHistory = $0 }
+    }
+
+    @discardableResult
+    public func loadDecisions(symbol: String? = nil, action: DecisionAction? = nil, limit: Int = 50) async -> Bool {
+        await fetchExtra({ try await $0.decisions(symbol: symbol, action: action, limit: limit) }) { self.decisions = $0 }
     }
 
     /// Coalesces: a refresh while one is in flight for the same mode awaits it instead of starting another.

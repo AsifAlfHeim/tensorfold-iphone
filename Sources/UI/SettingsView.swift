@@ -32,7 +32,7 @@ struct SettingsView: View {
             }.alenaCard().id("mode")
 
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle(text: "Mission Control server")
+                SectionTitle(text: "Alena: Trade Companion server")
                 field("https://alena-mission-control-asif-alf-heim.vercel.app", text: endpoint)
                     .accessibilityIdentifier("alena.settings.endpoint")
                 SecureField("API key (stored in Keychain)", text: apiKey)

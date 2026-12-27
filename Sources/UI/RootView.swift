@@ -16,7 +16,7 @@ struct RootView: View {
                 .sheet(isPresented: $ui.showSettings) {
                     NavigationStack {
                         SettingsView()
-                            .navigationTitle("Settings")
+                            .navigationTitle("Alena: Trade Companion · Settings")
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbar {
                                 ToolbarItem(placement: .confirmationAction) {
@@ -169,8 +169,12 @@ struct HeaderBar: View {
     let tab: MissionControlTab
     var body: some View {
         HStack(spacing: 10) {
-            Text(tab.title).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
-                .lineLimit(1).minimumScaleFactor(0.8)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(AlenaBrand.name).font(.caption2.weight(.semibold)).foregroundStyle(Alena.textDim).lineLimit(1)
+                    .accessibilityIdentifier("alena.brand")
+                Text(tab.title).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
             Badge(text: store.isDemo ? "Demo" : "Live", color: store.isDemo ? Alena.amber : Alena.green)
             Spacer(minLength: 8)
             if store.snapshot.fetchedAt != .distantPast {
@@ -226,3 +230,5 @@ struct LeaderChip: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+enum AlenaBrand { static let name = "Alena: Trade Companion" }

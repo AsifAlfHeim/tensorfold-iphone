@@ -92,6 +92,91 @@ final class AlenaUITests: XCTestCase {
         a.name = name
         a.lifetime = .keepAlways
         add(a)
+        // Optional: also write PNGs when ALENA_SCREENSHOT_DIR is set (e.g. by simctl / CI).
+        if let dir = ProcessInfo.processInfo.environment["ALENA_SCREENSHOT_DIR"], !dir.isEmpty {
+            let device = (ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "device").replacingOccurrences(of: " ", with: "_")
+            let url = URL(fileURLWithPath: dir).appendingPathComponent("\(device)-\(name.replacingOccurrences(of: " ", with: "_")).png")
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: url)
+        }
+    }
+
+    private func find(_ id: String, timeout: TimeInterval = 8) -> XCUIElement {
+        let e = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        _ = e.waitForExistence(timeout: timeout)
+        return e
+    }
+
+    /// Scrolls the current tab until the identifier appears (charts and feeds may sit below the fold).
+    private func scrollTo(_ id: String, maxSwipes: Int = 8) -> XCUIElement {
+        let e = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        var n = 0
+        while !e.waitForExistence(timeout: 1.5) && n < maxSwipes { app.swipeUp(); n += 1 }
+        return e
+    }
+
+    // MARK: Round 1: Trade Companion
+
+    func testBrandingShowsTradeCompanion() throws {
+        openTab("alena.tab.market", "Market")
+        let brand = app.staticTexts["Alena: Trade Companion"].firstMatch
+        XCTAssertTrue(brand.waitForExistence(timeout: 5) || find("alena.brand").exists, "Trade Companion branding missing")
+    }
+
+    func testMarketInteractiveChart() throws {
+        openTab("alena.tab.market", "Market")
+        let chart = scrollTo("alena.market.chart")
+        XCTAssertTrue(chart.exists, "Market chart missing")
+        for r in ["1d", "5d", "1m"] {
+            let pill = find("alena.market.range.\(r)")
+            XCTAssertTrue(pill.exists, "Range pill \(r) missing")
+            if pill.isHittable { pill.tap(); assertAlive() }
+        }
+        for o in ["VWAP", "EMA9", "EMA20", "ORB", "SR", "Position"] {
+            XCTAssertTrue(find("alena.market.overlay.\(o)", timeout: 2).exists, "Overlay chip \(o) missing")
+        }
+        let orb = find("alena.market.overlay.ORB", timeout: 2)
+        if orb.isHittable { orb.tap() }
+        let price = find("alena.market.chart.price")
+        if price.exists && price.isHittable {
+            let start = price.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+            let end = price.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+            start.press(forDuration: 0.3, thenDragTo: end)
+        }
+        XCTAssertTrue(find("alena.market.statstrip", timeout: 3).exists, "Stat strip missing")
+        let sub = find("alena.market.subpane.toggle", timeout: 2)
+        if sub.isHittable { sub.tap(); sub.tap() }
+        assertAlive()
+        snapshot("Market chart")
+    }
+
+    func testPortfolioEquityCurveAndDecisions() throws {
+        openTab("alena.tab.portfolio", "Portfolio")
+        let eq = scrollTo("alena.portfolio.equity")
+        XCTAssertTrue(eq.exists, "Equity curve missing")
+        for r in ["1d", "1w", "1m", "all"] {
+            let pill = find("alena.portfolio.equity.range.\(r)", timeout: 2)
+            XCTAssertTrue(pill.exists, "Equity range \(r) missing")
+            if pill.isHittable { pill.tap(); assertAlive() }
+        }
+        let ms = find("alena.portfolio.equity.milestones", timeout: 2)
+        if ms.isHittable { ms.tap(); ms.tap() }
+        snapshot("Portfolio equity curve")
+
+        let thought = scrollTo("alena.thought.toggle.demo-t1")
+        if thought.exists && thought.isHittable {
+            thought.tap()
+            XCTAssertTrue(find("alena.thought.details.demo-t1", timeout: 3).exists, "Thought process did not expand")
+        }
+
+        let decisions = scrollTo("alena.portfolio.decisions")
+        XCTAssertTrue(decisions.exists, "Decisions feed missing")
+        for f in ["all", "enter", "skip", "trim", "exit"] {
+            let pill = scrollTo("alena.decisions.filter.\(f)", maxSwipes: 2)
+            XCTAssertTrue(pill.exists, "Decision filter \(f) missing")
+            if pill.isHittable { pill.tap(); assertAlive() }
+        }
+        snapshot("Portfolio decisions")
     }
 
     // MARK: Tests

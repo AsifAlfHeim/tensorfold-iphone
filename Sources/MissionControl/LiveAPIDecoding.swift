@@ -230,6 +230,7 @@ extension PositionMonitor {
         stop = c.flexDouble("stop", "stop_price", "stopPrice", "trailing_stop", "stop_loss") ?? entry
         options = OptionDetails(c)
         if let u = options.underlying, c.flexString("symbol") == nil { symbol = u }
+        thoughtProcess = TradeThoughtProcess.from(c)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -494,6 +495,7 @@ extension PortfolioTrade {
         pnl = c.flexDouble("pnl")
         outcome = c.flexString("outcome")?.lowercased()
         notes = c.flexString("notes")
+        thoughtProcess = TradeThoughtProcess.from(c)
     }
 }
 

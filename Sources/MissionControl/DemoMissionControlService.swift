@@ -5,6 +5,7 @@ public struct DemoMissionControlService: MissionControlService {
     private let clock: @Sendable () -> Date
     private let watch = DemoWatchlistBox()
     public init(clock: @escaping @Sendable () -> Date = { Date() }) { self.clock = clock }
+    var demoNow: Date { clock() }
 
     public func watchlist() async throws -> WatchlistResponse { watch.response() }
     public func addWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse { watch.add(symbol) }
@@ -152,13 +153,13 @@ public struct DemoMissionControlService: MissionControlService {
                                        dailyTradesCount: 1, dailyTradesLimit: 2, preservationLadder: .from(equity: account.totalEquity))
         return PortfolioHub(
             synced: true, account: account, risk: risk,
-            trades: [
+            trades: Self.demoTradesWithThoughts([
                 PortfolioTrade(id: "demo-t1", symbol: "SPY", strategy: "ORB + VWAP hold", dayType: "trend", side: "long", qty: 1,
                                entryPrice: 610.20, exitPrice: 614.05, pnl: 38.50, outcome: "win", notes: "Held VWAP retest.",
                                openedAt: now.addingTimeInterval(-9000), closedAt: now.addingTimeInterval(-7200)),
                 PortfolioTrade(id: "demo-t2", symbol: "NVDA", strategy: "9/20 EMA pullback", dayType: "trend", side: "long", qty: 2,
                                entryPrice: 187.40, outcome: "open", openedAt: now.addingTimeInterval(-1800)),
-            ],
+            ]),
             strategies: [
                 PortfolioStrategy(name: "ORB + VWAP hold", rating: 4, weightPct: 50, notes: "Primary setup."),
                 PortfolioStrategy(name: "9/20 EMA pullback", rating: 3, weightPct: 35),
