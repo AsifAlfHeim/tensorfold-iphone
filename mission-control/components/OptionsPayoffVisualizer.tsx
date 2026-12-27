@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { activeOptionStrategies, underlyingOf } from "@/lib/options";
 import { analyzeStrategy, defaultIv, flatCloseoutCountdown, legsFromPosition, timeDecayHeatmap, whatIfPresets, type PayoffLeg, type WhatIfPreset } from "@/lib/optionsPayoff";
+import { HouseMoneyTracker } from "./HouseMoneyTracker";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
 const W = 720, H = 240, PAD = { l: 56, r: 12, t: 12, b: 22 };
@@ -140,7 +141,11 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
             <label className="wi-ctl"><small>Qty</small><span className="stepper"><button onClick={() => setEdit({ ...edit, qty: Math.max(1, edit.qty - 1) })}>−</button><b>{edit.qty}</b><button onClick={() => setEdit({ ...edit, qty: edit.qty + 1 })}>+</button></span></label>
             <label className="wi-ctl"><small>DTE {edit.dte}d</small><input type="range" min={0} max={60} step={1} value={edit.dte} onChange={(e) => setEdit({ ...edit, dte: Number(e.target.value) })} /></label>
             <label className="wi-ctl"><small>IV {(edit.iv * 100).toFixed(0)}%</small><input type="range" min={0.05} max={1.2} step={0.01} value={edit.iv} onChange={(e) => setEdit({ ...edit, iv: Number(e.target.value) })} /></label>
-          </div><small className="dim">Hypothetical preview from theoretical prices. Not a trade and not recorded anywhere.</small></div>)}
+          </div>
+          {edit.qty >= 2 && (() => { const net = Math.abs(edit.legs.reduce((t, l) => t + (l.side === "buy" ? 1 : -1) * (l.entry_price ?? 0), 0));
+            const mark = Math.abs(edit.legs.reduce((t, l) => t + (l.side === "buy" ? 1 : -1) * (l.mark_price ?? l.entry_price ?? 0), 0));
+            return net > 0 ? <HouseMoneyTracker key={`${preset.id}:${edit.qty}`} qty={edit.qty} avgEntry={net} mark={mark} isOption /> : null; })()}
+          <small className="dim">Hypothetical preview from theoretical prices. Not a trade and not recorded anywhere.</small></div>)}
       </>) : <div className="banner">Loading payoff…</div>}
     </section>
   );

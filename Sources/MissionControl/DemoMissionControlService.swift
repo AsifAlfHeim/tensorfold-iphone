@@ -4,6 +4,7 @@ import Foundation
 public struct DemoMissionControlService: MissionControlService {
     private let clock: @Sendable () -> Date
     private let watch = DemoWatchlistBox()
+    let alertsBox = DemoPriceAlertBox()
     public init(clock: @escaping @Sendable () -> Date = { Date() }) { self.clock = clock }
     var demoNow: Date { clock() }
 
@@ -74,6 +75,7 @@ public struct DemoMissionControlService: MissionControlService {
                     netDebitCredit: 2.15, netType: "debit", targetPrice: 3.50, stopLoss: 1.10, livePnL: 45, dte: 20)
                 return p
             }(),
+            Self.demoHouseMoneyPosition(),
         ]
     }
 

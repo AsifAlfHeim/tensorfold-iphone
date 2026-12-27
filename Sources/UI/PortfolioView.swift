@@ -17,6 +17,14 @@ struct PortfolioView: View {
             // Round 3: the day's controls + briefs, available here as well as on Focus.
             DailyControlPanelView().id("dailyControl")
             DailyBriefsView().id("dailyBriefs")
+            // Round 4: house-money scale-out for every long multi-unit position, then the P&L heatmap.
+            let scaleOuts = positions.filter { $0.side == .long && $0.houseMoney() != nil }
+            if !scaleOuts.isEmpty {
+                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
+                    ForEach(scaleOuts) { p in HouseMoneyCardView(symbol: p.symbol, base: p.houseMoney()!) }
+                }.id("houseMoney")
+            }
+            PortfolioCalendarView().id("pnlCalendar")
             let options = OptionStrategyView.merge(positions: positions, open: hub.openPositions)
             if !options.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {

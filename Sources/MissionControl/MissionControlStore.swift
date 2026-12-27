@@ -66,6 +66,12 @@ public final class MissionControlStore: ObservableObject {
     @Published public var isUpdatingControl: Bool = false
     /// Last control-panel failure (cancellations never land here).
     @Published public private(set) var controlError: String?
+    // MARK: Round 4 state
+    @Published public private(set) var portfolioCalendar: PortfolioCalendarResponse = .empty
+    @Published public private(set) var catalystCalendar: CatalystCalendarResponse = .empty
+    @Published public private(set) var marketInternals: MarketInternalsResponse = .empty
+    @Published public private(set) var priceAlerts: [PriceAlert] = []
+    @Published public private(set) var priceAlertError: String?
     /// Preservation ladder from the live hub; nil until the MCP syncs.
     public var preservationLadder: PreservationLadderState? { PreservationLadderState.from(hub: portfolio) }
     /// Live price for a symbol from the market feed (nil when not reporting).
@@ -143,6 +149,7 @@ public final class MissionControlStore: ObservableObject {
         watchlist = []; coreSymbols = Set(WatchlistResponse.defaultCore)
         marketBars = [:]; portfolioHistory = .empty; decisions = .empty; strategyScorecard = .empty; chartError = nil
         briefs = .empty; dailyControl = .defaultToday; tickerDetails = [:]; controlError = nil; isUpdatingControl = false
+        portfolioCalendar = .empty; catalystCalendar = .empty; marketInternals = .empty; priceAlerts = []; priceAlertError = nil
     }
 
     /// Runs a Round 1 fetch; ignores CancellationError / URLError.cancelled and stale generations.
@@ -217,6 +224,7 @@ public final class MissionControlStore: ObservableObject {
             lastError = nil
             lastSuccessAt = clock()
             await refreshRound3()
+            await refreshRound4()
         } catch {
             // Pull-to-refresh cancels its task when the gesture ends; that is not an error. Keep data, no banner.
             if isCancellationError(error) || Task.isCancelled { return }
@@ -250,6 +258,77 @@ public final class MissionControlStore: ObservableObject {
     @discardableResult
     public func loadDailyControl(date: String? = nil) async -> Bool {
         await fetchExtra({ try await $0.fetchDailyControl(date: date) }) { self.dailyControl = $0 }
+    }
+
+    // MARK: Round 4: P&L calendar, catalysts, internals, price alerts
+
+    /// Optional feeds; older servers 404 them silently.
+    private func refreshRound4() async {
+        _ = await fetchQuiet({ try await $0.fetchMarketInternals() }) { self.marketInternals = $0 }
+        _ = await fetchQuiet({ try await $0.fetchCatalystCalendar(days: 30) }) { self.catalystCalendar = $0 }
+        let month = portfolioCalendar.month.isEmpty ? nil : portfolioCalendar.month
+        _ = await fetchQuiet({ try await $0.fetchPortfolioCalendar(month: month) }) { self.portfolioCalendar = $0 }
+        _ = await fetchQuiet({ try await $0.fetchPriceAlerts(symbol: nil) }) { self.priceAlerts = $0.alerts }
+    }
+
+    @discardableResult
+    public func fetchPortfolioCalendar(month: String? = nil) async -> Bool {
+        await fetchQuiet({ try await $0.fetchPortfolioCalendar(month: month) }) { self.portfolioCalendar = $0 }
+    }
+
+    @discardableResult
+    public func fetchCatalystCalendar(days: Int = 30) async -> Bool {
+        await fetchQuiet({ try await $0.fetchCatalystCalendar(days: days) }) { self.catalystCalendar = $0 }
+    }
+
+    @discardableResult
+    public func fetchMarketInternals() async -> Bool {
+        await fetchQuiet({ try await $0.fetchMarketInternals() }) { self.marketInternals = $0 }
+    }
+
+    /// Loads alerts; a symbol filter merges into the cached list instead of replacing other symbols.
+    @discardableResult
+    public func fetchPriceAlerts(symbol: String? = nil) async -> Bool {
+        await fetchQuiet({ try await $0.fetchPriceAlerts(symbol: symbol) }) { r in
+            if let s = symbol?.uppercased(), !s.isEmpty {
+                self.priceAlerts = self.priceAlerts.filter { $0.symbol != s } + r.alerts
+            } else { self.priceAlerts = r.alerts }
+        }
+    }
+
+    public func priceAlerts(for symbol: String) -> [PriceAlert] { priceAlerts.filter { $0.symbol == symbol.uppercased() } }
+
+    @discardableResult
+    public func createPriceAlert(symbol: String, targetPrice: Double, direction: String, label: String? = nil, note: String? = nil) async -> PriceAlert? {
+        let gen = generation
+        do {
+            let a = try await makeService(settings, apiKey).createPriceAlert(symbol: symbol.uppercased(), targetPrice: targetPrice,
+                                                                             direction: direction, label: label, note: note)
+            guard gen == generation else { return nil }
+            priceAlerts.removeAll { $0.id == a.id }; priceAlerts.append(a); priceAlertError = nil
+            return a
+        } catch {
+            if isCancellationError(error) || Task.isCancelled { return nil }
+            if gen == generation { priceAlertError = error.localizedDescription }
+            return nil
+        }
+    }
+
+    /// Optimistic delete; restores the alert on a real failure.
+    @discardableResult
+    public func deletePriceAlert(id: String) async -> Bool {
+        let gen = generation
+        let previous = priceAlerts
+        priceAlerts.removeAll { $0.id == id }
+        do {
+            _ = try await makeService(settings, apiKey).deletePriceAlert(id: id)
+            if gen == generation { priceAlertError = nil }
+            return true
+        } catch {
+            if isCancellationError(error) || Task.isCancelled { return false }
+            if gen == generation { priceAlerts = previous; priceAlertError = error.localizedDescription }
+            return false
+        }
     }
 
     /// Like fetchExtra but never touches chartError (older servers 404 these endpoints).

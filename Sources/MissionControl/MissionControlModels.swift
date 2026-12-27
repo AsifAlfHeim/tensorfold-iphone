@@ -277,6 +277,9 @@ public struct PositionMonitor: Codable, Sendable, Identifiable, Equatable {
     public var livePnL: Double? { get { options.livePnL } set { options.livePnL = newValue } }
     public var dte: Int? { get { options.dte } set { options.dte = newValue } }
     public var isOption: Bool { options.isOption }
+    public var scaledOut: Bool? { get { options.scaledOut } set { options.scaledOut = newValue } }
+    public var initialCostRecovered: Bool? { get { options.initialCostRecovered } set { options.initialCostRecovered = newValue } }
+    public var contractsTrimmed: Int? { get { options.contractsTrimmed } set { options.contractsTrimmed = newValue } }
 
     public init(id: String, symbol: String, side: PositionSide, quantity: Double, entry: Double, last: Double,
                 target: Double, stop: Double) {

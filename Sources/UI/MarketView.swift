@@ -26,6 +26,7 @@ struct MarketView: View {
 
     var body: some View {
         TabScroll(tab: .market) {
+            MarketInternalsStripView(compact: layout.posture == .compact).id("internals")
             tickerBar.id("picker")
             if let i = selected {
                 headerCard(i).id("header")
@@ -41,6 +42,7 @@ struct MarketView: View {
                 EmptyState(icon: "chart.xyaxis.line", title: "No market data yet",
                            detail: "Indicators appear once the first snapshot arrives.").id("empty")
             }
+            CatalystCalendarView(limit: layout.posture == .compact ? 4 : 6).id("catalystCalendar")
             optionsSection.id("options")
             SectionTitle(text: "Positions", trailing: "read-only").id("positions-title")
             let equities = store.snapshot.positions.filter { !$0.isOption }

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { closeoutCountdown, positionRisk } from "@/lib/hub";
 import { activeOptionStrategies, isOptionPosition } from "@/lib/options";
 import { OptionStrategies } from "./OptionStrategies";
+import { HouseMoneyTracker, houseMoneyEligible } from "./HouseMoneyTracker";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
 /** Live Open Positions & Risk Bar, polling /api/positions + /api/portfolio + /api/market (session cookie auth). */
@@ -51,9 +52,17 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
               <span className="up">{n(p.target_price)}</span></div>
             <div className="chips">{r.house_money === "ready" && <span className="chip ok">House money: scale out half</span>}
               {r.house_money === "armed" && <span className="chip">House-money scale-out armed{p.scale_out_price ? ` @ ${n(p.scale_out_price)}` : ""}</span>}</div>
+            {houseMoneyEligible(p) && <HouseMoneyTracker compact qty={Number(p.qty)} avgEntry={p.avg_entry == null ? null : Number(p.avg_entry)} mark={r.price} isOption={false}
+              scaledOut={!!p.scaled_out} costRecovered={!!p.initial_cost_recovered} contractsTrimmed={p.contracts_trimmed ?? null} />}
           </div>);
         })}</div>)}
-      {options.length > 0 && (<><h3>Options &amp; multi-leg strategies</h3><OptionStrategies items={options} /></>)}
+      {options.length > 0 && (<><h3>Options &amp; multi-leg strategies</h3><OptionStrategies items={options} />
+        {(options as Row[]).filter(houseMoneyEligible).length > 0 && (<><h3>House-money scale-out</h3><div className="pos">{(options as Row[]).filter(houseMoneyEligible).map((p, i) => {
+          const entry = p.avg_entry ?? p.entry_price ?? p.net_debit_credit; const mark = p.current_price ?? p.mark_price ?? null;
+          return (<div className="pc" key={`hm:${p.symbol}:${i}`}><div className="row"><b className="sym">{p.strategy_name ?? p.symbol}</b><span className="chip">{n(p.qty, 0)} contracts</span></div>
+            <HouseMoneyTracker compact qty={Number(p.qty)} avgEntry={entry == null ? null : Number(entry)} mark={mark == null ? null : Number(mark)} isOption
+              scaledOut={!!p.scaled_out} costRecovered={!!p.initial_cost_recovered} contractsTrimmed={p.contracts_trimmed ?? null} /></div>);
+        })}</div></>)}</>)}
     </section>
   );
 }

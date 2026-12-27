@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { TickerDetail } from "@/lib/tickerDetail";
 import { MarketChart } from "./MarketChart";
+import { HouseMoneyTracker, houseMoneyEligible } from "./HouseMoneyTracker";
 import { OptionsPayoffVisualizer } from "./OptionsPayoffVisualizer";
 import { ago, n, pct, pnlCls, usd, type Row } from "./format";
 
@@ -97,6 +98,8 @@ export function TickerDetailClient({ initial }: { initial: TickerDetail }) {
                 <span>Target / Stop</span><b>{n(p.target_price)} / {n(p.stop_price)}</b>
                 <span>Unrealized</span><b className={pnlCls(p.unrealized_pnl)}>{usd(p.unrealized_pnl)} {p.unrealized_pnl_pct === null ? "" : `(${pct(p.unrealized_pnl_pct)})`}</b>
               </div>
+              {houseMoneyEligible(p) && <HouseMoneyTracker compact qty={Number(p.qty)} avgEntry={p.entry_price == null ? null : Number(p.entry_price)} mark={p.current_price == null ? null : Number(p.current_price)}
+                isOption={!!p.is_option} scaledOut={!!p.scaled_out} costRecovered={!!p.initial_cost_recovered} contractsTrimmed={p.contracts_trimmed ?? null} />}
               {Array.isArray(p.legs) && p.legs.length > 0 && <div className="dim small">{p.legs.length} leg{p.legs.length > 1 ? "s" : ""} · {p.source === "monitor" ? "Position monitor" : "Brokerage Manager"}</div>}
             </article>))}</div>)}
       </section>

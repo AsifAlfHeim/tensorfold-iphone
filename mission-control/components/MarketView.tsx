@@ -5,6 +5,8 @@ import { CORE_SYMBOLS, isCoreSymbol, normalizeTicker, watchlistSymbols } from "@
 import { OptionStrategies } from "./OptionStrategies";
 import { TickerLink } from "./TickerLink";
 import { MarketChart } from "./MarketChart";
+import { MarketInternalsStrip } from "./MarketInternalsStrip";
+import { CatalystCalendar } from "./CatalystCalendar";
 import { ago, n, pnlCls, type Row } from "./format";
 
 const vol = (v: unknown) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—"
@@ -47,7 +49,7 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
   };
 
   return (
-    <section className="card" id="market"><h2>Market</h2>
+    <section className="card" id="market"><MarketInternalsStrip /><h2>Market</h2>
       <div className="seg">{list.map((s) => (
         <span key={s} style={{ display: "inline-flex" }}>
           <button className={s === sel ? "on" : ""} onClick={() => setSel(s)}>{s}</button>
@@ -74,6 +76,7 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
           <div><small>Regime</small><b>{m.regime ?? "—"}</b></div>
           <div><small>Updated</small><b>{ago(m.updated_at)}</b></div>
         </div>)}
+      <CatalystCalendar limit={8} />
       {opts.length > 0 && (<>
         <h3>Options on {sel}</h3>
         <OptionStrategies items={forSel} empty={`No active option strategies on ${sel}.`} />

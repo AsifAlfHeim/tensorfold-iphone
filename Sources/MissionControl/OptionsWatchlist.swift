@@ -135,6 +135,10 @@ public struct OptionDetails: Codable, Sendable, Equatable {
     public var dte: Int?
     /// Position-level implied volatility (decimal). Falls back per leg in the payoff engine.
     public var iv: Double?
+    /// Round 4 house-money scale-out flags (snake_case on the wire; absent on older servers).
+    public var scaledOut: Bool?
+    public var initialCostRecovered: Bool?
+    public var contractsTrimmed: Int?
 
     public init(instrumentType: String? = nil, underlying: String? = nil, strategyName: String? = nil, legs: [OptionLeg] = [],
                 netDebitCredit: Double? = nil, netType: String? = nil, targetPrice: Double? = nil, stopLoss: Double? = nil,
@@ -156,6 +160,9 @@ public struct OptionDetails: Codable, Sendable, Equatable {
         livePnL = c.flexDouble("live_pnl", "unrealized_pnl", "livePnL")
         dte = c.flexInt("dte")
         iv = OptionIV.normalize(c.flexDouble("iv", "implied_volatility", "impliedVolatility"))
+        scaledOut = c.flexBool("scaled_out", "scaledOut")
+        initialCostRecovered = c.flexBool("initial_cost_recovered", "initialCostRecovered")
+        contractsTrimmed = c.flexInt("contracts_trimmed", "contractsTrimmed")
     }
 
     func encode(into c: inout KeyedEncodingContainer<FlexKey>) throws {
@@ -168,6 +175,9 @@ public struct OptionDetails: Codable, Sendable, Equatable {
         try c.encodeIfPresent(livePnL, forKey: FlexKey("live_pnl"))
         try c.encodeIfPresent(dte, forKey: FlexKey("dte"))
         try c.encodeIfPresent(iv, forKey: FlexKey("iv"))
+        try c.encodeIfPresent(scaledOut, forKey: FlexKey("scaled_out"))
+        try c.encodeIfPresent(initialCostRecovered, forKey: FlexKey("initial_cost_recovered"))
+        try c.encodeIfPresent(contractsTrimmed, forKey: FlexKey("contracts_trimmed"))
     }
 
     /// Option when flagged so, or whenever legs are present.
@@ -197,6 +207,9 @@ public struct PortfolioOpenPosition: Codable, Sendable, Equatable, Identifiable 
     public var livePnL: Double? { get { details.livePnL } set { details.livePnL = newValue } }
     public var dte: Int? { get { details.dte } set { details.dte = newValue } }
     public var details: OptionDetails
+    public var scaledOut: Bool? { get { details.scaledOut } set { details.scaledOut = newValue } }
+    public var initialCostRecovered: Bool? { get { details.initialCostRecovered } set { details.initialCostRecovered = newValue } }
+    public var contractsTrimmed: Int? { get { details.contractsTrimmed } set { details.contractsTrimmed = newValue } }
 
     public init(id: String, symbol: String, side: String? = nil, quantity: Double? = nil, avgEntry: Double? = nil,
                 markPrice: Double? = nil, details: OptionDetails = OptionDetails()) {

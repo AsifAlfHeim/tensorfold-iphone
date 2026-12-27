@@ -105,6 +105,13 @@ export const POSITIONS_DDL = [
   "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS thought_process JSONB",
 ];
 
+/** Round 4 house-money columns (non-destructive; run together with POSITIONS_DDL). */
+export const HOUSE_MONEY_DDL = [
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS scaled_out BOOLEAN DEFAULT FALSE",
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS initial_cost_recovered BOOLEAN DEFAULT FALSE",
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS contracts_trimmed INTEGER",
+];
+
 const memo = new Map<string, Promise<boolean>>();
 
 function run(key: string, ddl: string[]): Promise<boolean> {
@@ -131,7 +138,7 @@ export const ensureFocusSchema = () => run("focus", FOCUS_DDL);
 export const ensureShadowClean = () => run("shadow-vix", SHADOW_CLEANUP_DDL);
 export const ensureMarketSchema = () => run("market", MARKET_DDL);
 export const ensureWatchlistSchema = () => run("watchlist", WATCHLIST_DDL);
-export const ensurePositionsSchema = () => run("positions", POSITIONS_DDL);
+export const ensurePositionsSchema = () => run("positions", [...POSITIONS_DDL, ...HOUSE_MONEY_DDL]);
 export const ensureMarketBarsSchema = () => run("market-bars", MARKET_BARS_DDL);
 export const ensurePortfolioHistorySchema = () => run("portfolio-history", PORTFOLIO_HISTORY_DDL);
 export const ensureDecisionsSchema = () => run("decisions", DECISIONS_DDL);
@@ -158,3 +165,21 @@ export const DAILY_CONTROL_DDL = [
 
 export const ensureBriefsSchema = () => run("briefs", DAILY_BRIEFS_DDL);
 export const ensureControlSchema = () => run("control", DAILY_CONTROL_DDL);
+
+export const MARKET_INTERNALS_DDL = [
+  `CREATE TABLE IF NOT EXISTS market_internals (
+    symbol TEXT PRIMARY KEY, label TEXT NOT NULL, grp TEXT NOT NULL, price DOUBLE PRECISION, change DOUBLE PRECISION,
+    change_pct DOUBLE PRECISION, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+];
+
+export const PRICE_ALERTS_DDL = [
+  `CREATE TABLE IF NOT EXISTS price_alerts (
+    id TEXT PRIMARY KEY, symbol TEXT NOT NULL, target_price DOUBLE PRECISION NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('above','below')), label TEXT, note TEXT,
+    active BOOLEAN NOT NULL DEFAULT true, triggered_at TIMESTAMPTZ, triggered_price DOUBLE PRECISION,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  "CREATE INDEX IF NOT EXISTS price_alerts_symbol_idx ON price_alerts(symbol)",
+];
+
+export const ensureMarketInternalsSchema = () => run("market-internals", MARKET_INTERNALS_DDL);
+export const ensurePriceAlertsSchema = () => run("price-alerts", PRICE_ALERTS_DDL);

@@ -35,11 +35,26 @@ struct MarketChartView: View {
             rangePills
             overlayChips
             if let d = data { statStrip(d) }
+            PriceAlertsSection(symbol: symbol, levels: alertLevels, current: data?.bars.last?.close)
         }
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.market.chart")
         .task(id: "\(symbol)|\(range.rawValue)|\(store.isDemo)") { await store.loadMarketBars(symbol: symbol, range: range) }
+    }
+
+    /// Quick-tap alert levels from the live overlays.
+    private var alertLevels: [AlertLevel] {
+        let o = data?.overlays
+        return [AlertLevel(label: "VWAP", price: data?.bars.last?.vwap), AlertLevel(label: "ORB High", price: o?.orbHigh),
+                AlertLevel(label: "ORB Low", price: o?.orbLow), AlertLevel(label: "Support", price: o?.support.first),
+                AlertLevel(label: "Resistance", price: o?.resistance.first)]
+    }
+
+    /// Active alerts close enough to the visible range to draw (±4%).
+    private func chartAlerts(_ d: MarketBarsResponse) -> [PriceAlert] {
+        let lo = d.bars.map(\.low).min() ?? 0, hi = d.bars.map(\.high).max() ?? 0
+        return store.priceAlerts(for: symbol).filter { $0.active && $0.targetPrice >= lo * 0.96 && $0.targetPrice <= hi * 1.04 }
     }
 
     // MARK: Readout
@@ -91,6 +106,7 @@ struct MarketChartView: View {
     private func yDomain(_ d: MarketBarsResponse) -> ClosedRange<Double> {
         var lo = d.bars.map(\.low).min() ?? 0, hi = d.bars.map(\.high).max() ?? 1
         if overlays.contains(.position), let p = d.overlays.position { lo = min(lo, p.stop, p.target); hi = max(hi, p.stop, p.target) }
+        for a in chartAlerts(d) { lo = min(lo, a.targetPrice); hi = max(hi, a.targetPrice) }
         let pad = max((hi - lo) * 0.06, 0.01)
         return (lo - pad)...(hi + pad)
     }
@@ -138,6 +154,10 @@ struct MarketChartView: View {
                     .annotation(position: .top, alignment: .leading) { tag("Target \(Fmt.price(p.target))", Alena.green) }
                 RuleMark(y: .value("Stop", p.stop)).foregroundStyle(Alena.red).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
                     .annotation(position: .bottom, alignment: .leading) { tag("Stop \(Fmt.price(p.stop))", Alena.red) }
+            }
+            ForEach(chartAlerts(d)) { a in
+                RuleMark(y: .value("Alert", a.targetPrice)).foregroundStyle(Alena.amber).lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
+                    .annotation(position: .top, alignment: .trailing) { tag("Alert · \(a.label ?? "Level") \(Fmt.price(a.targetPrice))", Alena.amber) }
             }
             if let s = scrubbed {
                 RuleMark(x: .value("Scrub", s.ts)).foregroundStyle(Alena.textMuted).lineStyle(StrokeStyle(lineWidth: 1))

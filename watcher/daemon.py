@@ -10,6 +10,7 @@ from datetime import datetime, timezone, timedelta, time as dtime
 import httpx
 from core import rich_indicators, Indicators, Shadow, Packet, PRIORITY, Tick, ET, SHADOW_SYMBOLS, shadow_allowed
 from feeds import feed, fetch_watchlist, CORE_WATCHLIST
+import feeds
 import telemetry
 import bars as barlib
 
@@ -436,6 +437,17 @@ def focus_payload(quotes, snapshots, catalysts, now=None, max_catalysts=6):
              for sym in list(SEED_SYMBOLS) + hot]
     return {'items': [i for i in items if i['price'] is not None or i['symbol'] in SEED_SYMBOLS],
             'replace_source': 'watcher', 'clear_stale': True}
+
+
+def price_alert_crossed(direction, target, price):
+    """above: price >= target; below: price <= target."""
+    return price >= target if direction == 'above' else price <= target if direction == 'below' else False
+
+
+def price_alert_message(alert, price):
+    word = 'crossed above' if alert.get('direction') == 'above' else 'fell below'
+    label = f" - {alert['label']}" if alert.get('label') else ''
+    return f"{str(alert.get('symbol', '')).upper()} {word} {alert.get('target_price')} (last {price}){label}"
 
 
 class Daemon:
@@ -866,6 +878,54 @@ class Daemon:
         payload = focus_payload(self.quotes, self.last_snapshot, self.catalysts, now)
         return await self.post('/api/focus', payload) if payload['items'] else False
 
+    async def internals_once(self):
+        """Push VIX/10Y/DXY + sector ETF internals to POST /api/market/internals."""
+        items = await feeds.fetch_market_internals(self.client)
+        return await self.post('/api/market/internals', {'items': items}) if items and self.active() else False
+
+    def alert_price(self, symbol):
+        sym = str(symbol).upper()
+        if sym in self.last_price: return self.last_price[sym]
+        q = self.quotes.get(sym) or self.quotes.get(YAHOO_ALIAS.get(sym, sym))
+        return q.get('price') if q else None
+
+    async def price_alerts_once(self):
+        """Evaluate active price alerts; mark crossed ones triggered and notify via ntfy. Returns triggered ids."""
+        if not self.active(): return []
+        headers = {'Authorization': 'Bearer ' + os.environ['ALENA_TOKEN']}
+        try:
+            r = await self.client.get(self.base + '/api/price-alerts', params={'active': 'true'}, headers=headers)
+            r.raise_for_status()
+            rows = r.json().get('alerts') or []
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return []
+        fired = []
+        for a in rows:
+            if not isinstance(a, dict) or a.get('active') is False: continue
+            sym = str(a.get('symbol') or '').upper()
+            target, direction = _f(a.get('target_price')), a.get('direction')
+            if not sym or target is None or direction not in ('above', 'below'): continue
+            price = self.alert_price(sym)
+            if price is None:
+                q = await self.fetch_quote(YAHOO_ALIAS.get(sym, sym)) if sym in REST_INDEX else await self.fetch_quote(sym)
+                price = q.get('price') if q else None
+            if price is None or not price_alert_crossed(direction, target, price): continue
+            try:
+                r = await self.client.post(self.base + '/api/price-alerts', headers=headers,
+                                           json={'id': a.get('id'), 'mark_triggered': True, 'triggered_price': price})
+                r.raise_for_status()
+            except httpx.HTTPError:
+                print(f'Price alert trigger failed {sym}', flush=True)
+                continue
+            fired.append(a.get('id'))
+            if os.getenv('NTFY_URL'):
+                msg = price_alert_message(a, price)
+                try:
+                    r = await self.client.post(os.environ['NTFY_URL'], content=msg.encode(), headers={'Title': f'Alena Price Alert: {sym}'})
+                    r.raise_for_status()
+                except httpx.HTTPError: print('Price alert ntfy failed', flush=True)
+        return fired
+
     async def focus(self):
         while True:
             if self.active():
@@ -873,6 +933,10 @@ class Daemon:
                     await self.seed_quotes_once()
                     await self.focus_once()
                 except (httpx.HTTPError, ValueError, KeyError): print('Focus publish failed', flush=True)
+                try: await self.internals_once()
+                except (httpx.HTTPError, ValueError, KeyError): print('Internals publish failed', flush=True)
+                try: await self.price_alerts_once()
+                except Exception as e: print('Price alerts error', type(e).__name__, flush=True)
             await asyncio.sleep(float(os.getenv('FOCUS_SECONDS', '60')))
 
     async def run(self):

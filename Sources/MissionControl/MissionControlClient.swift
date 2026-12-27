@@ -96,6 +96,18 @@ public protocol MissionControlService: Sendable {
     func fetchDailyControl(date: String?) async throws -> DailyControlState
     /// POST /api/control with a partial body (Round 3)
     func updateDailyControl(_ update: DailyControlUpdate) async throws -> DailyControlState
+    /// GET /api/portfolio/calendar?month=YYYY-MM (Round 4)
+    func fetchPortfolioCalendar(month: String?) async throws -> PortfolioCalendarResponse
+    /// GET /api/calendar?days=&type=all (Round 4)
+    func fetchCatalystCalendar(days: Int) async throws -> CatalystCalendarResponse
+    /// GET /api/market/internals (Round 4)
+    func fetchMarketInternals() async throws -> MarketInternalsResponse
+    /// GET /api/price-alerts[?symbol=] (Round 4)
+    func fetchPriceAlerts(symbol: String?) async throws -> PriceAlertsResponse
+    /// POST /api/price-alerts (Round 4)
+    func createPriceAlert(symbol: String, targetPrice: Double, direction: String, label: String?, note: String?) async throws -> PriceAlert
+    /// DELETE /api/price-alerts?id= (Round 4)
+    func deletePriceAlert(id: String) async throws -> String
 }
 
 public extension MissionControlService {
@@ -112,6 +124,12 @@ public extension MissionControlService {
     func fetchBriefs(limit: Int) async throws -> BriefsResponse { throw MissionControlError.http(404) }
     func fetchDailyControl(date: String?) async throws -> DailyControlState { throw MissionControlError.http(404) }
     func updateDailyControl(_ update: DailyControlUpdate) async throws -> DailyControlState { throw MissionControlError.http(404) }
+    func fetchPortfolioCalendar(month: String?) async throws -> PortfolioCalendarResponse { throw MissionControlError.http(404) }
+    func fetchCatalystCalendar(days: Int) async throws -> CatalystCalendarResponse { throw MissionControlError.http(404) }
+    func fetchMarketInternals() async throws -> MarketInternalsResponse { throw MissionControlError.http(404) }
+    func fetchPriceAlerts(symbol: String?) async throws -> PriceAlertsResponse { throw MissionControlError.http(404) }
+    func createPriceAlert(symbol: String, targetPrice: Double, direction: String, label: String?, note: String?) async throws -> PriceAlert { throw MissionControlError.http(404) }
+    func deletePriceAlert(id: String) async throws -> String { throw MissionControlError.http(404) }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -399,6 +417,42 @@ public struct MissionControlClient: MissionControlService {
         let r = try Self.decode(DailyControlPostResponse.self, try await send(req))
         guard r.ok else { throw MissionControlError.http(400) }
         return r.control
+    }
+
+    // MARK: Round 4: P&L calendar, catalyst calendar, market internals, price alerts
+
+    public func fetchPortfolioCalendar(month: String? = nil) async throws -> PortfolioCalendarResponse {
+        let q = month.map { [URLQueryItem(name: "month", value: $0)] }
+        return try Self.decode(PortfolioCalendarResponse.self, try await send(request(path: "/api/portfolio/calendar", query: q)))
+    }
+
+    public func fetchCatalystCalendar(days: Int = 30) async throws -> CatalystCalendarResponse {
+        let q = [URLQueryItem(name: "days", value: String(days)), URLQueryItem(name: "type", value: "all")]
+        return try Self.decode(CatalystCalendarResponse.self, try await send(request(path: "/api/calendar", query: q)))
+    }
+
+    public func fetchMarketInternals() async throws -> MarketInternalsResponse {
+        try Self.decode(MarketInternalsResponse.self, try await send(request(path: "/api/market/internals")))
+    }
+
+    public func fetchPriceAlerts(symbol: String? = nil) async throws -> PriceAlertsResponse {
+        let q = symbol.flatMap { $0.isEmpty ? nil : [URLQueryItem(name: "symbol", value: $0.uppercased())] }
+        return try Self.decode(PriceAlertsResponse.self, try await send(request(path: "/api/price-alerts", query: q)))
+    }
+
+    public func createPriceAlert(symbol: String, targetPrice: Double, direction: String, label: String? = nil, note: String? = nil) async throws -> PriceAlert {
+        var req = request(path: "/api/price-alerts", method: "POST")
+        req.httpBody = try JSONEncoder().encode(CreatePriceAlertRequest(symbol: symbol, targetPrice: targetPrice, direction: direction, label: label, note: note))
+        let r = try Self.decode(PriceAlertMutationResponse.self, try await send(req))
+        guard r.ok, let a = r.alert else { throw MissionControlError.http(400) }
+        return a
+    }
+
+    public func deletePriceAlert(id: String) async throws -> String {
+        let req = request(path: "/api/price-alerts", method: "DELETE", query: [URLQueryItem(name: "id", value: id)])
+        let r = try Self.decode(PriceAlertDeleteResponse.self, try await send(req))
+        guard r.ok else { throw MissionControlError.http(400) }
+        return r.deleted ?? id
     }
 
     /// GET may answer the bare state or `{ control: {...} }`.

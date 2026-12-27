@@ -1,3 +1,4 @@
+import { computeHouseMoneyScaleOut, parseHouseMoneyFields, withHouseMoney } from "./houseMoney";
 /** Option / multi-leg option normalization shared by /api/positions and /api/portfolio open_positions. */
 export type InstrumentType = "equity" | "option" | "multi_leg_option";
 export const INSTRUMENT_TYPES: InstrumentType[] = ["equity", "option", "multi_leg_option"];
@@ -134,10 +135,11 @@ const n = (v: unknown) => num(v);
 /** Normalizes a DB row (NUMERIC strings, JSONB legs) for API/UI consumption. */
 export function normalizePositionRow(r: O): O {
   const legs = parsedLegs(r.legs).map((l) => (isObj(l) ? { ...l, strike: n(l.strike), qty: n(l.qty), entry_price: n(l.entry_price), mark_price: n(l.mark_price), iv: n(l.iv ?? l.implied_volatility) } : l));
-  return { ...r, instrument_type: str(r.instrument_type) ?? (legs.length > 1 ? "multi_leg_option" : legs.length === 1 ? "option" : "equity"),
+  const out = withHouseMoney({ ...r, instrument_type: str(r.instrument_type) ?? (legs.length > 1 ? "multi_leg_option" : legs.length === 1 ? "option" : "equity"),
     legs, qty: n(r.qty), avg_entry: n(r.avg_entry), target_price: n(r.target_price), stop_price: n(r.stop_price),
     trailing_stop: n(r.trailing_stop), net_debit_credit: n(r.net_debit_credit), live_pnl: n(r.live_pnl),
-    dte: r.dte === null || r.dte === undefined ? null : n(r.dte), iv: n(r.iv ?? r.implied_volatility) };
+    dte: r.dte === null || r.dte === undefined ? null : n(r.dte), iv: n(r.iv ?? r.implied_volatility) });
+  return { ...out, house_money: houseMoneyFor(out) };
 }
 
 /** Normalizes one Brokerage Manager open_positions item, preserving all original keys. */
@@ -149,9 +151,12 @@ export function normalizeOpenPosition(p: unknown, i: number, now = new Date()): 
   if (!symbol) return `open_positions[${i}].symbol required`;
   const target = n(first(p, ["target_price", "profit_target", "target", "profitTarget"]));
   const stop = n(first(p, ["stop_loss", "stop_price", "stop"]));
-  return { ...p, symbol, ...o, qty: n(first(p, ["qty", "quantity"])),
+  const hm = parseHouseMoneyFields(p);
+  if (typeof hm === "string") return `open_positions[${i}]: ${hm}`;
+  const out = withHouseMoney({ ...p, symbol, ...o, qty: n(first(p, ["qty", "quantity"])),
     target_price: target, profit_target: target, stop_loss: stop, stop_price: stop,
-    unrealized_pnl: o.live_pnl };
+    unrealized_pnl: o.live_pnl, ...hm });
+  return { ...out, house_money: houseMoneyFor(out) };
 }
 
 export const isOptionPosition = (p: O) => p.instrument_type === "option" || p.instrument_type === "multi_leg_option"
@@ -182,4 +187,12 @@ export function legLabel(l: Partial<Leg>): string {
   const px = (v: unknown) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : Number(v).toFixed(2));
   const cp = l.option_type === "put" ? "P" : "C";
   return `${String(l.side ?? "").toUpperCase()} ${l.qty ?? 1} ${l.strike}${cp} ${l.expiry} @ ${px(l.entry_price)} → ${px(l.mark_price)}`;
+}
+
+const isOpt = (p: O) => p.instrument_type === "option" || p.instrument_type === "multi_leg_option" || (Array.isArray(p.legs) && p.legs.length > 0);
+/** Computed house-money scale-out plan for a normalized position. */
+export function houseMoneyFor(p: O) {
+  const entry = n(p.avg_entry ?? p.avg_price ?? p.entry_price ?? p.net_debit_credit);
+  return computeHouseMoneyScaleOut({ qty: n(p.qty), avg_entry: entry, is_option: isOpt(p),
+    scaled_out: p.scaled_out === true, initial_cost_recovered: p.initial_cost_recovered === true });
 }

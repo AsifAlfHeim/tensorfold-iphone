@@ -34,6 +34,17 @@ struct OptionsPayoffView: View {
         return p.payoffStrategy(spot: spot, vix: vix)
     }
 
+    /// Scale-out plan when the strategy carries 2+ contracts (premium per contract as the entry).
+    private func houseMoney(_ s: OptionsStrategy) -> HouseMoneyScaleOut? {
+        if isWhatIf {
+            return HouseMoneyScaleOut(quantity: contracts, avgEntry: abs(s.netPremium), markPrice: abs(s.netPremium), isOption: true)
+        }
+        let p = positions.first { $0.id == selectedID } ?? positions.first
+        guard let p, let q = p.quantity, let e = p.netDebitCredit else { return nil }
+        let mark = p.livePnL.map { abs(e) + $0 / (q * 100) }
+        return HouseMoneyScaleOut(quantity: q, avgEntry: e, markPrice: mark, isOption: true)
+    }
+
     private func whatIfStrategy() -> OptionsStrategy? {
         guard let spot = store.livePrice(preset.underlying) else { return nil }
         let iv = ivPct > 0 ? ivPct / 100 : OptionIV.resolve(vix: vix)
@@ -64,6 +75,7 @@ struct OptionsPayoffView: View {
                     HeatmapGrid(map: a.heatmap, spot: s.spot)
                 }
                 if isWhatIf { controls }
+                if let hm = houseMoney(s) { HouseMoneyCardView(symbol: s.underlying, base: hm, title: isWhatIf ? "What-If scale-out" : "House-Money Scale-Out") }
             } else {
                 Text("Waiting for a live \(isWhatIf ? preset.underlying : (positions.first?.underlying ?? "SPY")) price to anchor the payoff.")
                     .font(.footnote).foregroundStyle(Alena.textDim).frame(maxWidth: .infinity, minHeight: 80)

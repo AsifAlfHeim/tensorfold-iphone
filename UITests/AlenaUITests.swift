@@ -421,4 +421,94 @@ final class AlenaUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(unfolded, 500, "Unfolded Duo should be wider than compact (669 pt)")
         XCTAssertGreaterThan(widths["Unfolded landscape"] ?? 0, unfolded)
     }
+
+    // MARK: Round 4: internals, alerts, P&L calendar, catalysts, house money
+
+    func testRound4MarketInternalsAndTapToAlert() throws {
+        openTab("alena.tab.market", "Market")
+        let strip = find("market-internals-strip", timeout: 8)
+        XCTAssertTrue(strip.exists, "Market internals strip missing on Market")
+        XCTAssertTrue(find("market-internals-regime", timeout: 3).exists, "Regime badge missing")
+        XCTAssertTrue(find("market-internals-VIX", timeout: 3).exists, "VIX pill missing")
+        snapshot("round4-market-internals")
+        let alerts = scrollIntoView("price-alerts-section", maxSwipes: 6)
+        XCTAssertTrue(alerts.exists, "Price alerts section missing under chart")
+        let before = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'price-alert-row-'")).count
+        let orb = find("price-alert-level-ORBHigh", timeout: 3)
+        if orb.exists && orb.isHittable && orb.isEnabled {
+            orb.tap()
+            let grew = NSPredicate { _, _ in
+                self.app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'price-alert-row-'")).count > before
+            }
+            expectation(for: grew, evaluatedWith: nil); waitForExpectations(timeout: 5)
+        }
+        assertAlive()
+        snapshot("round4-price-alerts")
+        let del = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'price-alert-delete-'")).firstMatch
+        if del.exists && del.isHittable { del.tap() }
+        assertAlive()
+        openTab("alena.tab.focus", "Focus")
+        XCTAssertTrue(find("market-internals-strip", timeout: 6).exists, "Market internals strip missing on Focus")
+    }
+
+    func testRound4PortfolioCalendarHeatmap() throws {
+        openTab("alena.tab.portfolio", "Portfolio")
+        let cal = scrollIntoView("portfolio-calendar-heatmap", maxSwipes: 10)
+        XCTAssertTrue(cal.exists, "Monthly P&L calendar missing")
+        XCTAssertTrue(find("portfolio-calendar-summary", timeout: 3).exists, "Calendar summary missing")
+        snapshot("round4-pnl-calendar")
+        let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'portfolio-calendar-day-2'")).allElementsBoundByIndex
+            .first { $0.isEnabled && $0.isHittable }
+        if let day {
+            day.tap()
+            XCTAssertTrue(find("portfolio-calendar-day-detail", timeout: 5).exists, "Day drawer did not open")
+            snapshot("round4-pnl-calendar-day")
+            let done = find("portfolio-calendar-day-done", timeout: 2)
+            if done.exists && done.isHittable { done.tap() } else { app.swipeDown(velocity: .fast) }
+        }
+        let title = find("portfolio-calendar-title", timeout: 3).label
+        let prev = find("portfolio-calendar-prev", timeout: 3)
+        if prev.exists && prev.isHittable {
+            prev.tap()
+            XCTAssertNotEqual(find("portfolio-calendar-title", timeout: 3).label, title, "Prev month did not change the title")
+        }
+        assertAlive()
+    }
+
+    func testRound4CatalystCalendar() throws {
+        openTab("alena.tab.focus", "Focus")
+        let sec = scrollIntoView("catalyst-calendar-section", maxSwipes: 10)
+        XCTAssertTrue(sec.exists, "Catalyst calendar missing on Focus")
+        XCTAssertTrue(find("catalyst-event-demo-fomc", timeout: 4).exists || find("catalyst-event-demo-cpi", timeout: 2).exists,
+                      "Demo macro catalysts missing")
+        snapshot("round4-catalyst-calendar")
+        let earnings = app.segmentedControls.buttons["Earnings"]
+        if earnings.exists && earnings.isHittable {
+            earnings.tap()
+            XCTAssertTrue(find("ticker.chip.NVDA", timeout: 4).exists, "NVDA earnings chip missing")
+            snapshot("round4-catalyst-earnings")
+        }
+        assertAlive()
+        openTab("alena.tab.market", "Market")
+        XCTAssertTrue(scrollTo("catalyst-calendar-section", maxSwipes: 10).exists, "Catalyst calendar missing on Market")
+    }
+
+    func testRound4HouseMoneyScaleOut() throws {
+        openTab("alena.tab.portfolio", "Portfolio")
+        let card = scrollIntoView("house-money-tracker", maxSwipes: 8)
+        XCTAssertTrue(card.exists, "House-Money tracker missing")
+        XCTAssertTrue(find("house-money-target", timeout: 3).exists, "Trim target missing")
+        XCTAssertTrue(find("house-money-progress", timeout: 3).exists, "Cost-basis progress missing")
+        let stepper = find("house-money-trim-stepper", timeout: 3)
+        if stepper.exists {
+            let target = find("house-money-target", timeout: 1).label
+            let inc = stepper.buttons.element(boundBy: 1)
+            if inc.exists && inc.isHittable && inc.isEnabled {
+                inc.tap()
+                XCTAssertNotEqual(find("house-money-target", timeout: 2).label, target, "Trim stepper did not move the target")
+            }
+        }
+        assertAlive()
+        snapshot("round4-house-money")
+    }
 }

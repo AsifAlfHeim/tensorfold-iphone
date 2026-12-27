@@ -1,12 +1,14 @@
 import type { FocusItem } from "@/lib/focus";
 import { TickerLink } from "./TickerLink";
+import { MarketInternalsStrip } from "./MarketInternalsStrip";
+import { CatalystCalendar } from "./CatalystCalendar";
 import { ago, n, pct, pnlCls } from "./format";
 
 const LV: [keyof FocusItem["levels"], string][] = [["vwap", "VWAP"], ["orb_high", "ORB H"], ["orb_low", "ORB L"], ["support", "Support"], ["resistance", "Resistance"]];
 
 export function FocusSection({ items }: { items: FocusItem[] }) {
   return (
-    <section className="card" id="focus"><h2>Focus</h2>
+    <section className="card" id="focus"><MarketInternalsStrip /><h2>Focus</h2>
       {!items.length ? <div className="banner">No focus list yet. The watcher publishes SPY, QQQ and catalyst tickers when it holds the lease.</div> : (
         <div className="focus">{items.map((i) => (
           <article className="fc" key={`${i.symbol}:${i.source}`}>
@@ -24,6 +26,7 @@ export function FocusSection({ items }: { items: FocusItem[] }) {
             <div className="dim small">Updated {ago(i.updated_at)}</div>
           </article>))}
         </div>)}
+      <CatalystCalendar />
     </section>
   );
 }

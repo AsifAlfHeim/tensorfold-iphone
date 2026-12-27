@@ -18,6 +18,7 @@ import { ShadowLab } from "@/components/ShadowLab";
 import { PositionsRisk } from "@/components/PositionsRisk";
 import { TradeFeed } from "@/components/TradeFeed";
 import { EquityCurve } from "@/components/EquityCurve";
+import { PortfolioCalendar } from "@/components/PortfolioCalendar";
 import { DecisionLog } from "@/components/DecisionLog";
 import { SessionRecap } from "@/components/SessionRecap";
 import { OptionsPayoffVisualizer } from "@/components/OptionsPayoffVisualizer";
@@ -76,7 +77,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
       <FocusSection items={focusItems} />
       <DailyBriefs initial={plain(briefs)} />
       <DailyControlPanel initial={plain(control)} />
-      <section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /></section>
+      <section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /></section>
       <RiskPreservationLadder initialAccount={plain(pf.account)} />
       <OptionsPayoffVisualizer initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} />
       <PositionsRisk initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} />

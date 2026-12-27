@@ -96,6 +96,9 @@ struct TickerDetailView: View {
                     MarketChartView(symbol: sym, compact: layout.posture == .compact)
                     statsCard
                 }
+                ForEach(positions.filter { $0.side == .long }) { p in
+                    if let hm = p.houseMoney() { HouseMoneyCardView(symbol: p.symbol, base: hm) }
+                }
                 positionsSection
                 if wide {
                     HStack(alignment: .top, spacing: 14) { newsSection; shadowSection }

@@ -1,6 +1,7 @@
 import { sql } from "./db";
 import { ensureControlSchema } from "./migrate";
 import { isDate, str, todayEt } from "./http";
+import { signBody } from "./auth";
 
 type Row = Record<string, unknown>;
 export const RISK_PREFS = ["conservative", "standard", "aggressive"] as const;
@@ -81,10 +82,11 @@ export async function dispatchReroll(control: Control): Promise<boolean> {
   const url = process.env.BROKERAGE_REROLL_WEBHOOK_URL;
   if (!url) return false;
   try {
-    const res = await fetch(url, {
-      method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(3000),
-      body: JSON.stringify({ event_type: "reroll_plan", ...control }),
-    });
+    const body = JSON.stringify({ event_type: "reroll_plan", ...control });
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    const secret = process.env.BROKERAGE_REROLL_WEBHOOK_SECRET || process.env.GROK_WEBHOOK_SECRET;
+    if (secret) { const sig = signBody(secret, body); headers["x-signature"] = sig; headers["stripe-signature"] = sig; }
+    const res = await fetch(url, { method: "POST", headers, signal: AbortSignal.timeout(3000), body });
     return res.ok;
   } catch {
     return false;

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { n, pct, pnlCls, type Row } from "./format";
+import { PriceAlertsPanel, usePriceAlerts } from "./PriceAlertsPanel";
 
 type Bar = { ts: string; open: number; high: number; low: number; close: number; volume: number; vwap: number | null; ema9: number | null; ema20: number | null; rsi14: number | null };
 type Payload = { symbol: string; range: string; timeframe: string; source: string; bars: Bar[]; stats: Row; overlays: Row };
@@ -23,6 +24,9 @@ export function MarketChart({ symbol }: { symbol: string }) {
   const [on, setOn] = useState<Record<OKey, boolean>>({ vwap: true, ema9: true, ema20: false, orb: true, sr: true, pos: true, lower: true });
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const alertsApi = usePriceAlerts(symbol);
+  const [pending, setPending] = useState<number | null>(null);
+  useEffect(() => setPending(null), [symbol]);
 
   useEffect(() => {
     let live = true;
@@ -94,6 +98,24 @@ export function MarketChart({ symbol }: { symbol: string }) {
       <text x={W - PAD.r + 4} y={yy + 3} fill={color} fontSize={10}>{label} {n(v)}</text></g>);
   };
 
+  const pick = (clientY: number) => {
+    const el = svgRef.current; if (!el || !geo) return;
+    const rect = el.getBoundingClientRect();
+    const py = ((clientY - rect.top) / rect.height) * H;
+    const ih = H - PAD.t - PAD.b;
+    if (py < PAD.t || py > H - PAD.b) return;
+    setPending(Math.round((geo.lo + (1 - (py - PAD.t) / ih) * (geo.hi - geo.lo)) * 100) / 100);
+  };
+  const activeAlerts = alertsApi.alerts.filter((a) => a.active && !a.triggered_at);
+  const curPx = last?.close ?? (st.price != null ? Number(st.price) : null);
+  const alertLine = (v: number, key: string, label: string, opacity = 1) => {
+    if (!geo || v < geo.lo || v > geo.hi) return null;
+    const yy = geo.y(v);
+    return (<g key={key} opacity={opacity} pointerEvents="none"><line x1={PAD.l} x2={W - PAD.r} y1={yy} y2={yy} stroke="#fbbf24" strokeDasharray="5 4" strokeWidth={1.3} />
+      <rect x={W - PAD.r + 1} y={yy - 7} width={PAD.r - 2} height={14} rx={3} fill="#fbbf24" />
+      <text x={W - PAD.r + 4} y={yy + 3.5} fill="#09090b" fontSize={10} fontWeight={700}>{label}{n(v)}</text></g>);
+  };
+
   return (
     <div className="mchart">
       <div className="mc-head">
@@ -115,7 +137,7 @@ export function MarketChart({ symbol }: { symbol: string }) {
         : !bars.length || !geo ? <div className="banner">No bars for {symbol} yet.</div> : (<>
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label={`${symbol} price chart`}
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
-          onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)}>
+          onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)} onClick={(e) => pick(e.clientY)} style={{ cursor: "crosshair" }}>
           <defs><linearGradient id="mcfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={stroke} stopOpacity={0.22} /><stop offset="100%" stopColor={stroke} stopOpacity={0} /></linearGradient></defs>
           {geo.ticks.map((t) => <g key={t}><line x1={PAD.l} x2={W - PAD.r} y1={geo.y(t)} y2={geo.y(t)} stroke="#1c1c21" />
             <text x={W - PAD.r + 4} y={geo.y(t) + 3} fill="#5c5c66" fontSize={10}>{n(t)}</text></g>)}
@@ -133,6 +155,8 @@ export function MarketChart({ symbol }: { symbol: string }) {
           {on.vwap && <path d={geo.line((b) => b.vwap)} fill="none" stroke={COL.vwap} strokeWidth={1.2} />}
           {on.ema9 && <path d={geo.line((b) => b.ema9)} fill="none" stroke={COL.ema9} strokeWidth={1.1} />}
           {on.ema20 && <path d={geo.line((b) => b.ema20)} fill="none" stroke={COL.ema20} strokeWidth={1.1} />}
+          {activeAlerts.map((a) => alertLine(Number(a.target_price), a.id, "🔔"))}
+          {pending != null && alertLine(pending, "pending", "+", 0.6)}
           {hb && hover !== null && (<g>
             <line x1={geo.x(hover)} x2={geo.x(hover)} y1={PAD.t} y2={H - PAD.b} stroke="#8a8a94" strokeWidth={1} />
             <circle cx={geo.x(hover)} cy={geo.y(hb.close)} r={4} fill={stroke} stroke="#000" strokeWidth={1.5} /></g>)}
@@ -160,6 +184,9 @@ export function MarketChart({ symbol }: { symbol: string }) {
           {hover !== null && <line x1={geo.x(hover)} x2={geo.x(hover)} y1={0} y2={LH} stroke="#8a8a94" />}
         </svg>)}
       </>)}
+      <PriceAlertsPanel symbol={symbol} current={curPx} api={alertsApi} pending={pending} onClearPending={() => setPending(null)}
+        levels={[{ key: "vwap", label: "VWAP", price: st.vwap ?? last?.vwap }, { key: "orbh", label: "ORB High", price: ov.orb_high }, { key: "orbl", label: "ORB Low", price: ov.orb_low },
+          { key: "sup", label: "Support", price: Array.isArray(ov.support) ? ov.support[0] : null }, { key: "res", label: "Resistance", price: Array.isArray(ov.resistance) ? ov.resistance[0] : null }]} />
       <div className="statstrip">
         <div><small>Day change</small><b className={pnlCls(st.day_change)}>{st.day_change == null ? "—" : `${Number(st.day_change) >= 0 ? "+" : ""}${n(st.day_change)}`} <span>{pct(st.day_change_pct)}</span></b></div>
         <div><small>Day high</small><b>{n(st.day_high)}</b></div>

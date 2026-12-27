@@ -88,3 +88,41 @@ async def feed(client, symbols, check_seconds=5.0):
                         yield tick
         except (OSError, websockets.WebSocketException):
             await asyncio.sleep(2)
+
+
+# ---------------------------------------------------------------- Round 4: market internals
+MARKET_INTERNALS = (('^VIX', 'VIX', 'macro'), ('^TNX', '10Y', 'macro'), ('DX-Y.NYB', 'DXY', 'macro'),
+                    ('XLK', 'XLK', 'sector'), ('SMH', 'SMH', 'sector'), ('XLF', 'XLF', 'sector'), ('XLE', 'XLE', 'sector'))
+
+
+def parse_internal_chart(data, symbol):
+    """{symbol, price, change, change_pct} from Yahoo v8 chart JSON, or None."""
+    try:
+        meta = data['chart']['result'][0].get('meta') or {}
+        price = float(meta['regularMarketPrice'])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    prev = meta.get('chartPreviousClose') or meta.get('previousClose')
+    try:
+        prev = float(prev) if prev else None
+    except (TypeError, ValueError):
+        prev = None
+    return {'symbol': symbol, 'price': price,
+            'change': round(price - prev, 4) if prev else None,
+            'change_pct': round((price - prev) / prev * 100, 2) if prev else None}
+
+
+async def fetch_market_internals(client):
+    """Quote ^VIX, ^TNX, DX-Y.NYB and sector ETFs from Yahoo; skips symbols that fail (never raises)."""
+    items = []
+    for symbol, _label, _grp in MARKET_INTERNALS:
+        try:
+            r = await client.get(f'https://query1.finance.yahoo.com/v8/finance/chart/{symbol}',
+                                 params={'range': '5d', 'interval': '1d'}, headers={'User-Agent': 'Mozilla/5.0'})
+            r.raise_for_status()
+            item = parse_internal_chart(r.json(), symbol)
+        except Exception:
+            item = None
+        if item:
+            items.append(item)
+    return items
