@@ -554,12 +554,8 @@ final class AlenaUITests: XCTestCase {
         if entry.exists {
             if entry.isHittable { entry.tap() }
             else { entry.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-            var detail = find("alena.market.tradeMarker.detail", timeout: 3)
-            if !detail.exists {
-                entry.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                detail = find("alena.market.tradeMarker.detail", timeout: 3)
-            }
-            XCTAssertTrue(detail.exists || app.staticTexts["Price"].exists, "Marker popover missing")
+            let detail = find("alena.market.tradeMarker.detail", timeout: 4)
+            XCTAssertTrue(detail.exists, "Marker popover missing")
             snapshot("round5-trade-marker-popover")
             dismissSheets()
         }

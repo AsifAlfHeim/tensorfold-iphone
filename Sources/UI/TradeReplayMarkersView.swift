@@ -13,12 +13,18 @@ struct TradeMarkerStrip: View {
     @Binding var selected: TradeReplayMarker?
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) { toggle; chips }
-            VStack(alignment: .leading, spacing: 6) { toggle; ScrollView(.horizontal, showsIndicators: false) { chips } }
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { toggle; chips }
+                VStack(alignment: .leading, spacing: 6) { toggle; ScrollView(.horizontal, showsIndicators: false) { chips } }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("alena.market.tradeMarkers")
+            if show, let selected {
+                TradeMarkerDetail(marker: selected)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Alena.cardRaised))
+            }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("alena.market.tradeMarkers")
     }
 
     private var toggle: some View {
