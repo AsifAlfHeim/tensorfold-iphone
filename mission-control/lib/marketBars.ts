@@ -100,7 +100,7 @@ export function parseYahoo(j: unknown): Omit<Bar, "vwap" | "ema9" | "ema20" | "r
 
 export async function fetchYahooBars(symbol: string, range: Range, fetcher: typeof fetch = fetch): Promise<Bar[]> {
   const res = await fetcher(yahooUrl(symbol, range), {
-    headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", Accept: "application/json" },
+    headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`yahoo ${res.status}`);

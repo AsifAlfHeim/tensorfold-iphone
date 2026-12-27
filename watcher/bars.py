@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 YAHOO_SYMBOLS = {'VIX': '^VIX'}
 RANGES = {'5m': ('1d', '5m'), '15m': ('5d', '15m'), '1d': ('1mo', '1d')}  # timeframe -> (yahoo range, interval)
-UA = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'}
+UA = {'User-Agent': 'Mozilla/5.0'}
 
 
 def yahoo_symbol(symbol):
