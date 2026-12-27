@@ -113,11 +113,13 @@ struct DailyBriefsView: View {
     // MARK: Pieces
 
     private func cardHeader(_ b: DailyBrief, icon: String, window: String, color: Color) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon).foregroundStyle(color)
-            Text(b.title.isEmpty ? b.type.title : b.title).font(.headline).foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 6)
-            Text("\(b.date) · \(window)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: icon).foregroundStyle(color).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(b.title.isEmpty ? b.type.title : b.title).font(.headline).foregroundStyle(Alena.text).lineLimit(2)
+                Text("\(b.date) · \(window)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1)
+            }
+            Spacer(minLength: 0)
         }
     }
 

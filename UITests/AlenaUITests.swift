@@ -219,7 +219,7 @@ final class AlenaUITests: XCTestCase {
             chart.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
                 .press(forDuration: 0.3, thenDragTo: chart.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
         }
-        XCTAssertTrue(find("alena.options.payoff.heatmap", timeout: 2).exists, "Time-decay heatmap missing")
+        XCTAssertTrue(scrollTo("alena.options.payoff.heatmap", maxSwipes: 3).exists, "Time-decay heatmap missing")
         snapshot("round2-options-payoff")
         if pct.exists && pct.isHittable { pct.tap() }
 
