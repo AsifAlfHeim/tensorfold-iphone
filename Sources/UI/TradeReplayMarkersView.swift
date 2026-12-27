@@ -83,6 +83,7 @@ struct TradeMarkerDetail: View {
             Text(marker.timestamp.formatted(date: .omitted, time: .shortened) + " ET").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
         }
         .padding(14).frame(minWidth: 200)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.market.tradeMarker.detail")
     }
 }
