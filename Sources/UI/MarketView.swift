@@ -31,6 +31,7 @@ struct MarketView: View {
             if let i = selected {
                 headerCard(i).id("header")
                 MarketChartView(symbol: i.symbol, compact: layout.posture == .tabletop || layout.posture == .compact).id("chart-\(i.symbol)")
+                HStack { OptionsChainLauncher(symbol: i.symbol); Spacer(minLength: 0) }.id("optionsChain")
                 AdaptiveGrid {
                     vwap(i); orb(i); ema(i); rvol(i); atr(i)
                     dayRange(i); volume(i); rsi(i); macd(i); trend(i); levels(i)
@@ -148,6 +149,7 @@ struct MarketView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("alena.market.detail.\(i.symbol)")
                 .accessibilityLabel("Open \(i.symbol) details")
+                ConfluenceBadgeView(symbol: i.symbol, result: store.confluence(for: i.symbol, focus: store.snapshot.focus.items.first { $0.symbol == i.symbol }))
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Text("as of \(i.asOf.shortClock)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
             }

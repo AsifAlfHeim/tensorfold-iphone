@@ -183,3 +183,27 @@ export const PRICE_ALERTS_DDL = [
 
 export const ensureMarketInternalsSchema = () => run("market-internals", MARKET_INTERNALS_DDL);
 export const ensurePriceAlertsSchema = () => run("price-alerts", PRICE_ALERTS_DDL);
+
+export const NEWS_ACCURACY_DDL = [
+  "ALTER TABLE news_catalysts ADD COLUMN IF NOT EXISTS price_at_alert DOUBLE PRECISION",
+  "ALTER TABLE news_catalysts ADD COLUMN IF NOT EXISTS price_15m DOUBLE PRECISION",
+  "ALTER TABLE news_catalysts ADD COLUMN IF NOT EXISTS price_60m DOUBLE PRECISION",
+  "ALTER TABLE news_catalysts ADD COLUMN IF NOT EXISTS move_15m_pct DOUBLE PRECISION",
+  "ALTER TABLE news_catalysts ADD COLUMN IF NOT EXISTS move_60m_pct DOUBLE PRECISION",
+  "ALTER TABLE news_catalysts ADD COLUMN IF NOT EXISTS outcome_15m TEXT",
+  "ALTER TABLE news_catalysts ADD COLUMN IF NOT EXISTS outcome_60m TEXT",
+  "ALTER TABLE news_catalysts ADD COLUMN IF NOT EXISTS evaluated_15m_at TIMESTAMPTZ",
+  "ALTER TABLE news_catalysts ADD COLUMN IF NOT EXISTS evaluated_60m_at TIMESTAMPTZ",
+];
+
+export const TRADE_FEEDBACK_DDL = [
+  `CREATE TABLE IF NOT EXISTS trade_feedback (
+    id TEXT PRIMARY KEY, target_type TEXT NOT NULL CHECK (target_type IN ('trade','decision','brief')),
+    target_id TEXT NOT NULL, symbol TEXT, reaction TEXT, note TEXT NOT NULL,
+    unread BOOLEAN NOT NULL DEFAULT true, read_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+  "CREATE INDEX IF NOT EXISTS trade_feedback_unread_idx ON trade_feedback(unread, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS trade_feedback_target_idx ON trade_feedback(target_type, target_id)",
+];
+
+export const ensureNewsAccuracySchema = () => run("news-accuracy", NEWS_ACCURACY_DDL);
+export const ensureFeedbackSchema = () => run("feedback", TRADE_FEEDBACK_DDL);

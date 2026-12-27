@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import { closeoutCountdown, positionRisk } from "@/lib/hub";
-import { activeOptionStrategies, isOptionPosition } from "@/lib/options";
+import { activeOptionStrategies, isOptionPosition, underlyingOf } from "@/lib/options";
 import { OptionStrategies } from "./OptionStrategies";
+import { GreeksMeter } from "./GreeksMeter";
+import { defaultIv, legsFromPosition } from "@/lib/optionsPayoff";
 import { HouseMoneyTracker, houseMoneyEligible } from "./HouseMoneyTracker";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
@@ -57,6 +59,11 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
           </div>);
         })}</div>)}
       {options.length > 0 && (<><h3>Options &amp; multi-leg strategies</h3><OptionStrategies items={options} />
+        <h3>Live Greeks &amp; theta decay</h3><div className="pos">{(options as Row[]).map((p, i) => {
+          const legs = legsFromPosition(p); const u = underlyingOf(p);
+          return (<div className="pc" key={`gk:${p.symbol}:${i}`}><div className="row"><b className="sym">{p.strategy_name ?? p.symbol}</b><span className="chip">{u}</span></div>
+            <GreeksMeter compact legs={legs} underlying={px.get(u) ?? null} iv={legs.find((l) => l.iv)?.iv ?? (p.iv ? Number(p.iv) : defaultIv(px.get("VIX") ?? null))} dte={p.dte == null ? null : Number(p.dte)} /></div>);
+        })}</div>
         {(options as Row[]).filter(houseMoneyEligible).length > 0 && (<><h3>House-money scale-out</h3><div className="pos">{(options as Row[]).filter(houseMoneyEligible).map((p, i) => {
           const entry = p.avg_entry ?? p.entry_price ?? p.net_debit_credit; const mark = p.current_price ?? p.mark_price ?? null;
           return (<div className="pc" key={`hm:${p.symbol}:${i}`}><div className="row"><b className="sym">{p.strategy_name ?? p.symbol}</b><span className="chip">{n(p.qty, 0)} contracts</span></div>

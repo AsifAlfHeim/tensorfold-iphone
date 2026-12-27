@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { TickerLink } from "./TickerLink";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 import { C, pillStyle, tint } from "./ui";
+import { MarketChart } from "./MarketChart";
+import { markersFromTrades } from "./tradeMarkers";
 
 type Day = { date: string; realized_pnl: number; realized_pnl_pct: number; trade_count: number; wins: number; losses: number; decisions_count: number;
   has_post_close_brief: boolean; trades: Row[]; decisions: Row[]; post_close_brief: Row | null };
@@ -21,6 +23,8 @@ export function PortfolioCalendar() {
   const [d, setD] = useState<Payload | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<Day | null>(null);
+  const [replaySym, setReplaySym] = useState<string | null>(null);
+  useEffect(() => setReplaySym(null), [open]);
   useEffect(() => {
     let live = true; setErr(null);
     fetch(`/api/portfolio/calendar?month=${month}`, { cache: "no-store", credentials: "same-origin" })
@@ -77,6 +81,14 @@ export function PortfolioCalendar() {
               <b className={pnlCls(open.realized_pnl)} style={{ fontSize: 22 }}>{usd(open.realized_pnl)}</b> <span className={pnlCls(open.realized_pnl_pct)}>{pct(open.realized_pnl_pct)}</span></div>
             <button aria-label="Close" onClick={() => setOpen(null)}>✕</button></div>
           <div className="chips"><span style={pillStyle(C.dim)}>{open.trade_count} trades</span><span style={pillStyle(C.up)}>{open.wins}W</span><span style={pillStyle(C.down)}>{open.losses}L</span></div>
+          {(() => {
+            const syms = [...new Set([...open.trades, ...open.decisions].map((x) => (x.symbol ? String(x.symbol).toUpperCase() : "")).filter(Boolean))];
+            if (!syms.length) return null;
+            const sym = replaySym && syms.includes(replaySym) ? replaySym : syms[0];
+            return (<section><h3>Trade Replay · 5m</h3>
+              {syms.length > 1 && <div className="pills">{syms.map((s) => <button key={s} className={`pill ${s === sym ? "on" : ""}`} onClick={() => setReplaySym(s)}>{s}</button>)}</div>}
+              <MarketChart key={`${open.date}:${sym}`} symbol={sym} replayDate={open.date} tradeMarkers={markersFromTrades(open.trades, { symbol: sym })} /></section>);
+          })()}
           <section><h3>Trades</h3>{!open.trades.length ? <div className="dim small">No trades.</div> : open.trades.map((t, i) => (
             <div className="pk" key={t.id ?? i}><span><TickerLink symbol={String(t.symbol ?? "")} /> · {t.side ?? t.action ?? ""} {n(t.qty, 0)} @ {n(t.price ?? t.entry_price ?? t.fill_price)}
               <small>{t.strategy ?? t.strategy_name ?? ""}{t.closed_at || t.executed_at ? ` · ${new Date(t.closed_at ?? t.executed_at).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" })} ET` : ""}</small></span>

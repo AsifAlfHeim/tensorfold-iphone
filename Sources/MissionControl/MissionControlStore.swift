@@ -72,6 +72,17 @@ public final class MissionControlStore: ObservableObject {
     @Published public private(set) var marketInternals: MarketInternalsResponse = .empty
     @Published public private(set) var priceAlerts: [PriceAlert] = []
     @Published public private(set) var priceAlertError: String?
+    // MARK: Round 5 state
+    @Published public private(set) var analyticsBreakdown: AnalyticsBreakdownResponse = .empty
+    @Published public private(set) var newsAccuracy: NewsAccuracyResponse = .empty
+    @Published public private(set) var feedback: [TradeFeedbackItem] = []
+    @Published public private(set) var feedbackUnreadCount: Int = 0
+    @Published public private(set) var feedbackError: String?
+    @Published public private(set) var optionsChains: [String: OptionsChainResponse] = [:]
+    /// Optional Lock Screen / Dynamic Island Live Activity. Strictly OFF by default.
+    @Published public var liveActivityEnabled: Bool = false {
+        didSet { defaults.set(liveActivityEnabled, forKey: LiveActivityPreference.key) }
+    }
     /// Preservation ladder from the live hub; nil until the MCP syncs.
     public var preservationLadder: PreservationLadderState? { PreservationLadderState.from(hub: portfolio) }
     /// Live price for a symbol from the market feed (nil when not reporting).
@@ -117,6 +128,7 @@ public final class MissionControlStore: ObservableObject {
             self.deviceEnvironment = env
         }
         self.deviceLabel = defaults.string(forKey: Self.deviceLabelKey)
+        self.liveActivityEnabled = LiveActivityPreference.isEnabled(defaults)
     }
 
     public nonisolated static let defaultFactory: ServiceFactory = { settings, key in
@@ -150,6 +162,7 @@ public final class MissionControlStore: ObservableObject {
         marketBars = [:]; portfolioHistory = .empty; decisions = .empty; strategyScorecard = .empty; chartError = nil
         briefs = .empty; dailyControl = .defaultToday; tickerDetails = [:]; controlError = nil; isUpdatingControl = false
         portfolioCalendar = .empty; catalystCalendar = .empty; marketInternals = .empty; priceAlerts = []; priceAlertError = nil
+        analyticsBreakdown = .empty; newsAccuracy = .empty; feedback = []; feedbackUnreadCount = 0; feedbackError = nil; optionsChains = [:]
     }
 
     /// Runs a Round 1 fetch; ignores CancellationError / URLError.cancelled and stale generations.
@@ -225,6 +238,7 @@ public final class MissionControlStore: ObservableObject {
             lastSuccessAt = clock()
             await refreshRound3()
             await refreshRound4()
+            await refreshRound5()
         } catch {
             // Pull-to-refresh cancels its task when the gesture ends; that is not an error. Keep data, no banner.
             if isCancellationError(error) || Task.isCancelled { return }
@@ -295,6 +309,63 @@ public final class MissionControlStore: ObservableObject {
             } else { self.priceAlerts = r.alerts }
         }
     }
+
+    // MARK: Round 5: analytics, news accuracy, feedback, options chain
+
+    private func refreshRound5() async {
+        _ = await fetchQuiet({ try await $0.fetchAnalyticsBreakdown() }) { self.analyticsBreakdown = $0 }
+        _ = await fetchQuiet({ try await $0.fetchNewsAccuracy() }) { self.newsAccuracy = $0 }
+        _ = await fetchFeedback()
+    }
+
+    @discardableResult
+    public func fetchAnalyticsBreakdown() async -> Bool {
+        await fetchQuiet({ try await $0.fetchAnalyticsBreakdown() }) { self.analyticsBreakdown = $0 }
+    }
+
+    @discardableResult
+    public func fetchNewsAccuracy() async -> Bool {
+        await fetchQuiet({ try await $0.fetchNewsAccuracy() }) { self.newsAccuracy = $0 }
+    }
+
+    @discardableResult
+    public func fetchFeedback(unreadOnly: Bool = false, targetType: FeedbackTargetType? = nil, targetID: String? = nil) async -> Bool {
+        await fetchQuiet({ try await $0.fetchFeedback(unreadOnly: unreadOnly, targetType: targetType, targetID: targetID) }) { r in
+            if targetType == nil && targetID == nil && !unreadOnly { self.feedback = r.feedback }
+            else { let ids = Set(r.feedback.map(\.id)); self.feedback = self.feedback.filter { !ids.contains($0.id) } + r.feedback }
+            self.feedbackUnreadCount = unreadOnly || (targetType == nil && targetID == nil) ? r.unreadCount : self.feedbackUnreadCount
+        }
+    }
+
+    public func feedback(for type: FeedbackTargetType, id: String) -> [TradeFeedbackItem] {
+        feedback.filter { $0.targetType == type && $0.targetID == id }
+    }
+
+    @discardableResult
+    public func submitFeedback(targetType: FeedbackTargetType, targetID: String, symbol: String? = nil, reaction: FeedbackReaction? = nil, note: String) async -> TradeFeedbackItem? {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || reaction != nil else { return nil }
+        let gen = generation
+        do {
+            let item = try await makeService(settings, apiKey).submitFeedback(targetType: targetType, targetID: targetID, symbol: symbol,
+                                                                                  reaction: reaction?.rawValue, note: trimmed.isEmpty ? (reaction?.emojiFreeLabel ?? "") : trimmed)
+            guard gen == generation else { return nil }
+            feedback.removeAll { $0.id == item.id }; feedback.insert(item, at: 0); feedbackError = nil
+            if item.unread { feedbackUnreadCount += 1 }
+            return item
+        } catch {
+            if gen == generation { feedbackError = error.localizedDescription }
+            return nil
+        }
+    }
+
+    @discardableResult
+    public func fetchOptionsChain(symbol: String, expiry: String? = nil) async -> Bool {
+        let sym = symbol.uppercased()
+        return await fetchQuiet({ try await $0.fetchOptionsChain(symbol: sym, expiry: expiry) }) { self.optionsChains[sym] = $0 }
+    }
+
+    public func optionsChain(_ symbol: String) -> OptionsChainResponse? { optionsChains[symbol.uppercased()] }
 
     public func priceAlerts(for symbol: String) -> [PriceAlert] { priceAlerts.filter { $0.symbol == symbol.uppercased() } }
 

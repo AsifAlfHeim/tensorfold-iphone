@@ -14,6 +14,7 @@ struct NewsView: View {
 
     var body: some View {
         TabScroll(tab: .news) {
+            NewsAccuracyPill(summary: store.newsAccuracy.summary).id("newsAccuracy")
             filterBar.id("filter")
             SectionTitle(text: "Live headlines", trailing: "\(headlines.count)").id("headlines-title")
             if headlines.isEmpty {
@@ -71,6 +72,7 @@ func impactColor(_ i: PredictedImpact) -> Color {
 }
 
 struct HeadlineCard: View {
+    @EnvironmentObject private var store: MissionControlStore
     let headline: NewsHeadline
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -85,6 +87,7 @@ struct HeadlineCard: View {
                     Badge(text: "awaiting prediction", color: Alena.textDim)
                 }
             }
+            if let rec = store.newsAccuracy.record(for: headline.id) { NewsOutcomeBadges(record: rec, headlineID: headline.id) }
             if let r = headline.prediction?.rationale {
                 Text(r).font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
             }
@@ -139,5 +142,54 @@ struct PacketCard: View {
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityIdentifier("alena.action.copy.\(packet.id).\(id)")
+    }
+}
+
+/// "DeepSeek News Edge" — 15m and 60m direction hit rates.
+struct NewsAccuracyPill: View {
+    let summary: NewsAccuracySummary
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { title; Spacer(minLength: 4); rate("15m", summary.label15m, summary.evaluated15m); rate("60m", summary.label60m, summary.evaluated60m) }
+            VStack(alignment: .leading, spacing: 6) { title; HStack(spacing: 8) { rate("15m", summary.label15m, summary.evaluated15m); rate("60m", summary.label60m, summary.evaluated60m) } }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 18).fill(Alena.card))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Alena.violet.opacity(0.5), lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("alena.news.accuracy")
+    }
+    private var title: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "target").foregroundStyle(Alena.violet)
+            Text("DeepSeek News Edge").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(1).fixedSize()
+        }
+    }
+    private func rate(_ w: String, _ v: String, _ n: Int) -> some View {
+        HStack(spacing: 3) {
+            Text(w).font(.caption2.weight(.bold)).foregroundStyle(Alena.textDim)
+            Text(v).font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit()).foregroundStyle(Alena.green)
+            Text("(\(n))").font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim)
+        }
+        .lineLimit(1).fixedSize()
+    }
+}
+
+/// Per-headline hit / miss / pending + % move at 15m and 60m.
+struct NewsOutcomeBadges: View {
+    let record: NewsAccuracyRecord
+    let headlineID: String
+    var body: some View {
+        HStack(spacing: 6) {
+            badge("15m", record.outcome15m, record.move15mPct)
+            badge("60m", record.outcome60m, record.move60mPct)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("alena.news.outcome.\(headlineID)")
+    }
+    private func badge(_ w: String, _ o: NewsOutcome?, _ move: Double?) -> some View {
+        let o = o ?? .pending
+        let c: Color = o == .hit ? Alena.green : (o == .miss ? Alena.red : Alena.textMuted)
+        return Badge(text: "\(w) \(o.rawValue)\(move.map { String(format: " %+.2f%%", $0) } ?? "")", color: c)
     }
 }

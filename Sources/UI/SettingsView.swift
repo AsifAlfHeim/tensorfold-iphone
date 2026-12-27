@@ -74,6 +74,27 @@ struct SettingsView: View {
                 Text("Pull down on any screen to refresh now.").font(.caption).foregroundStyle(Alena.textDim)
             }.alenaCard().id("refresh")
 
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle(text: "Live Activity")
+                Toggle(isOn: $store.liveActivityEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Live Activity").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
+                        Text("Lock Screen & Dynamic Island P&L + 3:20 PM ET closeout countdown")
+                            .font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .tint(Alena.green)
+                .accessibilityIdentifier("alena.settings.liveActivityToggle")
+                Text("Off by default. Turning it off ends any running Live Activity immediately. No Home Screen widgets.")
+                    .font(.caption2).foregroundStyle(Alena.textDim).fixedSize(horizontal: false, vertical: true)
+            }
+            .alenaCard()
+            .onChange(of: store.liveActivityEnabled) { _, on in
+                #if canImport(ActivityKit) && os(iOS)
+                Task { await AlenaLiveActivityController.shared.sync(enabled: on, position: store.snapshot.positions.first) }
+                #endif
+            }
+
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "Alerts")
                 HStack(spacing: 8) {

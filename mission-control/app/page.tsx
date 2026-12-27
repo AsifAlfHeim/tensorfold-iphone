@@ -9,7 +9,6 @@ import { normalizePositionRow } from "@/lib/options";
 import { watchlistSymbols } from "@/lib/watchlist";
 import { loadWatchlist } from "@/lib/watchlistData";
 import { loadPortfolio } from "@/lib/portfolioData";
-import { TickerLink } from "@/components/TickerLink";
 import { CopyButtons } from "@/components/CopyButtons";
 import { FleetCards } from "@/components/FleetCards";
 import { FocusSection } from "@/components/FocusSection";
@@ -29,7 +28,9 @@ import { loadBriefs } from "@/lib/briefs";
 import { loadControl } from "@/lib/control";
 import { DailyBriefs } from "@/components/DailyBriefs";
 import { DailyControlPanel } from "@/components/DailyControlPanel";
-import { ago, isVix, n, type Row } from "@/components/format";
+import { AnalyticsBreakdown } from "@/components/AnalyticsBreakdown";
+import { NewsAccuracyPanel } from "@/components/NewsAccuracyPanel";
+import { ago, isVix, type Row } from "@/components/format";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +61,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
     db`SELECT * FROM machine_heartbeats`, db`SELECT * FROM market_snapshots ORDER BY symbol`,
     db`SELECT * FROM position_monitors WHERE status = 'open' ORDER BY symbol`, leaderboardQuery(),
     db`SELECT id, title, symbol, packet_json, packet_md, created_at FROM event_packets ORDER BY created_at DESC LIMIT 10`,
-    db`SELECT * FROM news_catalysts ORDER BY published_at DESC LIMIT 8`,
+    db`SELECT * FROM news_catalysts ORDER BY published_at DESC LIMIT 12`,
     db`SELECT * FROM focus_items ORDER BY updated_at DESC LIMIT 100`,
   ])) as Row[][];
   const positions = rawPositions.map(normalizePositionRow);
@@ -74,10 +75,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
       <nav className="tabs">{[["fleet", "Fleet"], ["focus", "Focus"], ["briefs", "Game Plan"], ["control", "Control"], ["portfolio", "Portfolio"], ["ladder", "Ladder"], ["payoff", "Payoff"], ["positions", "Positions"], ["feed", "Trades"], ["decisions", "Decisions"], ["recap", "Recap"],
         ["market", "Market"], ["scorecard", "Scorecard"], ["shadow", "Shadow Lab"], ["news", "News"]].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}</nav>
       <FleetCards beats={plain(beats)} states={fo.states as Record<string, string>} />
-      <FocusSection items={focusItems} />
+      <FocusSection items={focusItems} market={plain(market)} catalysts={plain(catalysts)} />
       <DailyBriefs initial={plain(briefs)} />
       <DailyControlPanel initial={plain(control)} />
-      <section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /></section>
+      <section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /><AnalyticsBreakdown /></section>
       <RiskPreservationLadder initialAccount={plain(pf.account)} />
       <OptionsPayoffVisualizer initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} />
       <PositionsRisk initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} />
@@ -88,9 +89,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
       <StrategyScorecard initial={plain(scorecard)} />
       <ShadowLab board={plain(board.filter((r) => !isVix(r)))} />
       <section className="card" id="news"><h2>News &amp; catalysts</h2>
-        {catalysts.map((c) => (<div className="pk" key={c.id}><span>{c.symbol ? <TickerLink symbol={c.symbol} /> : "MKT"} · {c.headline}
-          <small>{c.scored_by ?? "unscored"} · score {n(c.score)} · move {c.predicted_move_pct === null ? "—" : `${n(c.predicted_move_pct, 1)}%`} · {ago(c.published_at)}</small></span></div>))}
-        {!catalysts.length && <span className="dim">No headlines</span>}
+        <NewsAccuracyPanel initial={plain(catalysts)} />
         <h3>Event packets</h3>
         {packets.map((p) => (<div className="pk" key={p.id}><span>{p.title}<small>{p.symbol ?? "MKT"} · {ago(p.created_at)}</small></span>
           <CopyButtons md={p.packet_md} json={JSON.stringify(p.packet_json, null, 2)} /></div>))}

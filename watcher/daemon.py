@@ -450,6 +450,21 @@ def price_alert_message(alert, price):
     return f"{str(alert.get('symbol', '')).upper()} {word} {alert.get('target_price')} (last {price}){label}"
 
 
+NEWS_WINDOWS = (('15m', 15), ('60m', 60))
+
+
+def news_due_windows(c, now=None):
+    """Accuracy windows ('15m'/'60m') elapsed since published_at and not yet evaluated."""
+    now = now or datetime.now(timezone.utc)
+    pub = _ts(c.get('published_at')) if isinstance(c, dict) else None
+    if isinstance(pub, str):
+        try: pub = datetime.fromisoformat(pub.replace('Z', '+00:00'))
+        except ValueError: pub = None
+    if not isinstance(pub, datetime): return []
+    if pub.tzinfo is None: pub = pub.replace(tzinfo=timezone.utc)
+    return [w for w, m in NEWS_WINDOWS if not c.get(f'evaluated_{w}_at') and now - pub >= timedelta(minutes=m)]
+
+
 class Daemon:
     def __init__(self, client):
         self.client = client
@@ -926,6 +941,39 @@ class Daemon:
                 except httpx.HTTPError: print('Price alert ntfy failed', flush=True)
         return fired
 
+    async def evaluate_news_accuracy(self, now=None):
+        """Score pending catalysts whose 15m/60m window elapsed: POST the current price to /api/news/accuracy."""
+        if not self.active(): return []
+        now = now or datetime.now(timezone.utc)
+        headers = {'Authorization': 'Bearer ' + os.environ['ALENA_TOKEN']}
+        try:
+            r = await self.client.get(self.base + '/api/news/accuracy', headers=headers)
+            r.raise_for_status()
+            pending = r.json().get('pending') or []
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return []
+        posted = []
+        for c in pending:
+            if not isinstance(c, dict): continue
+            sym = str(c.get('symbol') or '').upper()
+            windows = news_due_windows(c, now)
+            if not sym or not windows: continue
+            price = self.alert_price(sym)
+            if price is None:
+                q = await self.fetch_quote(YAHOO_ALIAS.get(sym, sym)) if sym in REST_INDEX else await self.fetch_quote(sym)
+                price = q.get('price') if q else None
+            if price is None: continue
+            for w in windows:
+                body = {'catalyst_id': c.get('id'), 'window': w, 'actual_price': price}
+                if _f(c.get('price_at_alert')) is not None: body['price_at_alert'] = _f(c.get('price_at_alert'))
+                try:
+                    r = await self.client.post(self.base + '/api/news/accuracy', headers=headers, json=body)
+                    r.raise_for_status()
+                    posted.append((c.get('id'), w))
+                except httpx.HTTPError:
+                    print(f'News accuracy post failed {sym} {w}', flush=True)
+        return posted
+
     async def focus(self):
         while True:
             if self.active():
@@ -937,6 +985,8 @@ class Daemon:
                 except (httpx.HTTPError, ValueError, KeyError): print('Internals publish failed', flush=True)
                 try: await self.price_alerts_once()
                 except Exception as e: print('Price alerts error', type(e).__name__, flush=True)
+                try: await self.evaluate_news_accuracy()
+                except Exception as e: print('News accuracy error', type(e).__name__, flush=True)
             await asyncio.sleep(float(os.getenv('FOCUS_SECONDS', '60')))
 
     async def run(self):

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { ThoughtProcess } from "./ThoughtProcess";
+import { FeedbackComposer } from "./FeedbackComposer";
 import type { Row } from "./format";
 
 const FILTERS = [["all", "All"], ["enter", "Entered"], ["skip", "Skipped"], ["trim", "Trimmed"], ["exit", "Exited"]] as const;
@@ -35,6 +36,7 @@ export function DecisionLog({ initial = [] }: { initial?: Row[] }) {
             <div className="row"><b><span className={`act act-${d.action}`}>{VERB[d.action] ?? d.action}</span> {d.symbol}</b><span className="dim small">{fmt(d.timestamp)} ET</span></div>
             <div className="small">{d.rationale}</div>
             <ThoughtProcess tp={d} title="Details" />
+            <FeedbackComposer targetType="decision" targetId={String(d.id)} symbol={d.symbol ?? null} />
           </li>))}</ol>)}
     </section>
   );

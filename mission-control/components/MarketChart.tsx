@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { n, pct, pnlCls, type Row } from "./format";
 import { PriceAlertsPanel, usePriceAlerts } from "./PriceAlertsPanel";
+import { etDate, type TradeMarker } from "./tradeMarkers";
 
 type Bar = { ts: string; open: number; high: number; low: number; close: number; volume: number; vwap: number | null; ema9: number | null; ema20: number | null; rsi14: number | null };
 type Payload = { symbol: string; range: string; timeframe: string; source: string; bars: Bar[]; stats: Row; overlays: Row };
@@ -16,8 +17,12 @@ const tsFmt = (iso: string, daily: boolean) => new Date(iso).toLocaleString("en-
   ...(daily ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) });
 
 /** Brokerage-style interactive price chart with indicator overlays and hover/touch scrubbing. */
-export function MarketChart({ symbol }: { symbol: string }) {
-  const [range, setRange] = useState<string>("1d");
+const MK = { entry: { color: "#34d399", label: "Entry" }, trim: { color: "#22d3ee", label: "House-Money Trim" }, exit: { color: "#fbbf24", label: "Exit" } } as const;
+
+export function MarketChart({ symbol, tradeMarkers = [], replayDate }: { symbol: string; tradeMarkers?: TradeMarker[]; replayDate?: string }) {
+  const [range, setRange] = useState<string>(replayDate ? "5d" : "1d");
+  const [showMarks, setShowMarks] = useState(true);
+  const [mSel, setMSel] = useState<string | null>(null);
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -44,7 +49,8 @@ export function MarketChart({ symbol }: { symbol: string }) {
     return () => { live = false; clearInterval(t); };
   }, [symbol, range]);
 
-  const bars = data?.symbol === symbol ? data.bars : [];
+  const allBars = data?.symbol === symbol ? data.bars : [];
+  const bars = useMemo(() => (replayDate && data?.timeframe !== "1d" ? allBars.filter((b) => etDate(b.ts) === replayDate) : allBars), [allBars, replayDate, data?.timeframe]);
   const ov = data?.overlays ?? {};
   const pos = on.pos ? ov.position : null;
   const geo = useMemo(() => {
@@ -54,6 +60,7 @@ export function MarketChart({ symbol }: { symbol: string }) {
     const extra: number[] = [];
     if (on.orb && ov.orb_high) extra.push(ov.orb_high, ov.orb_low ?? ov.orb_high);
     if (pos) for (const k of ["entry", "target", "stop"]) if (pos[k] != null) extra.push(Number(pos[k]));
+    for (const m of tradeMarkers) if (Number.isFinite(m.price)) extra.push(m.price);
     let lo = Math.min(...lv), hi = Math.max(...lv);
     // Include far-off levels only if they are within 3% of visible range so the chart doesn't collapse.
     const span = Math.max(hi - lo, hi * 0.002);
@@ -69,9 +76,21 @@ export function MarketChart({ symbol }: { symbol: string }) {
     };
     const ticks = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4);
     return { x, y, lo, hi, line, ticks, iw };
-  }, [bars, on.vwap, on.orb, ov.orb_high, ov.orb_low, pos]);
+  }, [bars, on.vwap, on.orb, ov.orb_high, ov.orb_low, pos, tradeMarkers]);
 
   const daily = data?.timeframe === "1d";
+  const marks = useMemo(() => {
+    if (daily || !bars.length || !tradeMarkers.length) return [];
+    const t0 = Date.parse(bars[0].ts), t1 = Date.parse(bars[bars.length - 1].ts) + 5 * 60000;
+    const times = bars.map((b) => Date.parse(b.ts));
+    return tradeMarkers.filter((m) => { const t = Date.parse(m.timestamp); return Number.isFinite(t) && t >= t0 && t <= t1 && Number.isFinite(m.price); }).map((m) => {
+      const t = Date.parse(m.timestamp); let i = 0;
+      for (let k = 0; k < times.length; k++) if (times[k] <= t) i = k;
+      return { ...m, i };
+    });
+  }, [daily, bars, tradeMarkers]);
+  const marksOn = showMarks && marks.length > 0;
+  const selMark = marksOn ? marks.find((m) => m.id === mSel) ?? null : null;
   const first = bars[0], last = bars[bars.length - 1];
   const hb = hover !== null ? bars[hover] : null;
   const shown = hb ?? last;
@@ -124,17 +143,19 @@ export function MarketChart({ symbol }: { symbol: string }) {
           <div className={`mc-delta ${pnlCls(delta)}`}>{delta === null ? "—" : `${delta >= 0 ? "+" : ""}${n(delta)} (${pct(deltaPct)})`}
             <span className="dim"> {hb ? tsFmt(hb.ts, daily) + (daily ? "" : " ET") : range === "1d" ? "Today" : range === "5d" ? "Past 5 days" : "Past month"}</span></div>
         </div>
-        <div className="seg compact">{RANGES.map(([k, l]) => <button key={k} className={k === range ? "on" : ""} onClick={() => setRange(k)}>{l}</button>)}</div>
+        {replayDate ? <span className="chip acc">Trade Replay · {replayDate} · 5m</span> : <div className="seg compact">{RANGES.map(([k, l]) => <button key={k} className={k === range ? "on" : ""} onClick={() => setRange(k)}>{l}</button>)}</div>}
       </div>
       <div className="pills">{OVERLAYS.map(([k, l]) => {
         const disabled = k === "pos" && !ov.position;
         return <button key={k} className={`pill ${on[k] && !disabled ? "on" : ""}`} disabled={disabled} title={disabled ? "No open position on this symbol" : l}
           onClick={() => setOn((s) => ({ ...s, [k]: !s[k] }))}>
           {k === "vwap" || k === "ema9" || k === "ema20" ? <i style={{ background: COL[k] }} /> : null}{l}</button>;
-      })}</div>
+      })}
+        {!daily && marks.length > 0 && <button className={`pill ${showMarks ? "on" : ""}`} aria-pressed={showMarks} onClick={() => { setShowMarks((v) => !v); setMSel(null); }}>
+          <i style={{ background: MK.entry.color }} />Trade Markers<span className="cnt">{marks.length}</span></button>}</div>
       {err && !bars.length ? <div className="banner">{err}</div>
         : loading && !bars.length ? <div className="banner">Loading {symbol} chart…</div>
-        : !bars.length || !geo ? <div className="banner">No bars for {symbol} yet.</div> : (<>
+        : !bars.length || !geo ? <div className="banner">{replayDate ? `No 5m bars retained for ${symbol} on ${replayDate} (intraday replay covers the last 5 sessions).` : `No bars for ${symbol} yet.`}</div> : (<>
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label={`${symbol} price chart`}
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
           onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)} onClick={(e) => pick(e.clientY)} style={{ cursor: "crosshair" }}>
@@ -157,12 +178,31 @@ export function MarketChart({ symbol }: { symbol: string }) {
           {on.ema20 && <path d={geo.line((b) => b.ema20)} fill="none" stroke={COL.ema20} strokeWidth={1.1} />}
           {activeAlerts.map((a) => alertLine(Number(a.target_price), a.id, "🔔"))}
           {pending != null && alertLine(pending, "pending", "+", 0.6)}
+          {marksOn && marks.map((m) => {
+            const c = MK[m.kind].color, cx = geo.x(m.i), cy = geo.y(m.price), act = m.id === mSel;
+            const exitCol = m.kind === "exit" && m.pnl != null && m.pnl < 0 ? COL.down : c;
+            return (<g key={m.id} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); setMSel(act ? null : m.id); }}
+              onMouseEnter={() => setMSel(m.id)} aria-label={`${MK[m.kind].label} ${n(m.price)}`}>
+              <line x1={cx} x2={cx} y1={cy} y2={m.kind === "entry" ? cy + 14 : cy - 14} stroke={exitCol} strokeWidth={1} opacity={0.6} />
+              {m.kind === "entry" ? <path d={`M${cx},${cy + 4}l-6,10h12z`} fill={c} stroke="#000" strokeWidth={1} />
+                : m.kind === "trim" ? <path d={`M${cx},${cy - 7}l6,7l-6,7l-6,-7z`} fill={c} stroke="#000" strokeWidth={1} />
+                : <path d={`M${cx},${cy - 4}l-6,-10h12z`} fill={exitCol} stroke="#000" strokeWidth={1} />}
+              <circle cx={cx} cy={cy} r={act ? 4 : 2.5} fill="#09090b" stroke={exitCol} strokeWidth={1.5} />
+              <text x={cx} y={m.kind === "entry" ? cy + 25 : cy - 17} fill={exitCol} fontSize={9} fontWeight={700} textAnchor="middle">{m.kind === "entry" ? "IN" : m.kind === "trim" ? "TRIM" : "OUT"}</text>
+            </g>);
+          })}
           {hb && hover !== null && (<g>
             <line x1={geo.x(hover)} x2={geo.x(hover)} y1={PAD.t} y2={H - PAD.b} stroke="#8a8a94" strokeWidth={1} />
             <circle cx={geo.x(hover)} cy={geo.y(hb.close)} r={4} fill={stroke} stroke="#000" strokeWidth={1.5} /></g>)}
           <text x={PAD.l} y={H - 4} fill="#5c5c66" fontSize={10}>{tsFmt(first.ts, daily)}</text>
           <text x={W - PAD.r} y={H - 4} fill="#5c5c66" fontSize={10} textAnchor="end">{tsFmt(last.ts, daily)}</text>
         </svg>
+        {selMark && (<div className="mc-tip" role="status" style={{ borderColor: MK[selMark.kind].color }}>
+          <span style={{ color: MK[selMark.kind].color }}><b>{MK[selMark.kind].label}</b></span>
+          <span>{tsFmt(selMark.timestamp, false)} ET</span><span>Price <b>{n(selMark.price)}</b></span>
+          {selMark.pnl != null && <span>P&amp;L <b className={pnlCls(selMark.pnl)}>{selMark.pnl >= 0 ? "+" : "-"}${Math.abs(selMark.pnl).toFixed(2)}</b></span>}
+          {selMark.label && <span className="dim">{selMark.label}</span>}
+          <button className="pill" onClick={() => setMSel(null)} aria-label="Close marker details">✕</button></div>)}
         {hb && (<div className="mc-tip">
           <span>O <b>{n(hb.open)}</b></span><span>H <b>{n(hb.high)}</b></span><span>L <b>{n(hb.low)}</b></span><span>C <b>{n(hb.close)}</b></span>
           <span>Vol <b>{vol(hb.volume)}</b></span>

@@ -30,6 +30,12 @@ struct RootView: View {
                 .environmentObject(ui)
                 .onAppear { layout.update(size: geo.size) }
                 .onChange(of: geo.size) { _, new in layout.update(size: new) }
+                #if canImport(ActivityKit) && os(iOS)
+                // Round 5: keep the optional Live Activity in sync; OFF ends everything.
+                .task(id: "\(store.liveActivityEnabled)|\(store.snapshot.positions.first?.id ?? "")|\(Int(store.snapshot.positions.first?.last ?? 0))") {
+                    await AlenaLiveActivityController.shared.sync(enabled: store.liveActivityEnabled, position: store.snapshot.positions.first)
+                }
+                #endif
         }
         .background(Alena.bg.ignoresSafeArea())
         .preferredColorScheme(.dark)

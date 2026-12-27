@@ -344,3 +344,72 @@ public extension OptionStrategyView {
                                defaultIV: OptionIV.resolve(position: iv, vix: vix), contracts: 1, netPremiumOverride: net)
     }
 }
+
+// MARK: - Round 5: live position Greeks + hourly theta
+
+public enum ThetaDirection: String, Codable, Sendable, Equatable { case `for`, against, neutral }
+
+/// Position-level Greeks in dollars (x100 multiplier, leg sign x qty). Mirrors `GreeksSnapshot` in optionsPayoff.ts.
+public struct LiveGreeksSnapshot: Codable, Sendable, Equatable {
+    public var delta: Double, gamma: Double, vega: Double
+    public var thetaPerDay: Double, thetaPerHour: Double
+    public var thetaDirection: ThetaDirection
+    public var ivUsed: Double, dteDays: Double
+    public init(delta: Double, gamma: Double, vega: Double, thetaPerDay: Double, thetaPerHour: Double,
+                thetaDirection: ThetaDirection, ivUsed: Double, dteDays: Double) {
+        self.delta = delta; self.gamma = gamma; self.vega = vega; self.thetaPerDay = thetaPerDay
+        self.thetaPerHour = thetaPerHour; self.thetaDirection = thetaDirection; self.ivUsed = ivUsed; self.dteDays = dteDays
+    }
+    public static let zero = LiveGreeksSnapshot(delta: 0, gamma: 0, vega: 0, thetaPerDay: 0, thetaPerHour: 0,
+                                                thetaDirection: .neutral, ivUsed: 0.2, dteDays: 0)
+}
+
+extension BlackScholes {
+    /// Per-share Greeks for one long option: (gamma, vega per 1 vol point, theta per calendar day).
+    public static func greeks(spot: Double, strike: Double, years t: Double, vol: Double, rate r: Double = 0.045,
+                              isCall: Bool) -> (delta: Double, gamma: Double, vega: Double, thetaPerDay: Double) {
+        let d = delta(spot: spot, strike: strike, years: t, vol: vol, rate: r, isCall: isCall)
+        guard spot > 0, strike > 0, t > 1e-9, vol > 1e-9 else { return (d, 0, 0, 0) }
+        let sq = vol * t.squareRoot()
+        let d1 = (log(spot / strike) + (r + 0.5 * vol * vol) * t) / sq
+        let d2 = d1 - sq
+        let pdf = normPDF(d1), disc = exp(-r * t)
+        let gamma = pdf / (spot * sq)
+        let vega = spot * pdf * t.squareRoot() / 100
+        let decay = -spot * pdf * vol / (2 * t.squareRoot())
+        let theta = isCall ? decay - r * strike * disc * normCDF(d2) : decay + r * strike * disc * normCDF(-d2)
+        return (d, gamma, vega, theta / 365)
+    }
+}
+
+extension OptionsPayoffEngine {
+    static func round2(_ x: Double) -> Double { (x * 100).rounded() / 100 }
+
+    /// Live position Greeks. `ivFallback` (decimal) is used for legs without IV; `dteDays` defaults to the nearest
+    /// leg expiry (min 1 trading hour so 0DTE theta stays finite). thetaPerHour = thetaPerDay / 6.5.
+    public static func computePositionGreeks(legs: [OptionLeg], underlying: Double, ivFallback: Double? = nil,
+                                             dteDays: Double? = nil, rate: Double = 0.045, now: Date = Date()) -> LiveGreeksSnapshot {
+        let fallback = (ivFallback ?? 0.2) > 0 ? (ivFallback ?? 0.2) : 0.2
+        let dte = max(dteDays ?? legs.compactMap { Self.daysUntil($0.expiry, now: now) }.min() ?? 0, 1.0 / 24)
+        var dl = 0.0, g = 0.0, v = 0.0, th = 0.0, ivSum = 0.0
+        for l in legs {
+            let iv = (l.iv ?? 0) > 0 ? l.iv! : fallback
+            ivSum += iv
+            let k = BlackScholes.greeks(spot: underlying, strike: l.strike, years: dte / 365, vol: iv, rate: rate, isCall: l.isCall)
+            let m = (l.isBuy ? 1.0 : -1.0) * l.qty * OptionsStrategy.multiplier
+            dl += k.delta * m; g += k.gamma * m; v += k.vega * m; th += k.thetaPerDay * m
+        }
+        let perDay = round2(th), perHour = round2(th / 6.5)
+        let dir: ThetaDirection = perHour > 0.01 ? .for : (perHour < -0.01 ? .against : .neutral)
+        return LiveGreeksSnapshot(delta: round2(dl), gamma: (g * 10000).rounded() / 10000, vega: round2(v),
+                                  thetaPerDay: perDay, thetaPerHour: perHour, thetaDirection: dir,
+                                  ivUsed: legs.isEmpty ? fallback : ivSum / Double(legs.count), dteDays: round2(dte))
+    }
+
+    static func daysUntil(_ expiry: String, now: Date) -> Double? {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        f.timeZone = TimeZone(identifier: "America/New_York")
+        guard let d = f.date(from: String(expiry.prefix(10))) else { return nil }
+        return max(0, d.addingTimeInterval(16 * 3600).timeIntervalSince(now) / 86400)
+    }
+}

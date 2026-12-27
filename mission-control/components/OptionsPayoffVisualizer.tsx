@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { activeOptionStrategies, underlyingOf } from "@/lib/options";
 import { analyzeStrategy, defaultIv, flatCloseoutCountdown, legsFromPosition, timeDecayHeatmap, whatIfPresets, type PayoffLeg, type WhatIfPreset } from "@/lib/optionsPayoff";
 import { HouseMoneyTracker } from "./HouseMoneyTracker";
+import { GreeksMeter } from "./GreeksMeter";
+import { PREVIEW_EVENT, type PayoffPreviewDetail } from "./OptionsChainSandbox";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
 const W = 720, H = 240, PAD = { l: 56, r: 12, t: 12, b: 22 };
@@ -22,6 +24,12 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
   const [presetId, setPresetId] = useState("spy-bull-put");
   const [edit, setEdit] = useState<{ legs: PayoffLeg[]; dte: number; iv: number; qty: number } | null>(null);
   const ref = useRef<SVGSVGElement | null>(null);
+  const [ext, setExt] = useState<PayoffPreviewDetail | null>(null);
+  useEffect(() => {
+    const h = (e: Event) => { const d = (e as CustomEvent<PayoffPreviewDetail>).detail; if (d && d.legs?.length && (!symbol || d.underlying === symbol)) { setExt(d); setHover(null); } };
+    window.addEventListener(PREVIEW_EVENT, h);
+    return () => window.removeEventListener(PREVIEW_EVENT, h);
+  }, [symbol]);
 
   useEffect(() => {
     setNow(new Date());
@@ -49,11 +57,13 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
   const preset: WhatIfPreset = presets.find((p) => p.id === presetId) ?? presets[0];
   useEffect(() => { setEdit({ legs: preset.legs.map((l) => ({ ...l })), dte: preset.dte, iv: preset.iv, qty: 1 }); }, [presetId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const previewing = !live.length;
-  const model: Model | null = previewing
+  const previewing = !ext && !live.length;
+  const model: Model | null = ext
+    ? { key: `ext:${ext.title}`, title: ext.title, underlying: ext.underlying, legs: ext.legs, dte: ext.dte, iv: ext.iv, net: null, netType: null, preview: true }
+    : previewing
     ? edit && { key: preset.id, title: `${preset.name} · What-If`, underlying: preset.underlying, legs: edit.legs.map((l) => ({ ...l, qty: edit.qty })), dte: edit.dte, iv: edit.iv, net: null, netType: null, preview: true }
     : live[Math.min(sel, live.length - 1)];
-  const spot = model ? px.get(model.underlying) ?? (previewing ? preset.spot : null) : null;
+  const spot = model ? px.get(model.underlying) ?? (ext ? ext.spot : previewing ? preset.spot : null) : null;
   const iv = model?.iv ?? defaultIv(vix);
   const a = useMemo(() => model && analyzeStrategy(model.legs, { spot, dte: model.dte, iv, net: model.net, netType: model.netType, steps: 160 }), [model, spot, iv]);
   const heat = useMemo(() => model && timeDecayHeatmap(model.legs, { spot, dte: model.dte, iv, net: model.net, netType: model.netType, rows: 9 }), [model, spot, iv]);
@@ -82,7 +92,7 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
   const fmtY = (v: number) => (mode === "pct" ? `${v.toFixed(0)}%` : usd(v).replace(".00", ""));
   const setLeg = (i: number, patch: Partial<PayoffLeg>) => setEdit((e) => e && { ...e, legs: e.legs.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
 
-  if (symbol && !live.length) return null; // ticker pages only show real positions, never the What-If preview
+  if (symbol && !live.length && !ext) return null; // ticker pages only show real positions, never the What-If preview
   return (
     <section className="card" id="payoff"><h2>Options Payoff · Expiration &amp; T+0</h2>
       <div className="row" style={{ flexWrap: "wrap" }}>
@@ -90,11 +100,13 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
           {model && <span className="chip acc">{model.dte <= 0 ? "0DTE" : `${model.dte} DTE`}</span>}
           <span className={`chip ${cd?.flat ? "warn" : cd?.rth ? "ok" : "dim"}`}>{cd ? cd.label : "—"}</span>
           {previewing && <span className="chip warn">What-If preview · no live position</span>}
+          {ext && <span className="chip acc">Chain preview · {ext.title}</span>}
+          {ext && <button className="pill" onClick={() => { setExt(null); setHover(null); }}>✕ Exit preview</button>}
           <span className="chip dim">IV {pct(iv * 100, 1, false)}{model?.iv ? "" : vix ? " (VIX)" : " (default)"}</span>
         </div>
         <div className="seg compact"><button className={mode === "usd" ? "on" : ""} onClick={() => setMode("usd")}>$</button><button className={mode === "pct" ? "on" : ""} onClick={() => setMode("pct")}>%</button></div>
       </div>
-      {!previewing && live.length > 1 && <div className="pills">{live.map((m, i) => <button key={m.key} className={`pill ${i === sel ? "on" : ""}`} onClick={() => { setSel(i); setHover(null); }}>{m.title}</button>)}</div>}
+      {!ext && !previewing && live.length > 1 && <div className="pills">{live.map((m, i) => <button key={m.key} className={`pill ${i === sel ? "on" : ""}`} onClick={() => { setSel(i); setHover(null); }}>{m.title}</button>)}</div>}
       {previewing && <div className="pills wi-fade">{presets.map((p) => <button key={p.id} className={`pill ${p.id === preset.id ? "on" : ""}`} onClick={() => { setPresetId(p.id); setHover(null); }}>{p.name}</button>)}</div>}
       {model && a && geo ? (<>
         <div className="statstrip">
@@ -104,6 +116,7 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
           <div><small>Breakeven</small><b>{a.breakevens.length ? a.breakevens.map((b) => n(b)).join(" / ") : "—"}</b></div>
           <div><small>{a.netCost < 0 ? "Net credit" : "Net debit"}</small><b>{usd(Math.abs(a.netCost))}</b></div>
         </div>
+        <GreeksMeter legs={model.legs} underlying={spot} iv={iv} dte={model.dte} />
         <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label="Options payoff diagram"
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
           onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)}>

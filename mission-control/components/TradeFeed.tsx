@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { buildTradeEvents, filterEvents, type FeedFilter } from "@/lib/hub";
 import { ThoughtProcess } from "./ThoughtProcess";
+import { FeedbackComposer } from "./FeedbackComposer";
 import { n, pnlCls, usd, type Row } from "./format";
 
 const KIND = { entry: "Entry", scale_out: "Scale-out", exit: "Exit" } as const;
@@ -33,6 +34,7 @@ export function TradeFeed({ trades }: { trades: Row[] }) {
             <div className="small">@ {n(e.price)}{e.pnl !== null && <> · <span className={pnlCls(e.pnl)}>{usd(e.pnl)}</span></>}</div>
             {e.notes && <div className="dim small">{e.notes}</div>}
             {tpOn.has(e.key) && <ThoughtProcess tp={tpById.get(idOf(e.key))} />}
+            {tpOn.has(e.key) && <FeedbackComposer targetType="trade" targetId={idOf(e.key)} symbol={e.symbol} />}
           </li>))}</ol>)}
     </section>
   );

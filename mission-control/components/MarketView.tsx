@@ -7,7 +7,11 @@ import { TickerLink } from "./TickerLink";
 import { MarketChart } from "./MarketChart";
 import { MarketInternalsStrip } from "./MarketInternalsStrip";
 import { CatalystCalendar } from "./CatalystCalendar";
-import { ago, n, pnlCls, type Row } from "./format";
+import { ConfluenceBadge } from "./ConfluenceBadge";
+import { confluenceInputFrom } from "./confluenceInput";
+import { OptionsChainSandbox } from "./OptionsChainSandbox";
+import { useTradeMarkers } from "./tradeMarkers";
+import { ago, isVix, n, pnlCls, type Row } from "./format";
 
 const vol = (v: unknown) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—"
   : Number(v) >= 1e9 ? `${(Number(v) / 1e9).toFixed(2)}B` : Number(v) >= 1e6 ? `${(Number(v) / 1e6).toFixed(2)}M`
@@ -27,6 +31,9 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
   const kl = obj(m?.key_levels);
   const opts = activeOptionStrategies(positions, openPositions);
   const forSel = opts.filter((p) => underlyingOf(p) === sel);
+  const markers = useTradeMarkers(sel);
+  const vixRow = rows.find((r) => isVix(r));
+  const vix = vixRow?.price == null ? null : Number(vixRow.price);
 
   async function call(method: "POST" | "DELETE", symbol: string) {
     setBusy(true); setErr(null);
@@ -53,6 +60,7 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
       <div className="seg">{list.map((s) => (
         <span key={s} style={{ display: "inline-flex" }}>
           <button className={s === sel ? "on" : ""} onClick={() => setSel(s)}>{s}</button>
+          {rows.some((r) => r.symbol === s) && <span style={{ display: "inline-flex", alignItems: "center", marginLeft: 2 }}><ConfluenceBadge input={confluenceInputFrom(rows.find((r) => r.symbol === s), { vix })} /></span>}
           <TickerLink symbol={s} className="chip tchip wl-info"><span aria-label={`Open ${s} info page`} title={`Open ${s} info page`}>↗</span></TickerLink>
           {!isCoreSymbol(s) && <button aria-label={`Remove ${s}`} title={`Remove ${s}`} disabled={busy} onClick={() => void call("DELETE", s)}>×</button>}
         </span>))}
@@ -63,7 +71,7 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
       {err && <div className="down" role="alert">{err}</div>}
       <div className="row small"><TickerLink symbol={sel}><b className="sym">{sel}</b></TickerLink>
         <TickerLink symbol={sel} className="tlink dim">Open {sel} info page →</TickerLink></div>
-      <MarketChart symbol={sel} />
+      <MarketChart symbol={sel} tradeMarkers={markers} />
       {!m ? <div className="dim small">No {sel} snapshot yet. Live indicators appear after the watcher&apos;s next quote.</div> : (
         <div className="statstrip sub">
           <div><small>Volume</small><b>{vol(m.volume)}</b></div>
@@ -76,6 +84,7 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
           <div><small>Regime</small><b>{m.regime ?? "—"}</b></div>
           <div><small>Updated</small><b>{ago(m.updated_at)}</b></div>
         </div>)}
+      <OptionsChainSandbox symbol={sel} />
       <CatalystCalendar limit={8} />
       {opts.length > 0 && (<>
         <h3>Options on {sel}</h3>

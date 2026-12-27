@@ -37,6 +37,12 @@ struct PortfolioView: View {
             }
             // Round 2: payoff lab. Live positions when present, otherwise What-If presets on live SPY / QQQ.
             OptionsPayoffView(positions: options).id("payoff")
+            // Round 5: live Greeks + hourly theta per active option strategy.
+            if !options.isEmpty {
+                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
+                    ForEach(options) { o in GreeksMeterView(title: o.strategyName, underlying: o.underlying, legs: o.legs, dteDays: o.dte.map(Double.init)) }
+                }.id("greeks")
+            }
             if hub.isLive, let account = hub.account {
                 AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
                     accountCard(account)
@@ -53,6 +59,7 @@ struct PortfolioView: View {
                     if let rvs = hub.realVsShadow { realVsShadowCard(rvs) }
                 }.id("strategies")
                 StrategyScorecardView().id("strategyScorecard")
+                AnalyticsBreakdownView().id("analytics")
                 scorecard(hub.predictionScorecard).id("scorecard")
             } else {
                 awaitingSync.id("awaiting")
@@ -257,6 +264,7 @@ struct PortfolioView: View {
                         Text(n).font(.caption).foregroundStyle(Alena.textDim).fixedSize(horizontal: false, vertical: true)
                     }
                     if let tp = t.thoughtProcess { ThoughtProcessCard(thought: tp, idSuffix: ".\(t.id)") }
+                    FeedbackInlineView(targetType: .trade, targetID: t.id, symbol: t.symbol)
                 }
                 .padding(.vertical, 2)
                 .accessibilityElement(children: .contain)

@@ -42,6 +42,35 @@ targets:
       - sdk: Charts.framework
       - sdk: Security.framework
       - sdk: UserNotifications.framework
+      - sdk: ActivityKit.framework
+      - target: AlenaLiveActivity
+        embed: true
+        codeSign: true
+  AlenaLiveActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: AlenaLiveActivity
+        excludes:
+          - Info.plist
+      - path: Sources/MissionControl/AlenaTradeActivityAttributes.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.asifalfheim.tensorfold.LiveActivity
+        PRODUCT_NAME: AlenaLiveActivity
+        DEVELOPMENT_TEAM: YSAS3BSKVC
+        INFOPLIST_FILE: AlenaLiveActivity/Info.plist
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "202612270338"
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        SKIP_INSTALL: YES
+        ALWAYS_SEARCH_USER_PATHS: NO
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: ActivityKit.framework
+      - sdk: SwiftUI.framework
   AlenaUITests:
     type: bundle.ui-testing
     platform: iOS

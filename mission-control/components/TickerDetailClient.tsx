@@ -5,6 +5,9 @@ import type { TickerDetail } from "@/lib/tickerDetail";
 import { MarketChart } from "./MarketChart";
 import { HouseMoneyTracker, houseMoneyEligible } from "./HouseMoneyTracker";
 import { OptionsPayoffVisualizer } from "./OptionsPayoffVisualizer";
+import { ConfluenceBadge } from "./ConfluenceBadge";
+import { OptionsChainSandbox } from "./OptionsChainSandbox";
+import { useTradeMarkers } from "./tradeMarkers";
 import { ago, n, pct, pnlCls, usd, type Row } from "./format";
 
 const vol = (v: unknown) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—"
@@ -19,6 +22,14 @@ export function TickerDetailClient({ initial }: { initial: TickerDetail }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const sym = d.symbol;
+  const markers = useTradeMarkers(sym);
+  const [vix, setVix] = useState<number | null>(null);
+  useEffect(() => {
+    fetch("/api/market", { cache: "no-store", credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      const v = Array.isArray(j?.snapshots) ? j.snapshots.find((m: Row) => /VIX/i.test(String(m.symbol))) : null;
+      if (v?.price != null) setVix(Number(v.price));
+    }).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -63,7 +74,9 @@ export function TickerDetailClient({ initial }: { initial: TickerDetail }) {
       <section className="card tk-hd">
         <div className="row" style={{ flexWrap: "wrap" }}>
           <div>
-            <h1 className="tk-sym">{sym}</h1>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}><h1 className="tk-sym">{sym}</h1>
+              {s && <ConfluenceBadge input={{ price: s.price, vwap: s.vwap, orbHigh: s.orb_high, orbLow: s.orb_low, ema9: s.ema9, ema20: s.ema20, rvol: s.rvol, vix,
+                newsScore: d.news.find((x) => x.impact_score !== null)?.impact_score ?? null }} />}</div>
             {s ? (<div className="tk-px"><span className="px">{n(s.price)}</span>
               <span className={`chgpill ${pnlCls(s.day_change_pct) || "flat"}`}>{s.day_change === null ? "—" : `${s.day_change >= 0 ? "+" : ""}${n(s.day_change)}`} ({pct(s.day_change_pct)})</span></div>)
               : <div className="dim small">No {sym} snapshot yet. Live price appears after the watcher&apos;s next quote.</div>}
@@ -76,7 +89,8 @@ export function TickerDetailClient({ initial }: { initial: TickerDetail }) {
         {err && <div className="down small" role="alert">{err}</div>}
       </section>
 
-      <section className="card"><h2>Chart</h2><MarketChart symbol={sym} /></section>
+      <section className="card"><h2>Chart</h2><MarketChart symbol={sym} tradeMarkers={markers} /></section>
+      <section className="card"><OptionsChainSandbox symbol={sym} /></section>
 
       <section className="card"><h2>Day Stats</h2>
         {!s ? <div className="banner">No market snapshot recorded for {sym} yet.</div>
@@ -103,7 +117,7 @@ export function TickerDetailClient({ initial }: { initial: TickerDetail }) {
               {Array.isArray(p.legs) && p.legs.length > 0 && <div className="dim small">{p.legs.length} leg{p.legs.length > 1 ? "s" : ""} · {p.source === "monitor" ? "Position monitor" : "Brokerage Manager"}</div>}
             </article>))}</div>)}
       </section>
-      {options.length > 0 && <OptionsPayoffVisualizer symbol={sym} initialPositions={options.filter((p) => p.source === "monitor")}
+      {<OptionsPayoffVisualizer symbol={sym} initialPositions={options.filter((p) => p.source === "monitor")}
         initialOpenPositions={options.filter((p) => p.source === "brokerage")} initialMarket={s ? [{ symbol: sym, price: s.price }] : []} />}
 
       <section className="card"><h2>News &amp; DeepSeek Predicted Impact</h2>

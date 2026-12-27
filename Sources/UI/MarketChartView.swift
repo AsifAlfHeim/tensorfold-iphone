@@ -25,6 +25,19 @@ struct MarketChartView: View {
     @State private var overlays: Set<ChartOverlay> = [.vwap, .ema9, .position]
     @State private var showSubPane = true
     @State private var scrubbed: MarketBar?
+    @State private var showMarkers = true
+    @State private var selectedMarker: TradeReplayMarker?
+    /// Explicit replay markers (e.g. a calendar day drill-down); nil = derive from portfolio trades.
+    var replayMarkers: [TradeReplayMarker]? = nil
+
+    /// Entry / trim / exit markers on the 5m (1D) tape only.
+    private var markers: [TradeReplayMarker] {
+        guard range == .oneDay else { return [] }
+        if let replayMarkers { return replayMarkers }
+        let live = TradeReplayMarker.markers(for: store.portfolio.trades, symbol: symbol)
+        if store.isDemo && symbol.uppercased() == "SPY" { return DemoMissionControlService.demoReplayMarkers() }
+        return live
+    }
 
     private var data: MarketBarsResponse? { store.bars(for: symbol, range: range) }
 
@@ -34,6 +47,7 @@ struct MarketChartView: View {
             chartArea
             rangePills
             overlayChips
+            if range == .oneDay { TradeMarkerStrip(markers: markers, show: $showMarkers, selected: $selectedMarker) }
             if let d = data { statStrip(d) }
             PriceAlertsSection(symbol: symbol, levels: alertLevels, current: data?.bars.last?.close)
         }
@@ -103,8 +117,19 @@ struct MarketChartView: View {
     }
 
     #if canImport(Charts)
+    static func markerSymbol(_ k: TradeMarkerKind) -> BasicChartSymbolShape {
+        switch k { case .entry: return .triangle; case .trim: return .diamond; case .exit: return .square }
+    }
+
+    /// Markers that fall inside the loaded 5m window.
+    private func visibleMarkers(_ d: MarketBarsResponse) -> [TradeReplayMarker] {
+        guard let f = d.bars.first?.ts, let l = d.bars.last?.ts else { return [] }
+        return markers.filter { $0.timestamp >= f.addingTimeInterval(-300) && $0.timestamp <= l.addingTimeInterval(300) }
+    }
+
     private func yDomain(_ d: MarketBarsResponse) -> ClosedRange<Double> {
         var lo = d.bars.map(\.low).min() ?? 0, hi = d.bars.map(\.high).max() ?? 1
+        if showMarkers { for m in visibleMarkers(d) { lo = min(lo, m.price); hi = max(hi, m.price) } }
         if overlays.contains(.position), let p = d.overlays.position { lo = min(lo, p.stop, p.target); hi = max(hi, p.stop, p.target) }
         for a in chartAlerts(d) { lo = min(lo, a.targetPrice); hi = max(hi, a.targetPrice) }
         let pad = max((hi - lo) * 0.06, 0.01)
@@ -158,6 +183,16 @@ struct MarketChartView: View {
             ForEach(chartAlerts(d)) { a in
                 RuleMark(y: .value("Alert", a.targetPrice)).foregroundStyle(Alena.amber).lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
                     .annotation(position: .top, alignment: .trailing) { tag("Alert · \(a.label ?? "Level") \(Fmt.price(a.targetPrice))", Alena.amber) }
+            }
+            if showMarkers {
+                ForEach(visibleMarkers(d)) { m in
+                    PointMark(x: .value("Time", m.timestamp), y: .value("Fill", m.price))
+                        .foregroundStyle(m.kind.color).symbolSize(selectedMarker?.id == m.id ? 140 : 80)
+                        .symbol(Self.markerSymbol(m.kind))
+                        .annotation(position: m.kind == .entry ? .bottom : .top) {
+                            if selectedMarker?.id == m.id { tag("\(m.label) \(Fmt.price(m.price))\(m.pnl.map { " · " + Fmt.money($0) } ?? "")", m.kind.color) }
+                        }
+                }
             }
             if let s = scrubbed {
                 RuleMark(x: .value("Scrub", s.ts)).foregroundStyle(Alena.textMuted).lineStyle(StrokeStyle(lineWidth: 1))

@@ -3,6 +3,8 @@ import { sendApnsAlert } from "@/lib/apns";
 import { sql } from "@/lib/db";
 import { forwardToGrok } from "@/lib/forward";
 import { bad, guardRead, num, readIngest, str, ts } from "@/lib/http";
+import { ensureNewsAccuracySchema } from "@/lib/migrate";
+import { summarizeAccuracy } from "@/lib/newsAccuracy";
 import { buildPacket, packetToMarkdown } from "@/lib/packets";
 
 export const dynamic = "force-dynamic";
@@ -21,8 +23,17 @@ export async function POST(req: Request) {
     predicted_move_pct: num(b.predicted_move_pct), confidence: num(b.confidence),
     scored_by: str(b.scored_by), rationale: str(b.rationale),
   };
+  const accuracy = await ensureNewsAccuracySchema();
   const db = sql();
-  const rows = (await db`
+  // price_at_alert captured from market_snapshots at insert (only once the accuracy columns are known to exist).
+  const rows = (accuracy
+    ? await db`
+    INSERT INTO news_catalysts (symbol, headline, source, url, published_at, score, predicted_move_pct, confidence, scored_by, rationale, price_at_alert)
+    VALUES (${symbol}, ${headline}, ${c.source}, ${c.url}, COALESCE(${ts(b.published_at)}::timestamptz, now()),
+      ${c.score}, ${c.predicted_move_pct}, ${c.confidence}, ${c.scored_by}, ${c.rationale},
+      (SELECT price::double precision FROM market_snapshots WHERE symbol = ${symbol}))
+    ON CONFLICT (headline, source) DO NOTHING RETURNING id`
+    : await db`
     INSERT INTO news_catalysts (symbol, headline, source, url, published_at, score, predicted_move_pct, confidence, scored_by, rationale)
     VALUES (${symbol}, ${headline}, ${c.source}, ${c.url}, COALESCE(${ts(b.published_at)}::timestamptz, now()),
       ${c.score}, ${c.predicted_move_pct}, ${c.confidence}, ${c.scored_by}, ${c.rationale})
@@ -54,7 +65,14 @@ export async function GET(req: Request) {
   const denied = guardRead(req);
   if (denied) return denied;
   const sym = new URL(req.url).searchParams.get("symbol")?.toUpperCase() ?? null;
-  const rows = await sql()`SELECT * FROM news_catalysts WHERE (${sym}::text IS NULL OR symbol = ${sym})
+  await ensureNewsAccuracySchema();
+  const db = sql();
+  const rows = await db`SELECT * FROM news_catalysts WHERE (${sym}::text IS NULL OR symbol = ${sym})
     ORDER BY published_at DESC LIMIT 50`;
-  return NextResponse.json({ catalysts: rows });
+  let accRows: Record<string, unknown>[] = [];
+  try {
+    accRows = ((await db`SELECT score, predicted_move_pct, outcome_15m, outcome_60m FROM news_catalysts
+      WHERE published_at > now() - interval '90 days'`) as Record<string, unknown>[]) ?? [];
+  } catch { accRows = []; }
+  return NextResponse.json({ catalysts: rows, accuracy_summary: summarizeAccuracy(accRows) });
 }

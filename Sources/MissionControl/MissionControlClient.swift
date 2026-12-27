@@ -108,6 +108,16 @@ public protocol MissionControlService: Sendable {
     func createPriceAlert(symbol: String, targetPrice: Double, direction: String, label: String?, note: String?) async throws -> PriceAlert
     /// DELETE /api/price-alerts?id= (Round 4)
     func deletePriceAlert(id: String) async throws -> String
+    /// GET /api/analytics/breakdown (Round 5)
+    func fetchAnalyticsBreakdown() async throws -> AnalyticsBreakdownResponse
+    /// GET /api/news/accuracy (Round 5)
+    func fetchNewsAccuracy() async throws -> NewsAccuracyResponse
+    /// GET /api/feedback?unread=&target_type=&target_id= (Round 5)
+    func fetchFeedback(unreadOnly: Bool, targetType: FeedbackTargetType?, targetID: String?) async throws -> FeedbackListResponse
+    /// POST /api/feedback (Round 5)
+    func submitFeedback(targetType: FeedbackTargetType, targetID: String, symbol: String?, reaction: String?, note: String) async throws -> TradeFeedbackItem
+    /// GET /api/options/chain?symbol=&expiry= (Round 5)
+    func fetchOptionsChain(symbol: String, expiry: String?) async throws -> OptionsChainResponse
 }
 
 public extension MissionControlService {
@@ -130,6 +140,11 @@ public extension MissionControlService {
     func fetchPriceAlerts(symbol: String?) async throws -> PriceAlertsResponse { throw MissionControlError.http(404) }
     func createPriceAlert(symbol: String, targetPrice: Double, direction: String, label: String?, note: String?) async throws -> PriceAlert { throw MissionControlError.http(404) }
     func deletePriceAlert(id: String) async throws -> String { throw MissionControlError.http(404) }
+    func fetchAnalyticsBreakdown() async throws -> AnalyticsBreakdownResponse { throw MissionControlError.http(404) }
+    func fetchNewsAccuracy() async throws -> NewsAccuracyResponse { throw MissionControlError.http(404) }
+    func fetchFeedback(unreadOnly: Bool, targetType: FeedbackTargetType?, targetID: String?) async throws -> FeedbackListResponse { throw MissionControlError.http(404) }
+    func submitFeedback(targetType: FeedbackTargetType, targetID: String, symbol: String?, reaction: String?, note: String) async throws -> TradeFeedbackItem { throw MissionControlError.http(404) }
+    func fetchOptionsChain(symbol: String, expiry: String?) async throws -> OptionsChainResponse { throw MissionControlError.http(404) }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -453,6 +468,38 @@ public struct MissionControlClient: MissionControlService {
         let r = try Self.decode(PriceAlertDeleteResponse.self, try await send(req))
         guard r.ok else { throw MissionControlError.http(400) }
         return r.deleted ?? id
+    }
+
+    // MARK: Round 5: analytics, news accuracy, feedback, options chain
+
+    public func fetchAnalyticsBreakdown() async throws -> AnalyticsBreakdownResponse {
+        try Self.decode(AnalyticsBreakdownResponse.self, try await send(request(path: "/api/analytics/breakdown")))
+    }
+
+    public func fetchNewsAccuracy() async throws -> NewsAccuracyResponse {
+        try Self.decode(NewsAccuracyResponse.self, try await send(request(path: "/api/news/accuracy")))
+    }
+
+    public func fetchFeedback(unreadOnly: Bool = false, targetType: FeedbackTargetType? = nil, targetID: String? = nil) async throws -> FeedbackListResponse {
+        var q: [URLQueryItem] = []
+        if unreadOnly { q.append(URLQueryItem(name: "unread", value: "true")) }
+        if let targetType { q.append(URLQueryItem(name: "target_type", value: targetType.rawValue)) }
+        if let targetID, !targetID.isEmpty { q.append(URLQueryItem(name: "target_id", value: targetID)) }
+        return try Self.decode(FeedbackListResponse.self, try await send(request(path: "/api/feedback", query: q.isEmpty ? nil : q)))
+    }
+
+    public func submitFeedback(targetType: FeedbackTargetType, targetID: String, symbol: String? = nil, reaction: String? = nil, note: String) async throws -> TradeFeedbackItem {
+        var req = request(path: "/api/feedback", method: "POST")
+        req.httpBody = try JSONEncoder().encode(FeedbackSubmitRequest(targetType: targetType, targetID: targetID, symbol: symbol?.uppercased(), reaction: reaction, note: note))
+        let r = try Self.decode(FeedbackMutationResponse.self, try await send(req))
+        guard r.ok, let item = r.item else { throw MissionControlError.http(400) }
+        return item
+    }
+
+    public func fetchOptionsChain(symbol: String, expiry: String? = nil) async throws -> OptionsChainResponse {
+        var q = [URLQueryItem(name: "symbol", value: symbol.uppercased())]
+        if let expiry, !expiry.isEmpty { q.append(URLQueryItem(name: "expiry", value: expiry)) }
+        return try Self.decode(OptionsChainResponse.self, try await send(request(path: "/api/options/chain", query: q)))
     }
 
     /// GET may answer the bare state or `{ control: {...} }`.

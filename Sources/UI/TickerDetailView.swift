@@ -99,6 +99,7 @@ struct TickerDetailView: View {
                 ForEach(positions.filter { $0.side == .long }) { p in
                     if let hm = p.houseMoney() { HouseMoneyCardView(symbol: p.symbol, base: hm) }
                 }
+                HStack { OptionsChainLauncher(symbol: sym); Spacer(minLength: 0) }
                 positionsSection
                 if wide {
                     HStack(alignment: .top, spacing: 14) { newsSection; shadowSection }
@@ -122,6 +123,7 @@ struct TickerDetailView: View {
                 Text(sym).font(.system(size: 32, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
                     .lineLimit(1).minimumScaleFactor(0.6)
                 if isCore { Badge(text: "Core", color: Alena.violet) }
+                ConfluenceBadgeView(symbol: sym, result: store.confluence(for: sym, focus: store.snapshot.focus.items.first { $0.symbol == sym }))
                 if loading { ProgressView().controlSize(.small) }
                 Spacer(minLength: 8)
                 watchButton
@@ -244,6 +246,7 @@ struct TickerDetailView: View {
                 SectionTitle(text: "Open positions", trailing: "\(options.count + equities.count) active")
                 ForEach(equities) { PositionCard(position: $0) }
                 ForEach(options) { OptionStrategyCard(strategy: $0) }
+                ForEach(options) { o in GreeksMeterView(title: o.strategyName, underlying: o.underlying, legs: o.legs, dteDays: o.dte.map(Double.init)) }
                 if !options.isEmpty { OptionsPayoffView(positions: options) }
             }
             .accessibilityIdentifier("ticker.detail.positions")

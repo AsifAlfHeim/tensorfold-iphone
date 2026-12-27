@@ -511,4 +511,85 @@ final class AlenaUITests: XCTestCase {
         assertAlive()
         snapshot("round4-house-money")
     }
+
+    // MARK: Round 5
+
+    func testRound5LiveActivityToggleOffByDefault() throws {
+        let gear = app.buttons["alena.button.settings"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 5)); gear.tap()
+        let toggle = scrollIntoView("alena.settings.liveActivityToggle", maxSwipes: 6)
+        XCTAssertTrue(toggle.exists, "Live Activity toggle missing")
+        let sw = app.switches["alena.settings.liveActivityToggle"].firstMatch
+        let value = (sw.exists ? sw.value : toggle.value) as? String
+        XCTAssertTrue(value == "0" || value == "Off" || value == "false", "Live Activity must default OFF (got \(value ?? "nil"))")
+        XCTAssertTrue(app.staticTexts["Lock Screen & Dynamic Island P&L + 3:20 PM ET closeout countdown"].exists, "Helper copy missing")
+        snapshot("round5-live-activity-off")
+        let done = app.buttons["alena.settings.done"]
+        if done.exists { done.tap() } else { app.swipeDown(velocity: .fast) }
+        assertAlive()
+    }
+
+    func testRound5MarketTradeMarkersConfluenceAndChain() throws {
+        openTab("alena.tab.market", "Market")
+        XCTAssertTrue(find("alena.market.chart", timeout: 8).exists)
+        let markers = scrollIntoView("alena.market.tradeMarkers.toggle", maxSwipes: 4)
+        XCTAssertTrue(markers.exists, "Trade Markers pill missing on 5m chart")
+        let entry = find("alena.market.tradeMarker.entry", timeout: 3)
+        if entry.exists && entry.isHittable {
+            entry.tap()
+            XCTAssertTrue(find("alena.market.tradeMarker.detail", timeout: 3).exists, "Marker popover missing")
+            snapshot("round5-trade-marker-popover")
+            dismissSheets()
+        }
+        let badge = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'alena.confluence.badge.'")).firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 5), "Confluence badge missing on Market")
+        badge.tap()
+        XCTAssertTrue(find("alena.confluence.detail", timeout: 4).exists, "Confluence factor sheet missing")
+        snapshot("round5-confluence-detail")
+        dismissSheets(); assertAlive()
+
+        let chain = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'alena.optionsChain.open.'")).firstMatch
+        if !chain.exists { _ = scrollIntoView("alena.optionsChain.open.SPY", maxSwipes: 4) }
+        XCTAssertTrue(chain.waitForExistence(timeout: 5), "Options chain launcher missing")
+        chain.tap()
+        XCTAssertTrue(find("alena.optionsChain.table", timeout: 6).exists, "Chain table missing")
+        XCTAssertTrue(find("alena.optionsChain.expiries", timeout: 3).exists, "Expiry pills missing")
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'alena.optionsChain.row.call.'")).element(boundBy: 6)
+        if row.exists && row.isHittable { row.tap() }
+        let preview = scrollIntoView("alena.optionsChain.preview", maxSwipes: 8)
+        XCTAssertTrue(preview.exists, "Preview in OptionStrat missing")
+        if preview.isEnabled && preview.isHittable {
+            preview.tap()
+            XCTAssertTrue(find("alena.options.payoff", timeout: 6).exists, "Payoff did not open with sandbox legs")
+            snapshot("round5-chain-preview")
+        }
+        assertAlive()
+    }
+
+    func testRound5PortfolioGreeksAnalyticsFeedback() throws {
+        openTab("alena.tab.portfolio", "Portfolio")
+        XCTAssertTrue(scrollIntoView("alena.greeks.meter", maxSwipes: 10).exists, "Greeks meter missing")
+        XCTAssertTrue(find("alena.greeks.thetaHour", timeout: 3).exists, "Hourly theta missing")
+        snapshot("round5-greeks")
+        XCTAssertTrue(scrollIntoView("alena.analytics.breakdown", maxSwipes: 20).exists, "Win/Loss analytics missing")
+        XCTAssertTrue(find("alena.analytics.bucket.open_drive", timeout: 3).exists, "Open-drive bucket missing")
+        snapshot("round5-analytics")
+        let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'alena.feedback.trade.' AND identifier ENDSWITH '.open'")).firstMatch
+        if !open.exists { _ = scrollIntoView("alena.feedback.trade.demo-t1.open", maxSwipes: 20) }
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "Feedback composer missing on trade card")
+        XCTAssertTrue(find("alena.feedback.trade.demo-t1.saved", timeout: 3).exists, "Seeded feedback note missing")
+        assertAlive()
+    }
+
+    func testRound5NewsAccuracy() throws {
+        openTab("alena.tab.focus", "Focus")
+        let news = app.segmentedControls.buttons["News"]
+        if news.waitForExistence(timeout: 4) { news.tap() }
+        XCTAssertTrue(find("alena.news.accuracy", timeout: 6).exists, "DeepSeek News Edge pill missing")
+        XCTAssertTrue(find("alena.news.outcome.news-1", timeout: 4).exists || scrollTo("alena.news.outcome.news-1", maxSwipes: 6).exists,
+                      "Per-headline hit/miss badge missing")
+        snapshot("round5-news-accuracy")
+        assertAlive()
+    }
 }
+

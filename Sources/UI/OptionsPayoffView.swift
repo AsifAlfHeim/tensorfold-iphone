@@ -74,6 +74,7 @@ struct OptionsPayoffView: View {
                     payoffChart(a, s)
                     HeatmapGrid(map: a.heatmap, spot: s.spot)
                 }
+                GreeksMeterView(title: s.name, underlying: s.underlying, legs: s.legs, dteDays: s.dte, embedded: true)
                 if isWhatIf { controls }
                 if let hm = houseMoney(s) { HouseMoneyCardView(symbol: s.underlying, base: hm, title: isWhatIf ? "What-If scale-out" : "House-Money Scale-Out") }
             } else {

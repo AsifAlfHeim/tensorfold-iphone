@@ -66,6 +66,7 @@ struct FocusView: View {
 }
 
 struct FocusCard: View {
+    @EnvironmentObject private var store: MissionControlStore
     let item: FocusItem
     let wide: Bool
     var onOpen: (() -> Void)? = nil
@@ -100,6 +101,7 @@ struct FocusCard: View {
             .buttonStyle(.plain)
             .disabled(onOpen == nil)
             .accessibilityIdentifier("alena.focus.open.\(item.symbol)")
+            ConfluenceBadgeView(symbol: item.symbol, result: store.confluence(for: item.symbol, focus: item))
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(item.price.map(Fmt.price) ?? "—")

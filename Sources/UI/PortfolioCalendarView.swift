@@ -119,6 +119,8 @@ struct PortfolioCalendarView: View {
 struct PortfolioCalendarDayDetail: View {
     let day: PortfolioCalendarDay
     @Environment(\.dismiss) private var dismiss
+    @State private var showMarkers = true
+    @State private var selectedMarker: TradeReplayMarker?
 
     var body: some View {
         ScrollView {
@@ -140,6 +142,27 @@ struct PortfolioCalendarDayDetail: View {
                             .foregroundStyle(t.pnl.map(pnlColor) ?? Alena.textDim)
                     }
                     .alenaCard()
+                }
+                let markers = TradeReplayMarker.markers(for: day)
+                if !markers.isEmpty {
+                    SectionTitle(text: "5m Trade Replay", trailing: "\(markers.count) fills")
+                    VStack(alignment: .leading, spacing: 8) {
+                        TradeMarkerStrip(markers: markers, show: $showMarkers, selected: $selectedMarker)
+                        if showMarkers {
+                            ForEach(markers) { m in
+                                HStack(spacing: 8) {
+                                    Circle().fill(m.kind.color).frame(width: 8, height: 8)
+                                    Text(m.timestamp.formatted(date: .omitted, time: .shortened)).font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                                    Text(m.label).font(.caption.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.8)
+                                    Spacer(minLength: 4)
+                                    Text(Fmt.price(m.price)).font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
+                                    if let p = m.pnl { Text(Fmt.money(p)).font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(pnlColor(p)) }
+                                }
+                            }
+                        }
+                    }
+                    .alenaCard()
+                    .accessibilityIdentifier("portfolio-calendar-day-trade-replay")
                 }
                 SectionTitle(text: "Thought process", trailing: "\(day.decisionsCount)")
                 ForEach(day.decisions) { d in

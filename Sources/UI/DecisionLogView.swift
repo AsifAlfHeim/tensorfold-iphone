@@ -105,6 +105,7 @@ struct DecisionLogView: View {
                         Text(d.rationale).font(.caption).foregroundStyle(Alena.textMuted).lineLimit(3)
                     }
                     ThoughtProcessCard(thought: d.thought, idSuffix: ".\(d.id)")
+                    FeedbackInlineView(targetType: .decision, targetID: d.id, symbol: d.symbol)
                 }
                 .padding(.vertical, 2)
                 .accessibilityIdentifier("alena.decisions.row.\(d.id)")

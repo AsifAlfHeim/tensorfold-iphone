@@ -183,3 +183,43 @@ export function whatIfPresets(spy: number | null | undefined, qqq: number | null
       leg(S, 14, k(S * 1.03), "call", "sell"), leg(S, 14, k(S * 1.03) + 5, "call", "buy")]),
   ];
 }
+
+/** Round 5: live position Greeks (dollar-scaled: 100x multiplier, +1 long / -1 short, x qty). */
+export interface GreeksSnapshot { delta: number; gamma: number; vega: number; thetaPerDay: number; thetaPerHour: number; thetaDirection: "for" | "against" | "neutral"; ivUsed: number; dteDays: number; }
+
+export const normPdf = (x: number) => Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+
+/** Per-share Black-Scholes Greeks. vega per 1 vol point, theta per calendar day. */
+export function bsGreeks(type: "call" | "put", S: number, K: number, t: number, sigma: number, r = RATE) {
+  if (t <= 0 || sigma <= 0 || S <= 0 || K <= 0) {
+    const itm = type === "call" ? S > K : S < K;
+    return { delta: itm ? (type === "call" ? 1 : -1) : 0, gamma: 0, vega: 0, theta: 0 };
+  }
+  const sq = sigma * Math.sqrt(t);
+  const d1 = (Math.log(S / K) + (r + (sigma * sigma) / 2) * t) / sq, d2 = d1 - sq;
+  const pdf = normPdf(d1), disc = Math.exp(-r * t);
+  const delta = type === "call" ? normCdf(d1) : normCdf(d1) - 1;
+  const gamma = pdf / (S * sq);
+  const vega = (S * pdf * Math.sqrt(t)) / 100;
+  const decay = -(S * pdf * sigma) / (2 * Math.sqrt(t));
+  const thetaYr = type === "call" ? decay - r * K * disc * normCdf(d2) : decay + r * K * disc * normCdf(-d2);
+  return { delta, gamma, vega, theta: thetaYr / 365 };
+}
+
+export function computePositionGreeks(legs: PayoffLeg[], underlying: number, ivFallback?: number, dteDays?: number, r: number = RATE): GreeksSnapshot {
+  const ivUsed = ivFallback && ivFallback > 0 ? ivFallback : DEFAULT_IV;
+  const firstDte = legs.map((l) => fnum(l.dte)).find((d) => d !== null);
+  const dte = Math.max(0, dteDays ?? firstDte ?? 0);
+  let delta = 0, gamma = 0, vega = 0, theta = 0;
+  for (const l of legs) {
+    const w = (l.side === "buy" ? 1 : -1) * (l.qty ?? 1) * MULT;
+    const ld = fnum(l.dte) ?? dte;
+    // 0DTE: floor at ~1 trading hour so theta/gamma stay meaningful intraday.
+    const t = Math.max(ld, 1 / 24) / 365;
+    const g = bsGreeks(l.option_type, underlying, l.strike, t, l.iv && l.iv > 0 ? l.iv : ivUsed, r);
+    delta += w * g.delta; gamma += w * g.gamma; vega += w * g.vega; theta += w * g.theta;
+  }
+  const thetaPerDay = r2(theta), thetaPerHour = r2(theta / 6.5);
+  const thetaDirection = thetaPerHour > 0.01 ? "for" : thetaPerHour < -0.01 ? "against" : "neutral";
+  return { delta: r2(delta), gamma: Math.round(gamma * 10000) / 10000, vega: r2(vega), thetaPerDay, thetaPerHour, thetaDirection, ivUsed, dteDays: dte };
+}
