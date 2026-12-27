@@ -11,6 +11,7 @@ import httpx
 from core import rich_indicators, Indicators, Shadow, Packet, PRIORITY, Tick, ET, SHADOW_SYMBOLS, shadow_allowed
 from feeds import feed, fetch_watchlist, CORE_WATCHLIST
 import telemetry
+import bars as barlib
 
 DEFAULT_SYMBOLS = 'SPY,QQQ,VIX'
 # Always quoted and always first, so /api/market is never VIX-only.
@@ -458,6 +459,7 @@ class Daemon:
         self.quotes = {}
         self.watchlist = []  # filled from GET /api/watchlist; core SPY/QQQ/VIX fallback when unreachable
         self.bars = {}
+        self.live_bars = barlib.BarAggregator()
         self._bars_at = {}
         self.rich = {}
         self._rich_at = {}
@@ -569,6 +571,7 @@ class Daemon:
         if not self.active(): return
         snapshot = self.indicators.setdefault(tick.symbol, Indicators()).update(tick)
         self.last_price[tick.symbol.upper()] = tick.price
+        self.live_bars.update(tick)
         self.last_snapshot[tick.symbol.upper()] = snapshot
         shadow = self.shadow.update(snapshot) if shadow_allowed(tick.symbol) else []
         await self.queue.put((self.epoch, tick, snapshot, shadow))
@@ -835,6 +838,30 @@ class Daemon:
                 q = {**q, 'symbol': sym}
                 await self.post('/api/market', quote_snapshot(q, self.rich_for(sym, q['price'])))
 
+    async def sync_bars_once(self):
+        """Push Yahoo 5m/15m/1d bars (and live 5m aggregates) for every watched symbol to /api/market/bars."""
+        sent = 0
+        for sym in self.watched_symbols():
+            for tf in barlib.RANGES:
+                rows = await barlib.fetch_history(self.client, sym, tf)
+                if tf == '5m' and self.live_bars.bars.get(sym):
+                    live = self.live_bars.series(sym)
+                    seen = {b['ts'] for b in live}
+                    rows = barlib.with_indicators([b for b in rows if b['ts'] not in seen] + live) if rows else live
+                    rows.sort(key=lambda b: b['ts'])
+                if rows and self.active():
+                    try:
+                        if await self.post('/api/market/bars', barlib.bars_payload(sym, tf, rows)): sent += 1
+                    except httpx.HTTPError: print(f'Bars sync failed {sym} {tf}', flush=True)
+        return sent
+
+    async def sync_bars(self):
+        while True:
+            if self.active():
+                try: await self.sync_bars_once()
+                except Exception as e: print('Bars sync error', type(e).__name__, flush=True)
+            await asyncio.sleep(float(os.getenv('BARS_SYNC_SECONDS', '300')))
+
     async def focus_once(self, now=None):
         payload = focus_payload(self.quotes, self.last_snapshot, self.catalysts, now)
         return await self.post('/api/focus', payload) if payload['items'] else False
@@ -851,7 +878,7 @@ class Daemon:
     async def run(self):
         try:
             async with asyncio.TaskGroup() as tasks:
-                for work in (self.heartbeat, self.market, self.publish, self.news, self.poll_positions, self.poll_watchlist, self.rest_quotes, self.focus): tasks.create_task(work())
+                for work in (self.heartbeat, self.market, self.publish, self.news, self.poll_positions, self.poll_watchlist, self.rest_quotes, self.focus, self.sync_bars): tasks.create_task(work())
         finally: self.deadline = 0
 
 async def main():
