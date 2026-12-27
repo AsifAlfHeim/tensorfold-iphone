@@ -26,6 +26,8 @@ public final class MissionControlStore: ObservableObject {
     public typealias ServiceFactory = @Sendable (MissionControlSettings, String) throws -> MissionControlService
 
     @Published public private(set) var snapshot: MissionControlSnapshot = .empty
+    /// Robinhood MCP hub. `.unsynced` whenever /api/portfolio fails or has no account (never placeholder numbers).
+    @Published public private(set) var portfolio: PortfolioHub = .unsynced
     @Published public private(set) var lastError: String?
     @Published public private(set) var isRefreshing = false
     @Published public private(set) var alertStatus: String?
@@ -99,6 +101,7 @@ public final class MissionControlStore: ObservableObject {
         isRefreshing = false
         // Errors belong to the old mode; never carry a live failure into demo or vice versa.
         lastError = nil; alertStatus = nil; lastSuccessAt = nil
+        portfolio = .unsynced
     }
 
     /// Coalesces: a refresh while one is in flight for the same mode awaits it instead of starting another.
@@ -115,9 +118,12 @@ public final class MissionControlStore: ObservableObject {
     private func performRefresh(generation gen: Int) async {
         do {
             let svc = try makeService(settings, apiKey)
+            async let hub = Self.loadPortfolio(svc)
             let snap = try await svc.snapshot(now: clock())
+            let p = await hub
             guard gen == generation, !Task.isCancelled else { return }
             snapshot = snap
+            portfolio = p
             lastError = nil
             lastSuccessAt = clock()
         } catch is CancellationError {
@@ -127,6 +133,12 @@ public final class MissionControlStore: ObservableObject {
             // Keep the last good data on screen and say what went wrong.
             lastError = error.localizedDescription
         }
+    }
+
+    /// The portfolio feed is optional: a failure or an unsynced answer never blocks the rest of the refresh.
+    nonisolated static func loadPortfolio(_ svc: MissionControlService) async -> PortfolioHub {
+        guard let hub = try? await svc.portfolio(), hub.isLive else { return .unsynced }
+        return hub
     }
 
     public func startPolling() {

@@ -14,8 +14,14 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_no_keep_awake_hacks_anywhere():
     for f in ROOT.glob('*.py'):
         src = f.read_text()
-        for bad in ('caffeinate', 'SetThreadExecutionState', 'pmset', 'Keepalive('):
+        for bad in ('caffeinate', 'SetThreadExecutionState', 'Keepalive('):
             assert bad not in src, f'{bad} found in {f.name}'
+        # pmset is allowed only for the read-only battery query (`pmset -g batt`), never to alter sleep.
+        for m in re.finditer(r'pmset', src):
+            assert re.match(r"pmset'?,\s*'-g',\s*'batt'|pmset -g batt", src[m.start():m.start() + 30]) or \
+                f.name == 'telemetry.py' and 'pmset' in src[max(0, m.start() - 40):m.start() + 40] and \
+                not re.search(r'sleep|noidle|disablesleep|assertion', src[m.start():m.start() + 60]), \
+                f'pmset keep-awake usage in {f.name}'
     assert not hasattr(daemon, 'Keepalive')
 
 

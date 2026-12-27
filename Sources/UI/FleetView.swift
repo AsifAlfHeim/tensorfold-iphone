@@ -64,14 +64,20 @@ struct MachineCard: View {
                 Spacer(minLength: 8)
                 roleBadge
             }
-            if entry.heartbeat?.gamingMode == true {
-                Label("GAMING.flag set", systemImage: "gamecontroller.fill")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Alena.violet)
-            }
             if let hb = entry.heartbeat {
+                badges(hb)
                 gauge("CPU", hb.cpuPercent / 100, "\(Int(hb.cpuPercent))%", hb.cpuPercent > 85 ? Alena.red : Alena.cyan)
-                gauge("RAM", hb.ramPercent / 100, "\(Int(hb.ramPercent))%", hb.ramPercent > 90 ? Alena.red : Alena.cyan)
-                gauge("Temp", min(1, hb.tempC / 100), "\(Int(hb.tempC))°C", hb.tempC > 80 ? Alena.red : (hb.tempC > 68 ? Alena.amber : Alena.green))
+                if let gpu = hb.gpuPercent {
+                    gauge("GPU", gpu / 100, "\(Int(gpu))%", gpu > 90 ? Alena.red : Alena.violet)
+                }
+                gauge("RAM", hb.ramPercent / 100, ramText(hb), hb.ramPercent > 90 ? Alena.red : Alena.cyan)
+                // Temp only when the machine reports a sensor; never a fake 0°C.
+                if let t = hb.tempC {
+                    gauge("Temp", min(1, t / 100), "\(Int(t))°C", t > 80 ? Alena.red : (t > 68 ? Alena.amber : Alena.green))
+                }
+                if let up = hb.uptimeText {
+                    MetricRow(label: "Uptime", value: up, color: Alena.textMuted)
+                }
                 Text("Heartbeat \(Int(entry.age ?? 0))s ago").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
             } else {
                 Text("No heartbeat received").font(.footnote).foregroundStyle(Alena.textMuted)
@@ -89,6 +95,28 @@ struct MachineCard: View {
         case .gaming: return Badge(text: "Gaming", color: Alena.violet)
         case .down: return Badge(text: "Down", color: Alena.red)
         }
+    }
+
+    @ViewBuilder private func badges(_ hb: MachineHeartbeat) -> some View {
+        if hb.gamingMode || hb.powerText != nil {
+            HStack(spacing: 6) {
+                if hb.gamingMode {
+                    Badge(text: "GAMING.flag", color: Alena.violet, filled: true)
+                        .accessibilityLabel("GAMING.flag set")
+                }
+                if let p = hb.powerText {
+                    let onBattery = p.hasPrefix("Battery")
+                    let low = (hb.batteryPercent ?? 100) < 20
+                    Badge(text: p, color: onBattery ? (low ? Alena.red : Alena.amber) : Alena.green)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func ramText(_ hb: MachineHeartbeat) -> String {
+        guard let used = hb.ramUsedGB, let total = hb.ramTotalGB, total > 0 else { return "\(Int(hb.ramPercent))%" }
+        return String(format: "%d%% · %.1f/%.0f GB", Int(hb.ramPercent), used, total)
     }
 
     private func gauge(_ name: String, _ v: Double, _ text: String, _ c: Color) -> some View {

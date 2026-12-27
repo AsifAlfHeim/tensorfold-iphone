@@ -13,11 +13,16 @@ public struct DemoMissionControlService: MissionControlService {
         let now = clock()
         return [
             MachineHeartbeat(id: .studio, lastBeat: now.addingTimeInterval(-3), cpuPercent: 18 + wave(7, 6),
-                             ramPercent: 41 + wave(31, 3), tempC: 49 + wave(13, 3), keepalive: .active),
+                             ramPercent: 41 + wave(31, 3), tempC: 49 + wave(13, 3),
+                             gpuPercent: 12 + wave(9, 4), ramUsedGB: 26.2, ramTotalGB: 64, uptimeSeconds: 162_000,
+                             powerState: "ac", keepalive: .active),
             MachineHeartbeat(id: .rogster, lastBeat: now.addingTimeInterval(-5), cpuPercent: 63 + wave(5, 12, phase: 1),
-                             ramPercent: 72 + wave(23, 4), tempC: 71 + wave(11, 5), gamingMode: true, keepalive: .idle),
+                             ramPercent: 72 + wave(23, 4), tempC: 71 + wave(11, 5),
+                             gpuPercent: 88 + wave(6, 8), ramUsedGB: 23.0, ramTotalGB: 32, uptimeSeconds: 2_520,
+                             powerState: "battery", batteryPercent: 84, gamingMode: true, keepalive: .idle),
             MachineHeartbeat(id: .proled, lastBeat: now.addingTimeInterval(-4), cpuPercent: 9 + wave(9, 3, phase: 2),
-                             ramPercent: 33 + wave(29, 2), tempC: 44 + wave(17, 2), keepalive: .active),
+                             ramPercent: 33 + wave(29, 2), tempC: nil,
+                             ramUsedGB: 5.3, ramTotalGB: 16, uptimeSeconds: 41_400, powerState: "ac", keepalive: .active),
         ]
     }
 
@@ -110,5 +115,40 @@ public struct DemoMissionControlService: MissionControlService {
     public func sendTestAlert() async throws -> AlertTestResult {
         try await Task.sleep(nanoseconds: 400_000_000)
         return AlertTestResult(delivered: true, message: "Demo mode: no webhook was sent. Switch to Live to send a real one.", sentAt: clock())
+    }
+
+    /// Demo-only sample portfolio (Demo mode is badged everywhere; live mode never uses this).
+    public func portfolio() async throws -> PortfolioHub {
+        let now = clock()
+        let account = PortfolioAccount(accountMask: "0642", totalEquity: 742.18, cash: 312.40, buyingPower: 312.40,
+                                       dayRealizedPnL: 38.50, dayUnrealizedPnL: -12.25, openPositionsCount: 1,
+                                       dailyTradesCount: 1, dailyTradesLimit: 2, updatedAt: now.addingTimeInterval(-40))
+        let capUSD = (account.totalEquity * 0.24 * 100).rounded() / 100
+        let risk = PortfolioRiskMeters(maxRiskPerTradePct: 25, maxRiskPerTradeUSD: (account.totalEquity * 25).rounded() / 100,
+                                       dailyLossCapPct: 24, dailyLossCapUSD: capUSD, dailyDrawdownUSD: 0, dailyLossUsedPct: 0,
+                                       dailyTradesCount: 1, dailyTradesLimit: 2, preservationLadder: .from(equity: account.totalEquity))
+        return PortfolioHub(
+            synced: true, account: account, risk: risk,
+            trades: [
+                PortfolioTrade(id: "demo-t1", symbol: "SPY", strategy: "ORB + VWAP hold", dayType: "trend", side: "long", qty: 1,
+                               entryPrice: 610.20, exitPrice: 614.05, pnl: 38.50, outcome: "win", notes: "Held VWAP retest.",
+                               openedAt: now.addingTimeInterval(-9000), closedAt: now.addingTimeInterval(-7200)),
+                PortfolioTrade(id: "demo-t2", symbol: "NVDA", strategy: "9/20 EMA pullback", dayType: "trend", side: "long", qty: 2,
+                               entryPrice: 187.40, outcome: "open", openedAt: now.addingTimeInterval(-1800)),
+            ],
+            strategies: [
+                PortfolioStrategy(name: "ORB + VWAP hold", rating: 4, weightPct: 50, notes: "Primary setup."),
+                PortfolioStrategy(name: "9/20 EMA pullback", rating: 3, weightPct: 35),
+                PortfolioStrategy(name: "RVOL exhaustion fade", rating: 2, weightPct: 15, active: false),
+            ],
+            realVsShadow: RealVsShadowComparison(real: RealPnLSide(closedTrades: 1, closedPnL: 38.50, winRatePct: 100,
+                                                                   dayRealizedPnL: 38.50, dayUnrealizedPnL: -12.25),
+                                                 shadow: ShadowPnLSide(strategies: 4, closedTrades: 12, totalPnL: 3552.50)),
+            predictionScorecard: [
+                PredictionScoreItem(id: "demo-p1", symbol: "NVDA", headline: "NVIDIA lifts data-center guidance", scoredBy: "deepseek",
+                                    predictedMovePct: 2.4, direction: "up", actualMovePct: 3.1, status: .graded, directionHit: true, errorPct: 0.7),
+                PredictionScoreItem(id: "demo-p2", symbol: "SPY", headline: "Fed minutes show officials open to slower cuts",
+                                    scoredBy: "deepseek", predictedMovePct: -0.6, direction: "down"),
+            ])
     }
 }

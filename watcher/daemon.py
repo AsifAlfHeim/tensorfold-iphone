@@ -10,6 +10,7 @@ from datetime import datetime, timezone, timedelta, time as dtime
 import httpx
 from core import Indicators, Shadow, Packet, PRIORITY, Tick, ET
 from feeds import feed
+import telemetry
 
 DEFAULT_SYMBOLS = 'SPY,QQQ,VIX'
 # Index symbols that Alpaca IEX does not stream; quoted via Finnhub REST instead.
@@ -43,6 +44,47 @@ def gaming(machine):
     override = os.getenv('GAMING_FLAG_PATH')
     flag_path = Path(override) if override and GAMING == Path(r'D:\AI\gen3d\GAMING.flag') else GAMING
     return flag_path.exists()
+
+try:
+    from zoneinfo import ZoneInfo
+    _NY = ZoneInfo('America/New_York')
+except Exception:  # tzdata missing
+    _NY = ET
+
+
+def is_us_market_hours(now=None):
+    """True Mon-Fri 09:25-15:30 ET inclusive (15:30:59 still counts)."""
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    local = now.astimezone(_NY)
+    t = local.time().replace(second=0, microsecond=0)
+    return local.weekday() < 5 and dtime(9, 25) <= t <= dtime(15, 30)
+
+
+def should_send_grok_webhook(payload, now=None):
+    return (payload or {}).get('event_type') == 'test' or is_us_market_hours(now)
+
+
+TELEMETRY_INTERVAL = 4.0
+
+
+def heartbeat_payload(machine, paused, is_leader, tel):
+    tel = tel or telemetry.empty_telemetry(paused)
+    body = {
+        'machine_id': machine, 'priority': PRIORITY[machine], 'paused': paused,
+        'gaming_mode': paused, 'is_leader': is_leader,
+        'cpu_pct': tel.get('cpu_pct'), 'gpu_pct': tel.get('gpu_pct'), 'ram_pct': tel.get('ram_pct'),
+        'uptime_seconds': tel.get('uptime_seconds'), 'power_state': tel.get('power_state', 'Unknown'),
+        'battery_pct': tel.get('battery_pct'), 'ram_used_gb': tel.get('ram_used_gb'),
+        'ram_total_gb': tel.get('ram_total_gb'),
+        'meta': {k: tel.get(k) for k in ('ram_used_gb', 'ram_total_gb', 'uptime_seconds', 'power_state',
+                                         'battery_pct', 'vram_used_mb', 'vram_total_mb')} | {'gaming_mode': paused},
+    }
+    if tel.get('temp_c') is not None:
+        body['temp_c'] = tel['temp_c']
+    return body
+
 
 SHADOW_NAMES = {'orb': 'Opening Range Breakout', 'vwap': 'VWAP Reclaim', 'ema': 'EMA 9/20 Trend'}
 
@@ -261,6 +303,9 @@ class Daemon:
         self.position_alerted = set()
         self.last_price = {}
         self.last_snapshot = {}
+        self._telemetry = None
+        self._telemetry_task = None
+        self._telemetry_at = float('-inf')
 
     def watched_symbols(self):
         """core_symbols | open MCP position symbols (sorted for a stable subscription)."""
@@ -291,6 +336,7 @@ class Daemon:
         while True:
             paused = gaming(self.machine)
             if paused: self.deadline = 0
+            self.refresh_telemetry(paused)
             # Beat every 2 s, plus immediately when GAMING.flag flips. Never flood the public API while gaming.
             if time.monotonic() >= next_beat or paused != was_paused:
                 was_paused = paused
@@ -298,13 +344,7 @@ class Daemon:
                 try:
                     r = await self.client.post(
                         self.base+'/api/heartbeat',
-                        json={
-                            'machine_id': self.machine,
-                            'priority': PRIORITY[self.machine],
-                            'paused': paused,
-                            'gaming_mode': paused,
-                            'is_leader': self.active(),
-                        },
+                        json=heartbeat_payload(self.machine, paused, self.active(), self._telemetry),
                         headers={'Authorization':'Bearer '+os.environ['ALENA_TOKEN']},
                     )
                     r.raise_for_status()
@@ -318,7 +358,23 @@ class Daemon:
                 next_beat = time.monotonic()+2
             await asyncio.sleep(.1)
 
-    async def alert(self, payload):
+    def refresh_telemetry(self, paused=False):
+        """Kick off a background telemetry sample every TELEMETRY_INTERVAL s; never blocks the beat loop."""
+        now = time.monotonic()
+        if self._telemetry_task is not None and not self._telemetry_task.done():
+            return
+        if now - self._telemetry_at < TELEMETRY_INTERVAL:
+            return
+        self._telemetry_at = now
+
+        async def run():
+            try:
+                self._telemetry = await asyncio.to_thread(telemetry.collect_telemetry, self.machine, paused)
+            except Exception:
+                pass
+        self._telemetry_task = asyncio.create_task(run())
+
+    async def alert(self, payload, now=None):
         if not self.active(): return
         if os.getenv('GROK_SIGNING_SECRET'):
             body, headers = signed(payload, os.environ['GROK_SIGNING_SECRET'])
@@ -329,12 +385,12 @@ class Daemon:
             body, headers = None, None
         destinations = []
         relay = os.getenv('ALENA_RELAY_ALERTS')
-        if relay != '0' and (body is None or relay == '1'):
-            # Mission Control signs/forwards to the Grok webhook and sends native APNs.
+        if relay != '0':
+            # Always relay so Mission Control records the alert and sends native APNs.
             try:
                 await self.post('/api/alerts', payload)
             except httpx.HTTPError: print('Alert relay failed', flush=True)
-        if body is not None:
+        if body is not None and should_send_grok_webhook(payload, now):
             destinations.append((GROK, dict(content=body, headers=headers)))
         if os.getenv('NTFY_URL'): destinations.append((os.environ['NTFY_URL'], dict(content=json.dumps(payload))))
         if os.getenv('APNS_WEBHOOK'): destinations.append((os.environ['APNS_WEBHOOK'], dict(json=payload)))

@@ -280,15 +280,12 @@ async def test_alert_relays_to_alena_when_no_direct_grok():
     assert reqs[0].headers['Authorization'] == 'Bearer test-token'
 
 
-async def test_alert_direct_grok_skips_relay_unless_forced(monkeypatch):
+async def test_alert_direct_grok_also_relays(monkeypatch):
     monkeypatch.setenv('GROK_TOKEN', 'g')
     reqs = []
     async with client_for(ok, reqs) as c:
         await leader(daemon.Daemon(c)).alert({'event_type': 'test'})
-        assert [r.url.path for r in reqs] == [httpx.URL(daemon.GROK).path]
-        monkeypatch.setenv('ALENA_RELAY_ALERTS', '1'); reqs.clear()
-        await leader(daemon.Daemon(c)).alert({'event_type': 'test'})
-        assert '/api/alerts' in [r.url.path for r in reqs]
+    assert [r.url.path for r in reqs] == ['/api/alerts', httpx.URL(daemon.GROK).path]
 
 
 async def test_alert_relay_disabled_and_inactive(monkeypatch):

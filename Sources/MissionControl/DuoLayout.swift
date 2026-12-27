@@ -39,12 +39,13 @@ public enum DuoPosture: String, Sendable, CaseIterable, Equatable {
 }
 
 public enum MissionControlTab: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
-    case fleet, market, shadow, news, settings
+    case fleet, market, portfolio, shadow, news, settings
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .fleet: return "Fleet"
         case .market: return "Market"
+        case .portfolio: return "Portfolio"
         case .shadow: return "Shadow"
         case .news: return "News"
         case .settings: return "Settings"
@@ -54,6 +55,7 @@ public enum MissionControlTab: String, Codable, Sendable, CaseIterable, Identifi
         switch self {
         case .fleet: return "server.rack"
         case .market: return "chart.xyaxis.line"
+        case .portfolio: return "briefcase"
         case .shadow: return "square.stack.3d.up"
         case .news: return "newspaper"
         case .settings: return "gearshape"

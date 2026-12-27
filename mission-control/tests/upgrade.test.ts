@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { text: string; values: unknown[] }[] = [];
 vi.mock("@/lib/db", () => ({
@@ -26,6 +26,9 @@ beforeEach(() => {
 });
 
 describe("POST /api/alerts", () => {
+  // Pin to a Wednesday noon ET so the US market-hours Grok gate is open.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-23T17:00:00Z")); });
+  afterEach(() => { vi.useRealTimers(); });
   it("rejects unauthenticated and missing event_type", async () => {
     const { POST } = await import("@/app/api/alerts/route");
     expect((await POST(req({ event_type: "x" }, "POST", "Bearer nope"))).status).toBe(401);

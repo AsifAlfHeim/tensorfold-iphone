@@ -36,15 +36,46 @@ public struct MachineHeartbeat: Codable, Sendable, Identifiable, Equatable {
     public var lastBeat: Date
     public var cpuPercent: Double
     public var ramPercent: Double
-    public var tempC: Double
+    /// Nil when the machine does not report a sensor reading. Never shown as a fake 0°C.
+    public var tempC: Double?
+    public var gpuPercent: Double?
+    public var ramUsedGB: Double?
+    public var ramTotalGB: Double?
+    public var uptimeSeconds: Int?
+    /// "ac" | "battery" (raw from the watcher, lowercased).
+    public var powerState: String?
+    public var batteryPercent: Double?
     /// True while `GAMING.flag` is present on the machine. Only ROGSTER sets it; a gaming machine never leads.
     public var gamingMode: Bool
     public var keepalive: KeepaliveState
 
-    public init(id: MachineID, lastBeat: Date, cpuPercent: Double, ramPercent: Double, tempC: Double,
+    public init(id: MachineID, lastBeat: Date, cpuPercent: Double, ramPercent: Double, tempC: Double? = nil,
+                gpuPercent: Double? = nil, ramUsedGB: Double? = nil, ramTotalGB: Double? = nil, uptimeSeconds: Int? = nil,
+                powerState: String? = nil, batteryPercent: Double? = nil,
                 gamingMode: Bool = false, keepalive: KeepaliveState = .active) {
         self.id = id; self.lastBeat = lastBeat; self.cpuPercent = cpuPercent; self.ramPercent = ramPercent
-        self.tempC = tempC; self.gamingMode = gamingMode; self.keepalive = keepalive
+        self.tempC = tempC; self.gpuPercent = gpuPercent; self.ramUsedGB = ramUsedGB; self.ramTotalGB = ramTotalGB
+        self.uptimeSeconds = uptimeSeconds; self.powerState = powerState; self.batteryPercent = batteryPercent
+        self.gamingMode = gamingMode; self.keepalive = keepalive
+    }
+
+    /// "1d 21h", "3h 05m", "42m"; nil when unknown.
+    public var uptimeText: String? {
+        guard let s = uptimeSeconds, s >= 0 else { return nil }
+        let d = s / 86_400, h = (s % 86_400) / 3600, m = (s % 3600) / 60
+        if d > 0 { return "\(d)d \(h)h" }
+        if h > 0 { return String(format: "%dh %02dm", h, m) }
+        return "\(m)m"
+    }
+
+    /// "AC" or "Battery 84%"; nil when the machine reports nothing.
+    public var powerText: String? {
+        let p = powerState?.lowercased()
+        if p == nil && batteryPercent == nil { return nil }
+        if p == "battery" || p == "discharging" || (p == nil && batteryPercent != nil) {
+            return batteryPercent.map { "Battery \(Int($0.rounded()))%" } ?? "Battery"
+        }
+        return "AC"
     }
 }
 

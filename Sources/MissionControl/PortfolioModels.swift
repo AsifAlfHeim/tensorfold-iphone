@@ -1,0 +1,213 @@
+import Foundation
+
+// MARK: - Robinhood MCP portfolio & trade hub (GET /api/portfolio)
+//
+// Read-only. Unsynced means the MCP has not pushed an account snapshot yet: account and risk are nil and the UI shows
+// an "awaiting sync" card. Nothing here is ever filled with placeholder numbers in live mode.
+
+public struct PortfolioAccount: Codable, Sendable, Equatable {
+    public var accountMask: String
+    public var totalEquity: Double
+    public var cash: Double
+    public var buyingPower: Double
+    public var dayRealizedPnL: Double
+    public var dayUnrealizedPnL: Double
+    public var openPositionsCount: Int
+    public var dailyTradesCount: Int
+    public var dailyTradesLimit: Int
+    public var updatedAt: Date?
+
+    public init(accountMask: String, totalEquity: Double, cash: Double, buyingPower: Double, dayRealizedPnL: Double = 0,
+                dayUnrealizedPnL: Double = 0, openPositionsCount: Int = 0, dailyTradesCount: Int = 0,
+                dailyTradesLimit: Int = 2, updatedAt: Date? = nil) {
+        self.accountMask = accountMask; self.totalEquity = totalEquity; self.cash = cash; self.buyingPower = buyingPower
+        self.dayRealizedPnL = dayRealizedPnL; self.dayUnrealizedPnL = dayUnrealizedPnL
+        self.openPositionsCount = openPositionsCount; self.dailyTradesCount = dailyTradesCount
+        self.dailyTradesLimit = dailyTradesLimit; self.updatedAt = updatedAt
+    }
+
+    /// "••••0642" whatever form the server sends ("0642", "****0642", "••••0642").
+    public var maskedDisplay: String {
+        let digits = accountMask.filter(\.isNumber)
+        return "••••" + String(digits.suffix(4).isEmpty ? Substring(accountMask) : digits.suffix(4))
+    }
+    public var dayPnL: Double { dayRealizedPnL + dayUnrealizedPnL }
+}
+
+public struct PreservationLadder: Codable, Sendable, Equatable {
+    public var currentEquity: Double
+    /// 0 = growth (25% risk), 1 = $1,000 tier (10% risk), 2 = $5,000 tier (2-5% preservation).
+    public var tier: Int
+    public var nextMilestoneUSD: Double?
+    public var progressTo1000Pct: Double
+    public var progressTo5000Pct: Double
+
+    public init(currentEquity: Double, tier: Int, nextMilestoneUSD: Double?, progressTo1000Pct: Double, progressTo5000Pct: Double) {
+        self.currentEquity = currentEquity; self.tier = tier; self.nextMilestoneUSD = nextMilestoneUSD
+        self.progressTo1000Pct = progressTo1000Pct; self.progressTo5000Pct = progressTo5000Pct
+    }
+
+    /// Mirrors mission-control/lib/portfolio.ts so a server that omits the ladder still gets a correct one.
+    public static func from(equity eq: Double) -> PreservationLadder {
+        let tier = eq >= 5000 ? 2 : (eq >= 1000 ? 1 : 0)
+        let clamp: (Double) -> Double = { min(100, max(0, $0)) }
+        return PreservationLadder(currentEquity: eq, tier: tier, nextMilestoneUSD: tier == 0 ? 1000 : (tier == 1 ? 5000 : nil),
+                                  progressTo1000Pct: clamp(eq / 1000 * 100), progressTo5000Pct: clamp(eq / 5000 * 100))
+    }
+
+    public var tierName: String {
+        switch tier {
+        case 0: return "Growth (25% risk)"
+        case 1: return "Tier 1: $1,000 (10% risk)"
+        default: return "Tier 2: $5,000 (2-5% preservation)"
+        }
+    }
+}
+
+public struct PortfolioRiskMeters: Codable, Sendable, Equatable {
+    public var maxRiskPerTradePct: Double
+    public var maxRiskPerTradeUSD: Double
+    public var dailyLossCapPct: Double
+    public var dailyLossCapUSD: Double
+    public var dailyDrawdownUSD: Double
+    /// 0...100
+    public var dailyLossUsedPct: Double
+    public var dailyTradesCount: Int
+    public var dailyTradesLimit: Int
+    public var preservationLadder: PreservationLadder
+
+    public init(maxRiskPerTradePct: Double, maxRiskPerTradeUSD: Double, dailyLossCapPct: Double, dailyLossCapUSD: Double,
+                dailyDrawdownUSD: Double, dailyLossUsedPct: Double, dailyTradesCount: Int, dailyTradesLimit: Int,
+                preservationLadder: PreservationLadder) {
+        self.maxRiskPerTradePct = maxRiskPerTradePct; self.maxRiskPerTradeUSD = maxRiskPerTradeUSD
+        self.dailyLossCapPct = dailyLossCapPct; self.dailyLossCapUSD = dailyLossCapUSD; self.dailyDrawdownUSD = dailyDrawdownUSD
+        self.dailyLossUsedPct = dailyLossUsedPct; self.dailyTradesCount = dailyTradesCount; self.dailyTradesLimit = dailyTradesLimit
+        self.preservationLadder = preservationLadder
+    }
+
+    public var lossCapBreached: Bool { dailyLossCapUSD > 0 && dailyDrawdownUSD >= dailyLossCapUSD }
+    public var tradesExhausted: Bool { dailyTradesCount >= dailyTradesLimit }
+}
+
+public struct PortfolioTrade: Codable, Sendable, Identifiable, Equatable {
+    public var id: String
+    public var symbol: String
+    public var strategy: String?
+    public var dayType: String?
+    public var side: String?
+    public var qty: Double?
+    public var entryPrice: Double?
+    public var exitPrice: Double?
+    public var pnl: Double?
+    /// win | loss | breakeven | open
+    public var outcome: String?
+    public var notes: String?
+    public var openedAt: Date?
+    public var closedAt: Date?
+
+    public init(id: String, symbol: String, strategy: String? = nil, dayType: String? = nil, side: String? = nil,
+                qty: Double? = nil, entryPrice: Double? = nil, exitPrice: Double? = nil, pnl: Double? = nil,
+                outcome: String? = nil, notes: String? = nil, openedAt: Date? = nil, closedAt: Date? = nil) {
+        self.id = id; self.symbol = symbol; self.strategy = strategy; self.dayType = dayType; self.side = side
+        self.qty = qty; self.entryPrice = entryPrice; self.exitPrice = exitPrice; self.pnl = pnl; self.outcome = outcome
+        self.notes = notes; self.openedAt = openedAt; self.closedAt = closedAt
+    }
+}
+
+public struct PortfolioStrategy: Codable, Sendable, Identifiable, Equatable {
+    public var name: String
+    /// 1...5 stars, nil when unrated.
+    public var rating: Int?
+    public var weightPct: Double?
+    public var active: Bool
+    public var notes: String?
+    public var id: String { name }
+
+    public init(name: String, rating: Int? = nil, weightPct: Double? = nil, active: Bool = true, notes: String? = nil) {
+        self.name = name; self.rating = rating; self.weightPct = weightPct; self.active = active; self.notes = notes
+    }
+}
+
+public struct RealPnLSide: Codable, Sendable, Equatable {
+    public var closedTrades: Int
+    public var closedPnL: Double
+    public var winRatePct: Double?
+    public var dayRealizedPnL: Double?
+    public var dayUnrealizedPnL: Double?
+
+    public init(closedTrades: Int, closedPnL: Double, winRatePct: Double? = nil, dayRealizedPnL: Double? = nil, dayUnrealizedPnL: Double? = nil) {
+        self.closedTrades = closedTrades; self.closedPnL = closedPnL; self.winRatePct = winRatePct
+        self.dayRealizedPnL = dayRealizedPnL; self.dayUnrealizedPnL = dayUnrealizedPnL
+    }
+}
+
+public struct ShadowPnLSide: Codable, Sendable, Equatable {
+    public var strategies: Int
+    public var closedTrades: Int
+    public var totalPnL: Double
+
+    public init(strategies: Int, closedTrades: Int, totalPnL: Double) {
+        self.strategies = strategies; self.closedTrades = closedTrades; self.totalPnL = totalPnL
+    }
+}
+
+public struct RealVsShadowComparison: Codable, Sendable, Equatable {
+    public var real: RealPnLSide
+    public var shadow: ShadowPnLSide
+    public var deltaPnL: Double
+
+    public init(real: RealPnLSide, shadow: ShadowPnLSide, deltaPnL: Double? = nil) {
+        self.real = real; self.shadow = shadow; self.deltaPnL = deltaPnL ?? (real.closedPnL - shadow.totalPnL)
+    }
+}
+
+public enum PredictionScoreStatus: String, Codable, Sendable, Equatable { case pending, graded }
+
+public struct PredictionScoreItem: Codable, Sendable, Identifiable, Equatable {
+    public var id: String
+    public var symbol: String?
+    public var headline: String
+    public var scoredBy: String?
+    public var predictedMovePct: Double?
+    /// "up" | "down" | nil
+    public var direction: String?
+    public var actualMovePct: Double?
+    public var status: PredictionScoreStatus
+    public var label: String
+    public var directionHit: Bool?
+    public var errorPct: Double?
+
+    public init(id: String, symbol: String?, headline: String, scoredBy: String? = nil, predictedMovePct: Double?,
+                direction: String?, actualMovePct: Double? = nil, status: PredictionScoreStatus = .pending,
+                label: String? = nil, directionHit: Bool? = nil, errorPct: Double? = nil) {
+        self.id = id; self.symbol = symbol; self.headline = headline; self.scoredBy = scoredBy
+        self.predictedMovePct = predictedMovePct; self.direction = direction; self.actualMovePct = actualMovePct
+        self.status = status; self.directionHit = directionHit; self.errorPct = errorPct
+        self.label = label ?? (status == .pending ? "Pending market data" : (directionHit == true ? "Hit" : "Miss"))
+    }
+
+    public var isPending: Bool { status == .pending }
+}
+
+public struct PortfolioHub: Codable, Sendable, Equatable {
+    public var synced: Bool
+    public var account: PortfolioAccount?
+    public var risk: PortfolioRiskMeters?
+    public var trades: [PortfolioTrade]
+    public var strategies: [PortfolioStrategy]
+    public var realVsShadow: RealVsShadowComparison?
+    public var predictionScorecard: [PredictionScoreItem]
+
+    public init(synced: Bool, account: PortfolioAccount? = nil, risk: PortfolioRiskMeters? = nil, trades: [PortfolioTrade] = [],
+                strategies: [PortfolioStrategy] = [], realVsShadow: RealVsShadowComparison? = nil,
+                predictionScorecard: [PredictionScoreItem] = []) {
+        self.synced = synced; self.account = account; self.risk = risk; self.trades = trades; self.strategies = strategies
+        self.realVsShadow = realVsShadow; self.predictionScorecard = predictionScorecard
+    }
+
+    /// No data, no numbers. Used before the first sync and whenever /api/portfolio fails.
+    public static let unsynced = PortfolioHub(synced: false)
+
+    /// The hub only shows numbers when the server says synced AND an account snapshot exists.
+    public var isLive: Bool { synced && account != nil }
+}

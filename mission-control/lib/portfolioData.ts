@@ -1,0 +1,63 @@
+import { sql } from "./db";
+import { leaderboardQuery } from "./queries";
+import { buildPredictionScorecard, computeRiskMeters, type Account } from "./portfolio";
+
+type Row = Record<string, any>;
+const f = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+export function toAccount(r: Row): Account {
+  return {
+    account_mask: String(r.account_mask), total_equity: Number(r.total_equity), cash: Number(r.cash),
+    buying_power: Number(r.buying_power), day_realized_pnl: Number(r.day_realized_pnl ?? 0),
+    day_unrealized_pnl: Number(r.day_unrealized_pnl ?? 0), open_positions_count: Number(r.open_positions_count ?? 0),
+    daily_trades_count: Number(r.daily_trades_count ?? 0), daily_trades_limit: Number(r.daily_trades_limit ?? 2),
+    max_risk_per_trade_pct: Number(r.max_risk_per_trade_pct ?? 25), daily_loss_cap_pct: Number(r.daily_loss_cap_pct ?? 24),
+    updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : null,
+  };
+}
+
+/** Full portfolio view. Unsynced => account/risk are null (never placeholder numbers). */
+export async function loadPortfolio() {
+  const db = sql();
+  const [snaps, trades, strategies, board, catalysts, market] = (await Promise.all([
+    db`SELECT * FROM portfolio_snapshots ORDER BY updated_at DESC, id DESC LIMIT 1`,
+    db`SELECT * FROM portfolio_trades ORDER BY COALESCE(closed_at, opened_at, updated_at) DESC LIMIT 100`,
+    db`SELECT * FROM portfolio_strategies ORDER BY weight_pct DESC NULLS LAST, name`,
+    leaderboardQuery(),
+    db`SELECT * FROM news_catalysts WHERE predicted_move_pct IS NOT NULL ORDER BY published_at DESC LIMIT 25`,
+    db`SELECT * FROM market_snapshots`,
+  ])) as Row[][];
+  const snap = snaps?.[0];
+  const account = snap ? toAccount(snap) : null;
+  const tradeRows: Row[] = (trades ?? []).map((t) => ({
+    ...t, qty: f(t.qty), entry_price: f(t.entry_price), exit_price: f(t.exit_price), pnl: f(t.pnl),
+  }));
+  const closed = tradeRows.filter((t) => t.closed_at && t.pnl !== null);
+  const realClosed = Math.round(closed.reduce((s, t) => s + (t.pnl as number), 0) * 100) / 100;
+  const wins = closed.filter((t) => (t.pnl as number) > 0).length;
+  const shadow = (board ?? []) as Row[];
+  const shadowPnl = Math.round(shadow.reduce((s, x) => s + Number(x.pnl ?? 0), 0) * 100) / 100;
+  const shadowTrades = shadow.reduce((s, x) => s + Number(x.trades ?? 0), 0);
+  const bySym = Object.fromEntries((market ?? []).map((m) => [m.symbol, m]));
+  return {
+    synced: !!account,
+    account,
+    risk: account ? computeRiskMeters(account) : null,
+    trades: tradeRows,
+    strategies: (strategies ?? []).map((s) => ({ ...s, rating: f(s.rating), weight_pct: f(s.weight_pct) })),
+    real_vs_shadow: {
+      real: {
+        closed_trades: closed.length, closed_pnl: realClosed,
+        win_rate_pct: closed.length ? Math.round((wins / closed.length) * 10000) / 100 : null,
+        day_realized_pnl: account ? account.day_realized_pnl : null,
+        day_unrealized_pnl: account ? account.day_unrealized_pnl : null,
+      },
+      shadow: {
+        strategies: shadow.length, closed_trades: shadowTrades, total_pnl: shadowPnl,
+        leaderboard: shadow.map((x) => ({ id: x.id, name: x.name, trades: Number(x.trades ?? 0), pnl: Number(x.pnl ?? 0), win_rate: Number(x.win_rate ?? 0) })),
+      },
+      delta_pnl: Math.round((realClosed - shadowPnl) * 100) / 100,
+    },
+    prediction_scorecard: buildPredictionScorecard(catalysts ?? [], bySym),
+  };
+}

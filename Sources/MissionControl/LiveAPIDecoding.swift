@@ -142,13 +142,23 @@ extension MachineHeartbeat {
         }
         id = mid
         lastBeat = beat
-        cpuPercent = c.flexDouble("cpuPercent", "cpu_pct", "cpu") ?? 0
-        ramPercent = c.flexDouble("ramPercent", "ram_pct", "ram") ?? 0
-        tempC = c.flexDouble("tempC", "temp_c", "temp") ?? 0
+        // Telemetry may arrive top-level or inside the `meta` JSON object; top-level wins.
+        let meta = c.flexNested("meta")
+        func num(_ names: String...) -> Double? { c.flexDouble(names) ?? meta?.flexDouble(names) }
+        cpuPercent = num("cpuPercent", "cpu_pct", "cpu") ?? 0
+        ramPercent = num("ramPercent", "ram_pct", "ram") ?? 0
+        tempC = num("tempC", "temp_c", "temp")
+        gpuPercent = num("gpuPercent", "gpu_pct", "gpu")
+        ramUsedGB = num("ramUsedGB", "ram_used_gb")
+        ramTotalGB = num("ramTotalGB", "ram_total_gb")
+        uptimeSeconds = num("uptimeSeconds", "uptime_seconds", "uptime_s").map { Int($0) }
+        powerState = (c.flexString("powerState", "power_state") ?? meta?.flexString("powerState", "power_state"))?.lowercased()
+        batteryPercent = num("batteryPercent", "battery_pct", "battery")
+        if ramPercent == 0, let u = ramUsedGB, let t = ramTotalGB, t > 0 { ramPercent = u / t * 100 }
         gamingMode = c.flexBool("gamingMode", "gaming_mode", "paused") ?? false
         if let k = c.flexString("keepalive"), let state = KeepaliveState(rawValue: k) {
             keepalive = state
-        } else if let meta = c.flexNested("meta"), let k = meta.flexString("keepalive"), let state = KeepaliveState(rawValue: k) {
+        } else if let meta, let k = meta.flexString("keepalive"), let state = KeepaliveState(rawValue: k) {
             keepalive = state
         } else {
             // The live API does not report keepalive: outside the regular session it is paused by design.
@@ -372,5 +382,192 @@ extension EventPacket {
             indicators = nil
         }
         notes = c.flexStrings("notes") ?? []
+    }
+}
+
+// MARK: - Portfolio (GET /api/portfolio, mission-control/app/api/portfolio/route.ts)
+
+extension PortfolioAccount {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        guard let mask = c.flexString("accountMask", "account_mask") else { throw c.missing("account_mask", String.self) }
+        guard let eq = c.flexDouble("totalEquity", "total_equity") else { throw c.missing("total_equity", Double.self) }
+        accountMask = mask
+        totalEquity = eq
+        cash = c.flexDouble("cash") ?? 0
+        buyingPower = c.flexDouble("buyingPower", "buying_power") ?? 0
+        dayRealizedPnL = c.flexDouble("dayRealizedPnL", "day_realized_pnl") ?? 0
+        dayUnrealizedPnL = c.flexDouble("dayUnrealizedPnL", "day_unrealized_pnl") ?? 0
+        openPositionsCount = c.flexInt("openPositionsCount", "open_positions_count") ?? 0
+        dailyTradesCount = c.flexInt("dailyTradesCount", "daily_trades_count") ?? 0
+        dailyTradesLimit = c.flexInt("dailyTradesLimit", "daily_trades_limit") ?? 2
+        updatedAt = c.flexDate("updatedAt", "updated_at")
+    }
+}
+
+extension PreservationLadder {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        guard let eq = c.flexDouble("currentEquity", "equity", "current_equity") else { throw c.missing("equity", Double.self) }
+        let fallback = PreservationLadder.from(equity: eq)
+        currentEquity = eq
+        tier = c.flexInt("tier", "current_tier") ?? fallback.tier
+        nextMilestoneUSD = c.flexDouble("nextMilestoneUSD", "next_milestone", "next_milestone_usd")
+        // Live shape: steps: [{target: 1000, progress_pct}, {target: 5000, progress_pct}].
+        var p1k = c.flexDouble("progressTo1000Pct", "progress_to_1000_pct")
+        var p5k = c.flexDouble("progressTo5000Pct", "progress_to_5000_pct")
+        if let steps = c.flexArray(LadderStep.self, "steps") {
+            for s in steps {
+                if s.target == 1000, p1k == nil { p1k = s.progress }
+                if s.target == 5000, p5k == nil { p5k = s.progress }
+            }
+        }
+        progressTo1000Pct = p1k ?? fallback.progressTo1000Pct
+        progressTo5000Pct = p5k ?? fallback.progressTo5000Pct
+    }
+}
+
+private struct LadderStep: Decodable {
+    var target: Double?
+    var progress: Double?
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        target = c.flexDouble("target"); progress = c.flexDouble("progress_pct", "progressPct")
+    }
+}
+
+extension PortfolioRiskMeters {
+    /// Accepts the nested live shape (`max_risk_per_trade.pct`, `daily_loss_cap.cap_usd`, `daily_trades.count`, `ladder`)
+    /// and a flat camel/snake shape.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        let mr = c.flexNested("max_risk_per_trade", "maxRiskPerTrade")
+        let lc = c.flexNested("daily_loss_cap", "dailyLossCap")
+        let dt = c.flexNested("daily_trades", "dailyTrades")
+        maxRiskPerTradePct = mr?.flexDouble("pct") ?? c.flexDouble("maxRiskPerTradePct", "max_risk_per_trade_pct") ?? 25
+        maxRiskPerTradeUSD = mr?.flexDouble("usd") ?? c.flexDouble("maxRiskPerTradeUSD", "max_risk_per_trade_usd") ?? 0
+        dailyLossCapPct = lc?.flexDouble("pct") ?? c.flexDouble("dailyLossCapPct", "daily_loss_cap_pct") ?? 24
+        dailyLossCapUSD = lc?.flexDouble("cap_usd", "capUsd") ?? c.flexDouble("dailyLossCapUSD", "daily_loss_cap_usd") ?? 0
+        dailyDrawdownUSD = lc?.flexDouble("drawdown_usd", "drawdownUsd") ?? c.flexDouble("dailyDrawdownUSD", "daily_drawdown_usd") ?? 0
+        dailyLossUsedPct = lc?.flexDouble("used_pct", "usedPct") ?? c.flexDouble("dailyLossUsedPct", "daily_loss_used_pct") ?? 0
+        dailyTradesCount = dt?.flexInt("count") ?? c.flexInt("dailyTradesCount", "daily_trades_count") ?? 0
+        dailyTradesLimit = dt?.flexInt("limit") ?? c.flexInt("dailyTradesLimit", "daily_trades_limit") ?? 2
+        let ladderKeys = ["ladder", "preservationLadder", "preservation_ladder"]
+        if let k = ladderKeys.map(FlexKey.init).first(where: { c.contains($0) && (try? c.decodeNil(forKey: $0)) != true }),
+           let l = try? c.decode(PreservationLadder.self, forKey: k) {
+            preservationLadder = l
+        } else {
+            // Derive from max-risk USD / pct when the ladder is omitted.
+            let eq = maxRiskPerTradePct > 0 ? maxRiskPerTradeUSD * 100 / maxRiskPerTradePct : 0
+            preservationLadder = .from(equity: eq)
+        }
+    }
+}
+
+extension PortfolioTrade {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        guard let sym = c.flexString("symbol") else { throw c.missing("symbol", String.self) }
+        symbol = sym.uppercased()
+        openedAt = c.flexDate("openedAt", "opened_at")
+        closedAt = c.flexDate("closedAt", "closed_at")
+        id = c.flexString("id") ?? "\(symbol)-\(Int((openedAt ?? closedAt ?? .distantPast).timeIntervalSince1970))"
+        strategy = c.flexString("strategy")
+        dayType = c.flexString("dayType", "day_type")
+        side = c.flexString("side")?.lowercased()
+        qty = c.flexDouble("qty", "quantity")
+        entryPrice = c.flexDouble("entryPrice", "entry_price")
+        exitPrice = c.flexDouble("exitPrice", "exit_price")
+        pnl = c.flexDouble("pnl")
+        outcome = c.flexString("outcome")?.lowercased()
+        notes = c.flexString("notes")
+    }
+}
+
+extension PortfolioStrategy {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        guard let n = c.flexString("name") else { throw c.missing("name", String.self) }
+        name = n
+        rating = c.flexInt("rating").map { min(5, max(1, $0)) }
+        weightPct = c.flexDouble("weightPct", "weight_pct")
+        active = c.flexBool("active") ?? true
+        notes = c.flexString("notes")
+    }
+}
+
+extension RealPnLSide {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        closedTrades = c.flexInt("closedTrades", "closed_trades") ?? 0
+        closedPnL = c.flexDouble("closedPnL", "closed_pnl") ?? 0
+        winRatePct = c.flexDouble("winRatePct", "win_rate_pct")
+        dayRealizedPnL = c.flexDouble("dayRealizedPnL", "day_realized_pnl")
+        dayUnrealizedPnL = c.flexDouble("dayUnrealizedPnL", "day_unrealized_pnl")
+    }
+}
+
+extension ShadowPnLSide {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        strategies = c.flexInt("strategies") ?? 0
+        closedTrades = c.flexInt("closedTrades", "closed_trades") ?? 0
+        totalPnL = c.flexDouble("totalPnL", "total_pnl") ?? 0
+    }
+}
+
+extension RealVsShadowComparison {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        real = (try? c.decode(RealPnLSide.self, forKey: FlexKey("real"))) ?? RealPnLSide(closedTrades: 0, closedPnL: 0)
+        shadow = (try? c.decode(ShadowPnLSide.self, forKey: FlexKey("shadow"))) ?? ShadowPnLSide(strategies: 0, closedTrades: 0, totalPnL: 0)
+        deltaPnL = c.flexDouble("deltaPnL", "delta_pnl") ?? (real.closedPnL - shadow.totalPnL)
+    }
+}
+
+extension PredictionScoreItem {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        headline = c.flexString("headline", "title") ?? ""
+        symbol = c.flexString("symbol")
+        id = c.flexString("id") ?? "\(symbol ?? "-")-\(headline.hashValue)"
+        scoredBy = c.flexString("scoredBy", "scored_by")
+        predictedMovePct = c.flexDouble("predictedMovePct", "predicted_move_pct")
+        direction = c.flexString("direction")?.lowercased()
+        actualMovePct = c.flexDouble("actualMovePct", "actual_move_pct")
+        directionHit = c.flexBool("directionHit", "direction_hit")
+        errorPct = c.flexDouble("errorPct", "error_pct")
+        // Never call a row graded without an actual move to grade against.
+        let raw = c.flexString("status").flatMap { PredictionScoreStatus(rawValue: $0.lowercased()) }
+        status = (raw == .graded && actualMovePct != nil) ? .graded : .pending
+        label = status == .pending ? "Pending market data" : (c.flexString("label") ?? (directionHit == true ? "Hit" : "Miss"))
+    }
+}
+
+extension PortfolioHub {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: FlexKey.self)
+        func opt<T: Decodable>(_ t: T.Type, _ names: String...) -> T? {
+            for n in names {
+                let k = FlexKey(n)
+                guard c.contains(k), (try? c.decodeNil(forKey: k)) != true else { continue }
+                if let v = try? c.decode(T.self, forKey: k) { return v }
+            }
+            return nil
+        }
+        account = opt(PortfolioAccount.self, "account")
+        synced = (c.flexBool("synced") ?? (account != nil)) && account != nil
+        risk = synced ? opt(PortfolioRiskMeters.self, "risk") : nil
+        trades = c.flexArray(PortfolioTrade.self, "trades") ?? []
+        strategies = c.flexArray(PortfolioStrategy.self, "strategies") ?? []
+        realVsShadow = opt(RealVsShadowComparison.self, "realVsShadow", "real_vs_shadow")
+        // Live shape is { rows, summary }; a bare array is accepted too.
+        if let rows = c.flexArray(PredictionScoreItem.self, "predictionScorecard", "prediction_scorecard") {
+            predictionScorecard = rows
+        } else if let sc = c.flexNested("predictionScorecard", "prediction_scorecard") {
+            predictionScorecard = sc.flexArray(PredictionScoreItem.self, "rows") ?? []
+        } else {
+            predictionScorecard = []
+        }
     }
 }

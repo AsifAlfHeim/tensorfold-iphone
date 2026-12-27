@@ -69,10 +69,14 @@ public protocol MissionControlService: Sendable {
     func catalysts() async throws -> [NewsHeadline]
     func packets() async throws -> [EventPacket]
     func sendTestAlert() async throws -> AlertTestResult
+    /// GET /api/portfolio. Services without a portfolio feed report `.unsynced` (never placeholder numbers).
+    func portfolio() async throws -> PortfolioHub
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult
 }
 
 public extension MissionControlService {
+    func portfolio() async throws -> PortfolioHub { .unsynced }
+
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
     }
@@ -248,6 +252,17 @@ public struct MissionControlClient: MissionControlService {
     public func shadow() async throws -> [ShadowStrategy] { try await list("/api/shadow", keys: ["leaderboard", "strategies"], as: ShadowStrategy.self) }
     public func catalysts() async throws -> [NewsHeadline] { try await list("/api/catalysts", keys: ["catalysts", "headlines"], as: NewsHeadline.self) }
     public func packets() async throws -> [EventPacket] { try await list("/api/packets", keys: ["packets"], as: EventPacket.self) }
+
+    /// GET `/api/portfolio`: the Robinhood MCP account, risk meters, trade log, strategies and scorecard.
+    public func portfolio() async throws -> PortfolioHub {
+        let data = try await send(request(path: "/api/portfolio"))
+        return try Self.decodePortfolio(data)
+    }
+
+    static func decodePortfolio(_ data: Data) throws -> PortfolioHub {
+        do { return try MissionControlCoding.decoder().decode(PortfolioHub.self, from: data) }
+        catch { throw MissionControlError.decoding(describe(error)) }
+    }
 
     /// POSTs `/api/alerts/test`: the server pushes a real webhook alert to the configured channel.
     public func sendTestAlert() async throws -> AlertTestResult {

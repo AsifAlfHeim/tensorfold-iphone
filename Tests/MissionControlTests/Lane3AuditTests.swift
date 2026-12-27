@@ -182,7 +182,7 @@ final class DuoLayoutAuditTests: XCTestCase {
     }
 
     func testTabsTitlesAndIcons() {
-        XCTAssertEqual(MissionControlTab.allCases.map(\.title), ["Fleet", "Market", "Shadow", "News", "Settings"])
+        XCTAssertEqual(MissionControlTab.allCases.map(\.title), ["Fleet", "Market", "Portfolio", "Shadow", "News", "Settings"])
         XCTAssertTrue(MissionControlTab.allCases.allSatisfy { !$0.systemImage.isEmpty && $0.id == $0.rawValue })
     }
 }

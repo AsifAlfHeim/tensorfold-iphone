@@ -38,6 +38,7 @@ struct RootView: View {
         switch tab {
         case .fleet: FleetView()
         case .market: MarketView()
+        case .portfolio: PortfolioView()
         case .shadow: ShadowLabView()
         case .news: NewsView()
         case .settings: SettingsView()
