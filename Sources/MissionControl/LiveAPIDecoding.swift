@@ -148,6 +148,7 @@ extension MachineHeartbeat {
         cpuPercent = num("cpuPercent", "cpu_pct", "cpu") ?? 0
         ramPercent = num("ramPercent", "ram_pct", "ram") ?? 0
         tempC = num("tempC", "temp_c", "temp")
+        thermalState = ThermalState.parse(c.flexString("thermalState", "thermal_state") ?? meta?.flexString("thermalState", "thermal_state"))
         gpuPercent = num("gpuPercent", "gpu_pct", "gpu")
         ramUsedGB = num("ramUsedGB", "ram_used_gb")
         ramTotalGB = num("ramTotalGB", "ram_total_gb")

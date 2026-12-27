@@ -8,11 +8,19 @@ from pathlib import Path
 import time
 from datetime import datetime, timezone, timedelta, time as dtime
 import httpx
-from core import Indicators, Shadow, Packet, PRIORITY, Tick, ET
+from core import Indicators, Shadow, Packet, PRIORITY, Tick, ET, SHADOW_SYMBOLS, shadow_allowed
 from feeds import feed
 import telemetry
 
 DEFAULT_SYMBOLS = 'SPY,QQQ,VIX'
+# Always quoted and always first, so /api/market is never VIX-only.
+SEED_SYMBOLS = ('SPY', 'QQQ')
+
+
+def order_symbols(symbols):
+    """Unique uppercase symbols with SPY first, QQQ second, then the rest sorted."""
+    uniq = {str(x).strip().upper() for x in symbols if str(x).strip()} | set(SEED_SYMBOLS)
+    return list(SEED_SYMBOLS) + sorted(uniq - set(SEED_SYMBOLS))
 # Index symbols that Alpaca IEX does not stream; quoted via Finnhub REST instead.
 REST_INDEX = {'VIX': ('^VIX', 'VIXY')}
 
@@ -79,10 +87,11 @@ def heartbeat_payload(machine, paused, is_leader, tel):
         'battery_pct': tel.get('battery_pct'), 'ram_used_gb': tel.get('ram_used_gb'),
         'ram_total_gb': tel.get('ram_total_gb'),
         'meta': {k: tel.get(k) for k in ('ram_used_gb', 'ram_total_gb', 'uptime_seconds', 'power_state',
-                                         'battery_pct', 'vram_used_mb', 'vram_total_mb')} | {'gaming_mode': paused},
+                                         'battery_pct', 'vram_used_mb', 'vram_total_mb', 'thermal_state')} | {'gaming_mode': paused},
+        # Contract: temp_c is number | null. Explicit null when unreadable, never 0.
+        'temp_c': tel.get('temp_c'),
+        'thermal_state': tel.get('thermal_state') if tel.get('thermal_state') in telemetry.THERMAL_STATES else None,
     }
-    if tel.get('temp_c') is not None:
-        body['temp_c'] = tel['temp_c']
     return body
 
 
@@ -118,7 +127,9 @@ def position_payload(p, price):
 
 
 def shadow_strategy_payload(name, symbol):
-    """Register a paper strategy for POST /api/shadow ({strategy: {id, name, ...}})."""
+    """Register a paper strategy for POST /api/shadow ({strategy: {id, name, ...}}). SPY/QQQ only."""
+    if not shadow_allowed(symbol):
+        raise ValueError(f'shadow strategies run on {SHADOW_SYMBOLS} only, not {symbol}')
     sid = f'{name}:{symbol}'.lower()
     return {'strategy': {
         'id': sid,
@@ -131,6 +142,8 @@ def shadow_strategy_payload(name, symbol):
 
 def shadow_trade_payload(name, symbol, entry, exit_price=None):
     """Record a paper trade for POST /api/shadow ({trade: {strategy_id, symbol, side, entry_price, exit_price?}})."""
+    if not shadow_allowed(symbol):
+        raise ValueError(f'shadow strategies run on {SHADOW_SYMBOLS} only, not {symbol}')
     trade = {'strategy_id': f'{name}:{symbol}'.lower(), 'symbol': symbol, 'side': 'long', 'qty': 1, 'entry_price': entry}
     if exit_price is not None:
         trade['exit_price'] = exit_price
@@ -281,6 +294,121 @@ def catalyst_payload(item, serialized, model, predicted_move_pct=None):
     return {k: v for k, v in payload.items() if v is not None}
 
 
+# ---------------------------------------------------------------- last-close quotes & Focus
+
+def parse_yahoo_chart(data, symbol):
+    """Quote dict from Yahoo v8 chart JSON (range=5d, interval=1d). Uses the last regular-session close
+    when the market is closed. Returns None when no price is present."""
+    try:
+        res = data['chart']['result'][0]
+    except (KeyError, IndexError, TypeError):
+        return None
+    meta = res.get('meta') or {}
+    q = ((res.get('indicators') or {}).get('quote') or [{}])[0]
+    closes = [c for c in (q.get('close') or []) if c is not None]
+    highs = [h for h in (q.get('high') or []) if h is not None]
+    lows = [l for l in (q.get('low') or []) if l is not None]
+    price = _f(meta.get('regularMarketPrice')) or (closes[-1] if closes else None)
+    if not price:
+        return None
+    prev = _f(meta.get('chartPreviousClose')) if len(closes) < 2 else closes[-2]
+    prev = _f(meta.get('previousClose')) or prev
+    return {'symbol': symbol, 'price': float(price), 'prev_close': prev,
+            'change_pct': round((price - prev) / prev * 100, 2) if prev else None,
+            'day_high': highs[-1] if highs else None, 'day_low': lows[-1] if lows else None,
+            'prior_high': highs[-2] if len(highs) >= 2 else None, 'prior_low': lows[-2] if len(lows) >= 2 else None,
+            'source': 'yahoo'}
+
+
+def parse_finnhub_quote(data, symbol):
+    """Quote dict from Finnhub /quote ({c, pc, h, l, dp}). `c` holds the last close after hours."""
+    data = data or {}
+    price = _f(data.get('c'))
+    if not price:
+        return None
+    prev = _f(data.get('pc'))
+    dp = _f(data.get('dp'))
+    return {'symbol': symbol, 'price': price, 'prev_close': prev,
+            'change_pct': round(dp, 2) if dp is not None else (round((price - prev) / prev * 100, 2) if prev else None),
+            'day_high': _f(data.get('h')), 'day_low': _f(data.get('l')), 'prior_high': None, 'prior_low': None,
+            'source': 'finnhub'}
+
+
+def quote_snapshot(quote):
+    """Minimal /api/market snapshot from a last-close quote (indicator fields null, never faked)."""
+    return {'symbol': quote['symbol'], 'price': quote['price'], 'vwap': None, 'orb_high': None, 'orb_low': None,
+            'ema9': None, 'ema20': None, 'rvol': None, 'atr': None, 'regime': 'closed'}
+
+
+FOCUS_DIRECTIONS = ('bullish', 'bearish', 'neutral', 'volatile')
+FOCUS_DAY_TYPES = ('Calm/Range', 'Trend/Catalyst', 'Mixed')
+
+
+def focus_item(symbol, quote=None, snapshot=None, catalyst=None, now=None):
+    """Build one /api/focus item from real data only; unknown numbers are None."""
+    symbol = str(symbol).upper()
+    quote, snapshot, catalyst = quote or {}, snapshot or {}, catalyst or {}
+    price = _f(snapshot.get('price')) or _f(quote.get('price'))
+    prev = _f(quote.get('prev_close'))
+    change = round((price - prev) / prev * 100, 2) if price and prev else _f(quote.get('change_pct'))
+    regime = snapshot.get('regime')
+    cdir = str(catalyst.get('direction') or '').lower()
+    conf = _f(catalyst.get('confidence'))
+    if conf is not None:
+        conf = round(conf * 100 if conf <= 1 else conf, 1)
+    if regime == 'catalyst_vol':
+        direction = 'volatile'
+    elif cdir in ('up', 'bullish'):
+        direction = 'bullish'
+    elif cdir in ('down', 'bearish'):
+        direction = 'bearish'
+    elif snapshot.get('ema_trend') == 'bullish' and snapshot.get('vwap_state') in ('above', 'reclaim'):
+        direction = 'bullish'
+    elif snapshot.get('ema_trend') == 'bearish' and snapshot.get('vwap_state') in ('below', 'reject'):
+        direction = 'bearish'
+    else:
+        direction = 'neutral'
+    if regime in ('trend_up', 'trend_down', 'catalyst_vol') or catalyst.get('headline'):
+        day_type = 'Trend/Catalyst'
+    elif regime == 'calm_range':
+        day_type = 'Calm/Range'
+    else:
+        day_type = 'Mixed'
+    if day_type == 'Calm/Range':
+        playbook = 'VWAP Reclaim'
+    elif day_type == 'Trend/Catalyst':
+        playbook = 'ORB' if snapshot.get('orb_breakout') or not snapshot.get('orb_ready') else 'EMA 9/20 Trend'
+    else:
+        playbook = 'Stand aside until ORB resolves'
+    levels = {'vwap': _f(snapshot.get('vwap')), 'orb_high': _f(snapshot.get('orb_high')), 'orb_low': _f(snapshot.get('orb_low')),
+              'support': _f(quote.get('prior_low')) or _f(quote.get('day_low')),
+              'resistance': _f(quote.get('prior_high')) or _f(quote.get('day_high'))}
+    notes = []
+    if regime == 'closed' or (not snapshot and quote):
+        notes.append('Last regular-session close')
+    if regime and regime != 'closed':
+        notes.append(f'Regime {regime}')
+    if snapshot.get('rvol') is not None:
+        notes.append(f"RVOL {float(snapshot['rvol']):.1f}x")
+    if catalyst.get('impact'):
+        notes.append(str(catalyst['impact']))
+    now = now or datetime.now(timezone.utc)
+    return {'symbol': symbol, 'price': price, 'change_pct': change,
+            'catalyst': str(catalyst.get('headline') or ''), 'predicted_direction': direction,
+            'confidence': conf, 'day_type_fit': day_type, 'levels': levels, 'playbook_strategy': playbook,
+            'source': 'watcher', 'notes': '; '.join(notes),
+            'updated_at': now.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')}
+
+
+def focus_payload(quotes, snapshots, catalysts, now=None, max_catalysts=6):
+    """POST /api/focus body: SPY and QQQ always, plus hot catalyst tickers (VIX excluded)."""
+    hot = [s for s in catalysts if s and s.upper() not in SEED_SYMBOLS and s.upper() != 'VIX'][:max_catalysts]
+    items = [focus_item(sym, quotes.get(sym), snapshots.get(sym), catalysts.get(sym), now)
+             for sym in list(SEED_SYMBOLS) + hot]
+    return {'items': [i for i in items if i['price'] is not None or i['symbol'] in SEED_SYMBOLS],
+            'replace_source': 'watcher', 'clear_stale': True}
+
+
 class Daemon:
     def __init__(self, client):
         self.client = client
@@ -298,7 +426,9 @@ class Daemon:
         self.seen = set()
         self.cloud_retry_at = 0
         self.queue = asyncio.Queue(maxsize=10000)
-        self.core_symbols = {x.strip().upper() for x in os.getenv('SYMBOLS', DEFAULT_SYMBOLS).split(',') if x.strip()}
+        self.core_symbols = {x.strip().upper() for x in os.getenv('SYMBOLS', DEFAULT_SYMBOLS).split(',') if x.strip()} | set(SEED_SYMBOLS)
+        self.quotes = {}
+        self.catalysts = {}
         self.remote_positions = []
         self.position_alerted = set()
         self.last_price = {}
@@ -308,8 +438,8 @@ class Daemon:
         self._telemetry_at = float('-inf')
 
     def watched_symbols(self):
-        """core_symbols | open MCP position symbols (sorted for a stable subscription)."""
-        return sorted(self.core_symbols | {str(p.get('symbol', '')).upper() for p in self.remote_positions if p.get('symbol')})
+        """core_symbols | open MCP position symbols; SPY, QQQ first then sorted (stable subscription)."""
+        return order_symbols(self.core_symbols | {str(p.get('symbol', '')).upper() for p in self.remote_positions if p.get('symbol')})
 
     def stream_symbols(self):
         symbols = self.watched_symbols()
@@ -407,7 +537,8 @@ class Daemon:
         snapshot = self.indicators.setdefault(tick.symbol, Indicators()).update(tick)
         self.last_price[tick.symbol.upper()] = tick.price
         self.last_snapshot[tick.symbol.upper()] = snapshot
-        await self.queue.put((self.epoch, tick, snapshot, self.shadow.update(snapshot)))
+        shadow = self.shadow.update(snapshot) if shadow_allowed(tick.symbol) else []
+        await self.queue.put((self.epoch, tick, snapshot, shadow))
 
     async def market(self):
         async for tick in feed(self.client, self.stream_symbols):
@@ -512,7 +643,9 @@ class Daemon:
     async def publish_shadow(self, rows, price):
         """Upsert each paper strategy once, then record trades on entry and exit transitions."""
         for row in rows:
-            name, symbol = row['strategy'], row['symbol']
+            name, symbol = row['strategy'], str(row['symbol']).upper()
+            if not shadow_allowed(symbol):
+                continue  # VIX (and anything else) never gets a shadow strategy
             sid = f'{name}:{symbol}'.lower()
             if sid not in self.shadow_registered:
                 if not await self.post('/api/shadow', shadow_strategy_payload(name, symbol)):
@@ -573,6 +706,7 @@ class Daemon:
                     packet = Packet(item['id'],item['headline'],item['url'],item['published_at'],prediction['direction'],float(prediction['confidence']),prediction['impact'],model).serialize()
                     # /api/catalysts stores the scored headline and auto-builds its Event Packet.
                     await self.post('/api/catalysts', catalyst_payload(item, packet, model, prediction.get('predicted_move_pct')))
+                    self.remember_catalyst(item, prediction)
                     self.seen.add(item['id']); break
                 except (httpx.HTTPError, ValueError, KeyError, TypeError): continue
             await asyncio.sleep(float(os.getenv('NEWS_SCORE_INTERVAL','10')))
@@ -585,10 +719,64 @@ class Daemon:
                 except (httpx.HTTPError, ValueError, KeyError): print('News poll failed', flush=True)
             await asyncio.sleep(float(os.getenv('NEWS_POLL_SECONDS','60')))
 
+    def remember_catalyst(self, item, prediction):
+        sym = item.get('symbol')
+        sym = (sym[0] if isinstance(sym, list) and sym else sym) or None
+        if not sym or str(sym).upper() == 'VIX':
+            return
+        self.catalysts[str(sym).upper()] = {'headline': item.get('headline'), 'direction': prediction.get('direction'),
+                                            'confidence': prediction.get('confidence'), 'impact': prediction.get('impact')}
+
+    async def fetch_quote(self, symbol):
+        """Last price (or last regular-session close) for SPY/QQQ/catalyst tickers: Finnhub, then Yahoo."""
+        if os.getenv('FINNHUB_API_KEY'):
+            try:
+                r = await self.client.get('https://finnhub.io/api/v1/quote', params={'symbol': symbol},
+                                          headers={'X-Finnhub-Token': os.environ['FINNHUB_API_KEY']})
+                r.raise_for_status()
+                q = parse_finnhub_quote(r.json(), symbol)
+            except (httpx.HTTPError, ValueError):
+                q = None
+        else:
+            q = None
+        try:
+            r = await self.client.get(f'https://query1.finance.yahoo.com/v8/finance/chart/{symbol}',
+                                      params={'range': '5d', 'interval': '1d'}, headers={'User-Agent': 'Mozilla/5.0'})
+            r.raise_for_status()
+            y = parse_yahoo_chart(r.json(), symbol)
+        except (httpx.HTTPError, ValueError):
+            y = None
+        if q and y:  # Finnhub price, Yahoo prior-session levels
+            q = {**q, 'prior_high': y.get('prior_high'), 'prior_low': y.get('prior_low')}
+        q = q or y
+        if q:
+            self.quotes[symbol] = q
+        return q
+
+    async def seed_quotes_once(self):
+        """Quote SPY/QQQ (+ hot catalyst tickers); publish last-close snapshots for symbols with no live tick."""
+        for sym in list(SEED_SYMBOLS) + [s for s in self.catalysts if s not in SEED_SYMBOLS]:
+            q = await self.fetch_quote(sym)
+            if q and sym not in self.last_snapshot and self.active():
+                await self.post('/api/market', quote_snapshot(q))
+
+    async def focus_once(self, now=None):
+        payload = focus_payload(self.quotes, self.last_snapshot, self.catalysts, now)
+        return await self.post('/api/focus', payload) if payload['items'] else False
+
+    async def focus(self):
+        while True:
+            if self.active():
+                try:
+                    await self.seed_quotes_once()
+                    await self.focus_once()
+                except (httpx.HTTPError, ValueError, KeyError): print('Focus publish failed', flush=True)
+            await asyncio.sleep(float(os.getenv('FOCUS_SECONDS', '60')))
+
     async def run(self):
         try:
             async with asyncio.TaskGroup() as tasks:
-                for work in (self.heartbeat, self.market, self.publish, self.news, self.poll_positions, self.rest_quotes): tasks.create_task(work())
+                for work in (self.heartbeat, self.market, self.publish, self.news, self.poll_positions, self.rest_quotes, self.focus): tasks.create_task(work())
         finally: self.deadline = 0
 
 async def main():

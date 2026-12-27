@@ -30,6 +30,22 @@ export const PORTFOLIO_DDL = [
     active BOOLEAN NOT NULL DEFAULT TRUE, notes TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 ];
 
+export const FOCUS_DDL = [
+  `CREATE TABLE IF NOT EXISTS focus_items (
+    symbol TEXT NOT NULL, source TEXT NOT NULL CHECK (source IN ('watcher','brokerage_manager')),
+    price DOUBLE PRECISION, change_pct DOUBLE PRECISION, catalyst TEXT NOT NULL DEFAULT '',
+    predicted_direction TEXT NOT NULL DEFAULT 'neutral' CHECK (predicted_direction IN ('bullish','bearish','neutral','volatile')),
+    confidence DOUBLE PRECISION, day_type_fit TEXT NOT NULL DEFAULT 'Mixed' CHECK (day_type_fit IN ('Calm/Range','Trend/Catalyst','Mixed')),
+    levels JSONB NOT NULL DEFAULT '{}'::jsonb, playbook_strategy TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (symbol, source))`,
+];
+
+/** Shadow strategies run on SPY/QQQ only; prune legacy VIX rows (idempotent). */
+export const SHADOW_CLEANUP_DDL = [
+  "DELETE FROM shadow_trades WHERE UPPER(symbol) = 'VIX' OR LOWER(strategy_id) LIKE '%:vix'",
+  "DELETE FROM shadow_strategies WHERE LOWER(id) LIKE '%:vix'",
+];
+
 const memo = new Map<string, Promise<boolean>>();
 
 function run(key: string, ddl: string[]): Promise<boolean> {
@@ -52,4 +68,6 @@ function run(key: string, ddl: string[]): Promise<boolean> {
 
 export const ensureTelemetrySchema = () => run("telemetry", TELEMETRY_DDL);
 export const ensurePortfolioSchema = () => run("portfolio", PORTFOLIO_DDL);
+export const ensureFocusSchema = () => run("focus", FOCUS_DDL);
+export const ensureShadowClean = () => run("shadow-vix", SHADOW_CLEANUP_DDL);
 export const _resetMigrations = () => memo.clear();

@@ -1,0 +1,52 @@
+"use client";
+import { useEffect, useState } from "react";
+import { closeoutCountdown, positionRisk } from "@/lib/hub";
+import { n, pct, pnlCls, usd, type Row } from "./format";
+
+/** Live Open Positions & Risk Bar, polling /api/positions + /api/portfolio + /api/market (session cookie auth). */
+export function PositionsRisk({ initialPositions, initialMarket, initialRisk }: { initialPositions: Row[]; initialMarket: Row[]; initialRisk: Row | null }) {
+  const [positions, setPositions] = useState(initialPositions);
+  const [market, setMarket] = useState(initialMarket);
+  const [risk, setRisk] = useState(initialRisk);
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const tick = setInterval(() => setNow(new Date()), 1000);
+    const load = async () => {
+      try {
+        const [p, pf, m] = await Promise.all(["/api/positions", "/api/portfolio", "/api/market"].map((u) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))));
+        if (p?.positions) setPositions(p.positions);
+        if (pf && "risk" in pf) setRisk(pf.risk);
+        if (m?.snapshots) setMarket(m.snapshots);
+      } catch { /* keep last good data */ }
+    };
+    const poll = setInterval(load, 15000);
+    return () => { clearInterval(tick); clearInterval(poll); };
+  }, []);
+  const px = new Map(market.map((m) => [m.symbol, m.price === null ? null : Number(m.price)]));
+  const cd = now ? closeoutCountdown(now) : null;
+  return (
+    <section className="card" id="positions"><h2>Live Open Positions &amp; Risk</h2>
+      <div className={`countdown ${cd?.state ?? ""}`}>{cd ? cd.label : "—"}</div>
+      {risk && (<div className="grid">
+        <div><small className="dim">Max risk / trade ({risk.max_risk_per_trade.pct}%)</small><b>{usd(risk.max_risk_per_trade.usd)}</b></div>
+        <div><small className="dim">Daily loss cap used</small><b className={risk.daily_loss_cap.breached ? "down" : ""}>{usd(risk.daily_loss_cap.drawdown_usd)} / {usd(risk.daily_loss_cap.cap_usd)}</b></div>
+        <div><small className="dim">Trades today</small><b className={risk.daily_trades.exhausted ? "down" : ""}>{risk.daily_trades.count}/{risk.daily_trades.limit}</b></div>
+      </div>)}
+      {!positions.length ? <div className="banner">No open positions. Flat.</div> : (
+        <div className="pos">{positions.map((p) => {
+          const r = positionRisk(p, px.get(p.symbol) ?? null);
+          return (<div className="pc" key={p.id ?? `${p.symbol}:${p.side}`}>
+            <div className="row"><b className="sym">{p.symbol}</b><span className="chip">{p.side} · {n(p.qty, 0)}</span></div>
+            <div className="kv"><span>Entry</span><b>{n(p.avg_entry)}</b><span>Current</span><b>{n(r.price)}</b>
+              <span>Unrealized</span><b className={pnlCls(r.pnl_usd)}>{usd(r.pnl_usd)} ({pct(r.pnl_pct)})</b></div>
+            <div className="sbar"><span className="down">{n(p.trailing_stop ?? p.stop_price)}</span>
+              {r.progress_pct === null ? <span className="dim">Stop/target not set</span> : <div className="bar"><u /><i style={{ left: `${r.progress_pct}%` }} /></div>}
+              <span className="up">{n(p.target_price)}</span></div>
+            <div className="chips">{r.house_money === "ready" && <span className="chip ok">House money: scale out half</span>}
+              {r.house_money === "armed" && <span className="chip">House-money scale-out armed{p.scale_out_price ? ` @ ${n(p.scale_out_price)}` : ""}</span>}</div>
+          </div>);
+        })}</div>)}
+    </section>
+  );
+}

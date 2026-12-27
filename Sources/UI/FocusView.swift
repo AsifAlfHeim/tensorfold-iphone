@@ -1,0 +1,160 @@
+import SwiftUI
+
+/// The Focus tab: a `Focus | News` segmented control on top, so News stays one tap away without a sixth tab.
+/// The segment lives in `LayoutCoordinator.nav.focusPane`, above the posture switch, so it survives fold/rotate.
+struct FocusTabView: View {
+    @EnvironmentObject private var layout: LayoutCoordinator
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Focus or News", selection: Binding(get: { layout.nav.focusPane }, set: { layout.nav.focusPane = $0 })) {
+                ForEach(FocusPane.allCases) { p in
+                    Text(p.title).tag(p).accessibilityIdentifier("alena.focus.segment.\(p.rawValue)")
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(minHeight: 44)
+            .padding(.horizontal, layout.posture == .compact ? 16 : 22).padding(.top, 6).padding(.bottom, 2)
+            .accessibilityIdentifier("alena.focus.segment")
+
+            switch layout.nav.focusPane {
+            case .focus: FocusView()
+            case .news: NewsView()
+            }
+        }
+        .accessibilityIdentifier("alena.screen.focus")
+    }
+}
+
+/// Candidate tickers from the watcher and Brokerage Manager. Every missing number renders "—".
+struct FocusView: View {
+    @EnvironmentObject private var store: MissionControlStore
+    @EnvironmentObject private var layout: LayoutCoordinator
+
+    var body: some View {
+        let feed = store.focus
+        TabScroll(tab: .focus) {
+            HStack {
+                SectionTitle(text: "Focus board", trailing: feed.updatedAt.map { "updated \($0.shortClock)" })
+            }.id("title")
+            if feed.items.isEmpty {
+                EmptyState(icon: "scope", title: "No focus candidates yet",
+                           detail: "SPY, QQQ and catalyst tickers appear once the watcher or Brokerage Manager posts to /api/focus.")
+                    .id("empty")
+            } else {
+                switch layout.posture {
+                case .compact, .portrait:
+                    AdaptiveGrid(columns: layout.posture == .compact ? 1 : 2) {
+                        ForEach(feed.items) { FocusCard(item: $0, wide: false) }
+                    }.id("items")
+                case .landscape, .tabletop:
+                    // Wide rows: identity + catalyst on the left, levels grid on the right.
+                    AdaptiveGrid(columns: layout.posture == .landscape ? 2 : 1) {
+                        ForEach(feed.items) { FocusCard(item: $0, wide: true) }
+                    }.id("items")
+                }
+            }
+        }
+    }
+}
+
+struct FocusCard: View {
+    let item: FocusItem
+    let wide: Bool
+
+    var body: some View {
+        Group {
+            if wide {
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 10) { header; badges; catalystBlock; footer }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    levelsGrid.frame(maxWidth: 240)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 10) { header; badges; catalystBlock; levelsGrid; footer }
+            }
+        }
+        .alenaCard(tint: item.source == .brokerageManager ? Alena.cyan : nil)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("alena.focus.item.\(item.symbol)")
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(item.symbol).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(item.price.map(Fmt.price) ?? "—")
+                    .font(.system(.title3, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(Alena.text)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                Text(item.changePct.map { String(format: "%+.2f%%", $0) } ?? "—")
+                    .font(.system(.caption, design: .monospaced).weight(.semibold).monospacedDigit())
+                    .foregroundStyle(item.changePct.map(pnlColor) ?? Alena.textDim)
+            }
+        }
+    }
+
+    private var badges: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { directionBadge; dayBadge; sourceBadge; Spacer(minLength: 0) }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) { directionBadge; dayBadge }
+                sourceBadge
+            }
+        }
+    }
+
+    private var directionBadge: some View {
+        Badge(text: "\(item.predictedDirection.label) · \(item.confidenceText)", color: directionColor, filled: item.predictedDirection != .neutral)
+            .accessibilityLabel("Predicted \(item.predictedDirection.label), confidence \(item.confidenceText)")
+    }
+    private var dayBadge: some View {
+        Badge(text: item.dayTypeFit.rawValue, color: item.dayTypeFit == .trendCatalyst ? Alena.violet : (item.dayTypeFit == .calmRange ? Alena.cyan : Alena.textMuted))
+    }
+    private var sourceBadge: some View {
+        Badge(text: item.source.label, color: item.source == .brokerageManager ? Alena.cyan : Alena.textMuted)
+    }
+
+    private var directionColor: Color {
+        switch item.predictedDirection {
+        case .bullish: return Alena.green
+        case .bearish: return Alena.red
+        case .volatile: return Alena.amber
+        case .neutral: return Alena.textMuted
+        }
+    }
+
+    @ViewBuilder private var catalystBlock: some View {
+        Text(item.catalyst.isEmpty ? "No catalyst noted" : item.catalyst)
+            .font(.subheadline).foregroundStyle(item.catalyst.isEmpty ? Alena.textDim : Alena.text)
+            .fixedSize(horizontal: false, vertical: true)
+        MetricRow(label: "Playbook", value: item.playbookStrategy.isEmpty ? "—" : item.playbookStrategy, color: Alena.cyan)
+        if !item.notes.isEmpty {
+            Text(item.notes).font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var levelsGrid: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], alignment: .leading, spacing: 8) {
+            ForEach(item.levels.rows, id: \.label) { row in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(row.label).font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim)
+                    Text(row.value.map(Fmt.price) ?? "—")
+                        .font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit())
+                        .foregroundStyle(row.value == nil ? Alena.textDim : Alena.text).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Key levels")
+    }
+
+    private var footer: some View {
+        Text(item.updatedAt.map { "Updated \($0.shortClock)" } ?? "Updated —")
+            .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+    }
+}

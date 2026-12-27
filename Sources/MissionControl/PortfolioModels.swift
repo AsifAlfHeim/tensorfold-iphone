@@ -211,3 +211,71 @@ public struct PortfolioHub: Codable, Sendable, Equatable {
     /// The hub only shows numbers when the server says synced AND an account snapshot exists.
     public var isLive: Bool { synced && account != nil }
 }
+
+// MARK: - Trade-following helpers (pure; used by PortfolioView and tests)
+
+public extension PortfolioTrade {
+    var normalizedOutcome: String {
+        if let o = outcome?.lowercased(), !o.isEmpty { return o }
+        if closedAt == nil && exitPrice == nil { return "open" }
+        guard let p = pnl else { return "unknown" }
+        return p > 0 ? "win" : (p < 0 ? "loss" : "breakeven")
+    }
+    var isOpen: Bool { normalizedOutcome == "open" }
+    var isWin: Bool { normalizedOutcome == "win" }
+    var isLoss: Bool { normalizedOutcome == "loss" }
+    /// Newest event first.
+    var sortDate: Date { closedAt ?? openedAt ?? .distantPast }
+}
+
+public struct StrategyStats: Sendable, Equatable, Identifiable {
+    public var strategy: String
+    public var closed: Int
+    public var wins: Int
+    public var netPnL: Double
+    public var id: String { strategy }
+    /// nil until at least one closed trade: never a fake 0%.
+    public var winRatePct: Double? { closed > 0 ? Double(wins) / Double(closed) * 100 : nil }
+}
+
+public enum TradeFeed {
+    public enum Filter: String, Sendable, CaseIterable { case all, wins, losses, open }
+
+    public static func filtered(_ trades: [PortfolioTrade], _ f: Filter, strategy: String? = nil) -> [PortfolioTrade] {
+        trades.filter { t in
+            let okF: Bool
+            switch f { case .all: okF = true; case .wins: okF = t.isWin; case .losses: okF = t.isLoss; case .open: okF = t.isOpen }
+            return okF && (strategy == nil || t.strategy == strategy)
+        }
+        .sorted { $0.sortDate > $1.sortDate }
+    }
+
+    public static func strategies(_ trades: [PortfolioTrade]) -> [String] {
+        Array(Set(trades.compactMap { $0.strategy?.isEmpty == false ? $0.strategy : nil })).sorted()
+    }
+
+    /// Per-strategy closed-trade stats, only from trades with a real P&L.
+    public static func stats(_ trades: [PortfolioTrade]) -> [StrategyStats] {
+        var out: [String: StrategyStats] = [:]
+        for t in trades where !t.isOpen {
+            guard let p = t.pnl else { continue }
+            let k = t.strategy ?? "Unlabeled"
+            var s = out[k] ?? StrategyStats(strategy: k, closed: 0, wins: 0, netPnL: 0)
+            s.closed += 1; s.netPnL += p; if p > 0 { s.wins += 1 }
+            out[k] = s
+        }
+        return out.values.sorted { $0.netPnL > $1.netPnL }
+    }
+}
+
+public extension PositionMonitor {
+    /// Unrealized % vs entry; nil while the last price is not live (never a fake 0%).
+    var unrealizedPct: Double? {
+        guard lastIsLive, entry > 0 else { return nil }
+        return (last - entry) / entry * 100 * (side == .long ? 1 : -1)
+    }
+    /// Dollars at risk if the stop is hit from entry.
+    var initialRiskUSD: Double { max(0, (entry - stop) * (side == .long ? 1 : -1)) * quantity }
+    /// At or beyond +1R: the scale-out ("house money") trigger.
+    var isHouseMoney: Bool { lastIsLive && rMultiple >= 1 }
+}

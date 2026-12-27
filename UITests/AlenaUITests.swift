@@ -6,8 +6,8 @@ final class AlenaUITests: XCTestCase {
     private var app: XCUIApplication!
 
     private static let tabs: [(id: String, label: String)] = [
-        ("alena.tab.market", "Market"), ("alena.tab.news", "News"), ("alena.tab.shadow", "Shadow"),
-        ("alena.tab.fleet", "Fleet"), ("alena.tab.settings", "Settings"),
+        ("alena.tab.portfolio", "Portfolio"), ("alena.tab.focus", "Focus"), ("alena.tab.market", "Market"),
+        ("alena.tab.shadow", "Shadow"), ("alena.tab.fleet", "Fleet"),
     ]
 
     override func setUpWithError() throws {
@@ -107,32 +107,70 @@ final class AlenaUITests: XCTestCase {
             openTab(id, label)
             tapIfPresent(refresh, limit: 1)
             tapIfPresent(actions)
-            if id == "alena.tab.settings" {
-                // Toggles and pickers in Settings; flip each twice so the persisted state is unchanged.
-                let toggles = app.switches
-                for i in 0..<min(toggles.count, 4) {
-                    let t = toggles.element(boundBy: i)
-                    guard t.exists, t.isHittable, t.isEnabled else { continue }
-                    t.tap(); assertAlive(); t.tap(); assertAlive()
-                }
-                let segments = app.segmentedControls.firstMatch
-                if segments.exists {
-                    for i in 0..<segments.buttons.count where segments.buttons.element(boundBy: i).isHittable {
-                        segments.buttons.element(boundBy: i).tap(); assertAlive()
-                    }
-                }
-                // Return to Demo so the rest of the sweep does not depend on a live endpoint.
-                let demo = app.buttons["Demo"]
-                if demo.exists && demo.isHittable { demo.tap() }
-            }
             app.swipeUp(); app.swipeDown()
             assertAlive()
         }
     }
 
+    /// Exactly five bar tabs; iOS must never add a "More" tab.
+    func testFiveTabsNoMoreOverflow() throws {
+        for (id, label) in Self.tabs {
+            let tab = element(id: id, label: label)
+            XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing tab \(label)")
+            XCTAssertTrue(tab.isHittable, "Tab \(label) not 1-tap reachable")
+        }
+        XCTAssertFalse(app.tabBars.buttons["More"].exists, "Tab bar overflowed into More")
+        if app.tabBars.firstMatch.exists { XCTAssertLessThanOrEqual(app.tabBars.firstMatch.buttons.count, 5) }
+        XCTAssertFalse(app.tabBars.buttons["Settings"].exists, "Settings must be a header gear, not a tab")
+        XCTAssertFalse(app.tabBars.buttons["News"].exists, "News lives inside Focus")
+    }
+
+    func testFocusNewsSegmentSwitch() throws {
+        openTab("alena.tab.focus", "Focus")
+        let seg = app.segmentedControls.firstMatch
+        XCTAssertTrue(seg.waitForExistence(timeout: 5), "Focus | News segmented control missing")
+        seg.buttons["News"].tap(); assertAlive()
+        XCTAssertTrue(seg.buttons["News"].isSelected)
+        openTab("alena.tab.market", "Market")
+        openTab("alena.tab.focus", "Focus")
+        XCTAssertTrue(app.segmentedControls.firstMatch.buttons["News"].isSelected, "Focus | News place was lost")
+        app.segmentedControls.firstMatch.buttons["Focus"].tap(); assertAlive()
+        XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Focus"].isSelected)
+    }
+
+    func testSettingsGearOpensSheet() throws {
+        let gear = app.buttons["alena.button.settings"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 5), "Settings gear missing from header")
+        XCTAssertTrue(gear.isHittable)
+        gear.tap(); assertAlive()
+        XCTAssertTrue(app.descendants(matching: .any)["alena.settings.demoMode"].waitForExistence(timeout: 5), "Settings did not open")
+        do {
+            // Toggles and pickers in Settings; flip each twice so the persisted state is unchanged.
+            let toggles = app.switches
+            for i in 0..<min(toggles.count, 4) {
+                let t = toggles.element(boundBy: i)
+                guard t.exists, t.isHittable, t.isEnabled else { continue }
+                t.tap(); assertAlive(); t.tap(); assertAlive()
+            }
+            let segments = app.segmentedControls.firstMatch
+            if segments.exists {
+                for i in 0..<segments.buttons.count where segments.buttons.element(boundBy: i).isHittable {
+                    segments.buttons.element(boundBy: i).tap(); assertAlive()
+                }
+            }
+            // Return to Demo so the rest of the sweep does not depend on a live endpoint.
+            let demo = app.buttons["Demo"]
+            if demo.exists && demo.isHittable { demo.tap() }
+        }
+        let done = app.buttons["alena.settings.done"]
+        if done.exists { done.tap() } else { app.swipeDown(velocity: .fast) }
+        assertAlive()
+        XCTAssertTrue(element(id: "alena.tab.portfolio", label: "Portfolio").waitForExistence(timeout: 5))
+    }
+
     func testDuoPosturesAndPlacePreservation() throws {
         let duo = isDuo
-        let place = Self.tabs[2] // Shadow: not the default tab, so a reset would be visible
+        let place = Self.tabs[3] // Shadow: not the default tab, so a reset would be visible
         openTab(place.id, place.label)
         XCTAssertTrue(isSelected(place.id, place.label) || app.navigationBars[place.label].exists || app.staticTexts[place.label].exists)
 
@@ -161,6 +199,8 @@ final class AlenaUITests: XCTestCase {
             XCTAssertTrue(tab.waitForExistence(timeout: 5), "Tab control vanished in \(s.name)")
             XCTAssertTrue(isSelected(place.id, place.label) || app.staticTexts[place.label].exists,
                           "Selected place was lost in \(s.name)")
+            XCTAssertTrue(app.buttons["alena.button.settings"].firstMatch.exists, "Settings gear missing in \(s.name)")
+            XCTAssertFalse(app.tabBars.buttons["More"].exists, "More overflow in \(s.name)")
             snapshot(s.name)
         }
 

@@ -13,6 +13,20 @@ struct RootView: View {
             shell
                 .frame(width: geo.size.width, height: geo.size.height)
                 .overlay { ToastOverlay() }
+                .sheet(isPresented: $ui.showSettings) {
+                    NavigationStack {
+                        SettingsView()
+                            .navigationTitle("Settings")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button("Done") { ui.showSettings = false }.accessibilityIdentifier("alena.settings.done")
+                                }
+                            }
+                    }
+                    .environmentObject(ui).environmentObject(store).environmentObject(layout)
+                    .preferredColorScheme(.dark)
+                }
                 .environmentObject(ui)
                 .onAppear { layout.update(size: geo.size) }
                 .onChange(of: geo.size) { _, new in layout.update(size: new) }
@@ -30,8 +44,9 @@ struct RootView: View {
         }
     }
 
+    /// Always one of the 5 bar tabs (NavigationState maps legacy news/settings onto them).
     private var selection: Binding<MissionControlTab> {
-        Binding(get: { layout.nav.tab }, set: { layout.nav.tab = $0 })
+        Binding(get: { layout.nav.tab.isPrimary ? layout.nav.tab : layout.nav.tab.hostTab }, set: { layout.select($0) })
     }
 
     @ViewBuilder private func screen(_ tab: MissionControlTab) -> some View {
@@ -39,16 +54,16 @@ struct RootView: View {
         case .fleet: FleetView()
         case .market: MarketView()
         case .portfolio: PortfolioView()
+        case .focus, .news: FocusTabView()
         case .shadow: ShadowLabView()
-        case .news: NewsView()
-        case .settings: SettingsView()
+        case .settings: PortfolioView()   // Settings is a sheet; never a screen in the bar.
         }
     }
 
-    // Folded and unfolded-portrait: bottom tab bar.
+    // Folded and unfolded-portrait: bottom tab bar. Exactly 5 items, so iOS never adds "More".
     private var tabShell: some View {
         TabView(selection: selection) {
-            ForEach(MissionControlTab.allCases) { tab in
+            ForEach(MissionControlTab.primary) { tab in
                 VStack(spacing: 0) {
                     HeaderBar(tab: tab)
                     screen(tab)
@@ -73,13 +88,14 @@ struct RootView: View {
                     Text("Alena").font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    RefreshButton()
+                    SettingsGearButton()
                 }
                 .padding(.bottom, 6)
+                RefreshButton(showsLabel: true).padding(.bottom, 6)
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 4) {
-                        ForEach(MissionControlTab.allCases) { tab in
-                            NavItemButton(tab: tab, selected: layout.nav.tab == tab, style: .rail) { layout.nav.tab = tab }
+                        ForEach(MissionControlTab.primary) { tab in
+                            NavItemButton(tab: tab, selected: layout.nav.tab == tab, style: .rail) { layout.select(tab) }
                         }
                     }
                 }
@@ -99,10 +115,11 @@ struct RootView: View {
             screen(layout.nav.tab).frame(maxHeight: .infinity)
             Rectangle().fill(Alena.hairline).frame(height: 1)
             HStack(spacing: 8) {
-                ForEach(MissionControlTab.allCases) { tab in
-                    NavItemButton(tab: tab, selected: layout.nav.tab == tab, style: .tile) { layout.nav.tab = tab }
+                ForEach(MissionControlTab.primary) { tab in
+                    NavItemButton(tab: tab, selected: layout.nav.tab == tab, style: .tile) { layout.select(tab) }
                 }
                 RefreshButton()
+                SettingsGearButton()
             }
             .padding(.horizontal, 12).padding(.vertical, 10).background(Alena.bg)
         }
@@ -161,6 +178,7 @@ struct HeaderBar: View {
                     .lineLimit(1)
             }
             RefreshButton()
+            SettingsGearButton()
         }
         .padding(.horizontal, 16).padding(.vertical, 6)
         .background(Alena.bg)
@@ -172,11 +190,13 @@ struct TelemetryStrip: View {
     @EnvironmentObject private var store: MissionControlStore
     var body: some View {
         let fleet = store.fleet
-        let pnl = store.snapshot.positions.reduce(0) { $0 + $1.unrealizedPnL }
+        let positions = store.snapshot.positions
+        // No positions or no live price -> "—", never a fake $0.00 P&L.
+        let pnl: Double? = positions.isEmpty || positions.contains { !$0.lastIsLive } ? nil : positions.reduce(0) { $0 + $1.unrealizedPnL }
         HStack(spacing: 16) {
             item("Leader", fleet.leader?.displayName ?? "None", fleet.leader == nil ? Alena.red : Alena.green)
             item("Up", "\(fleet.entries.filter { $0.role != .down }.count)/\(fleet.entries.count)", Alena.text)
-            item("Open P&L", Fmt.money(pnl), pnlColor(pnl))
+            item("Open P&L", pnl.map(Fmt.money) ?? "—", pnl.map(pnlColor) ?? Alena.textDim)
             item("Updated", store.snapshot.fetchedAt == .distantPast ? "—" : store.snapshot.fetchedAt.shortClock, Alena.textMuted)
             Spacer(minLength: 0)
             Badge(text: store.isDemo ? "Demo" : "Live", color: store.isDemo ? Alena.amber : Alena.green)

@@ -137,14 +137,14 @@ async def test_feed_resubscribes_when_symbol_set_changes(monkeypatch):
 
 def test_default_symbols_and_dynamic_watch():
     d = daemon.Daemon(None)
-    assert d.watched_symbols() == ['QQQ', 'SPY', 'VIX']
+    assert d.watched_symbols() == ['SPY', 'QQQ', 'VIX']
     d.remote_positions = [{'symbol': 'aapl'}]
-    assert d.watched_symbols() == ['AAPL', 'QQQ', 'SPY', 'VIX']
+    assert d.watched_symbols() == ['SPY', 'QQQ', 'AAPL', 'VIX']
 
 
 def test_symbols_env_override(monkeypatch):
     monkeypatch.setenv('SYMBOLS', 'IWM')
-    assert daemon.Daemon(None).watched_symbols() == ['IWM']
+    assert daemon.Daemon(None).watched_symbols() == ['SPY', 'QQQ', 'IWM']
 
 
 async def test_fetch_positions_uses_status_open_and_bearer():

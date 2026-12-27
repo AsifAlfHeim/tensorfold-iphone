@@ -48,6 +48,12 @@ public final class MissionControlStore: ObservableObject {
     private var generation = 0
     private var refreshTask: Task<Void, Never>?
     /// True when an error is showing over previously loaded data (offline/stale banner, not a blank screen).
+    /// Focus board, ordered Brokerage Manager -> SPY/QQQ -> newest.
+    public var focus: FocusFeed { snapshot.focus }
+    /// Market data with SPY, QQQ first.
+    public var marketOrdered: [MarketIndicators] { MarketSymbols.ordered(snapshot.indicators) }
+    /// Shadow leaderboard, SPY/QQQ strategies only.
+    public var shadowStrategies: [ShadowStrategy] { ShadowLeaderboard.ranked(ShadowLeaderboard.spyQqqOnly(snapshot.shadow)) }
     public var isShowingStaleData: Bool { lastError != nil && !snapshot.heartbeats.isEmpty }
 
     private let defaults: UserDefaults

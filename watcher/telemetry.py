@@ -149,6 +149,168 @@ def _delta_pct(prev, cur):
     return _clamp((1 - (cur[0] - prev[0]) / d_total) * 100)
 
 
+# ---------------------------------------------------------------- Apple Silicon thermal (IOKit HID, unprivileged)
+
+TEMP_MIN_C, TEMP_MAX_C = 10.0, 125.0
+_DIE_PATTERNS = ('pmu tdie', 'soc mtr temp sensor', 'eacc', 'pacc')
+THERMAL_STATES = ('nominal', 'fair', 'serious', 'critical')
+
+
+def _sane_temp(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and TEMP_MIN_C <= f <= TEMP_MAX_C else None
+
+
+def select_die_temp(readings):
+    """Pick a CPU/SoC temperature from [(sensor_name, celsius), ...].
+
+    Excludes `tcal` calibration sensors and anything outside [10, 125] C (some `tdev` sensors report -9200).
+    Mean of matched die sensors (PMU tdie / SOC MTR Temp Sensor / eACC / pACC); else mean of other sane
+    non-tcal sensors; else None. Never 0 on failure."""
+    die, other = [], []
+    for name, value in readings or []:
+        n = str(name or '').lower()
+        if 'tcal' in n:
+            continue
+        v = _sane_temp(value)
+        if v is None:
+            continue
+        (die if any(p in n for p in _DIE_PATTERNS) else other).append(v)
+    pool = die or other
+    return round(sum(pool) / len(pool), 1) if pool else None
+
+
+def _hid_temperature_readings():
+    """[(name, celsius)] via IOHIDEventSystemClient (PrimaryUsagePage 0xff00, PrimaryUsage 5). [] on failure."""
+    try:
+        cf = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+        iokit = ctypes.CDLL('/System/Library/Frameworks/IOKit.framework/IOKit')
+    except OSError:
+        return []
+    vp, c_long, c_int = ctypes.c_void_p, ctypes.c_long, ctypes.c_int
+    kCFStringEncodingUTF8, kCFNumberSInt32Type = 0x08000100, 3
+    kIOHIDEventTypeTemperature = 15
+    field = kIOHIDEventTypeTemperature << 16
+    cf.CFStringCreateWithCString.restype = vp
+    cf.CFStringCreateWithCString.argtypes = [vp, ctypes.c_char_p, ctypes.c_uint32]
+    cf.CFNumberCreate.restype = vp
+    cf.CFNumberCreate.argtypes = [vp, c_long, vp]
+    cf.CFDictionaryCreate.restype = vp
+    cf.CFDictionaryCreate.argtypes = [vp, ctypes.POINTER(vp), ctypes.POINTER(vp), c_long, vp, vp]
+    cf.CFArrayGetCount.restype = c_long
+    cf.CFArrayGetCount.argtypes = [vp]
+    cf.CFArrayGetValueAtIndex.restype = vp
+    cf.CFArrayGetValueAtIndex.argtypes = [vp, c_long]
+    cf.CFStringGetCString.restype = ctypes.c_bool
+    cf.CFStringGetCString.argtypes = [vp, ctypes.c_char_p, c_long, ctypes.c_uint32]
+    cf.CFRelease.argtypes = [vp]
+    iokit.IOHIDEventSystemClientCreate.restype = vp
+    iokit.IOHIDEventSystemClientCreate.argtypes = [vp]
+    iokit.IOHIDEventSystemClientSetMatching.argtypes = [vp, vp]
+    iokit.IOHIDEventSystemClientCopyServices.restype = vp
+    iokit.IOHIDEventSystemClientCopyServices.argtypes = [vp]
+    iokit.IOHIDServiceClientCopyProperty.restype = vp
+    iokit.IOHIDServiceClientCopyProperty.argtypes = [vp, vp]
+    iokit.IOHIDServiceClientCopyEvent.restype = vp
+    iokit.IOHIDServiceClientCopyEvent.argtypes = [vp, ctypes.c_int64, c_int, ctypes.c_int64]
+    iokit.IOHIDEventGetFloatValue.restype = ctypes.c_double
+    iokit.IOHIDEventGetFloatValue.argtypes = [vp, c_int]
+    s = lambda t: cf.CFStringCreateWithCString(None, t.encode(), kCFStringEncodingUTF8)
+    out, owned = [], []
+    try:
+        page, usage = c_int(0xff00), c_int(5)
+        keys = (vp * 2)(s('PrimaryUsagePage'), s('PrimaryUsage'))
+        vals = (vp * 2)(cf.CFNumberCreate(None, kCFNumberSInt32Type, ctypes.byref(page)),
+                        cf.CFNumberCreate(None, kCFNumberSInt32Type, ctypes.byref(usage)))
+        owned += list(keys) + list(vals)
+        kcb = vp.in_dll(cf, 'kCFTypeDictionaryKeyCallBacks')
+        vcb = vp.in_dll(cf, 'kCFTypeDictionaryValueCallBacks')
+        matching = cf.CFDictionaryCreate(None, keys, vals, 2, ctypes.addressof(kcb), ctypes.addressof(vcb))
+        client = iokit.IOHIDEventSystemClientCreate(None)
+        if not client or not matching:
+            return []
+        owned += [matching, client]
+        iokit.IOHIDEventSystemClientSetMatching(client, matching)
+        services = iokit.IOHIDEventSystemClientCopyServices(client)
+        if not services:
+            return []
+        owned.append(services)
+        product = s('Product')
+        owned.append(product)
+        buf = ctypes.create_string_buffer(256)
+        for i in range(cf.CFArrayGetCount(services)):
+            svc = cf.CFArrayGetValueAtIndex(services, i)
+            name_ref = iokit.IOHIDServiceClientCopyProperty(svc, product)
+            name = ''
+            if name_ref:
+                if cf.CFStringGetCString(name_ref, buf, 256, kCFStringEncodingUTF8):
+                    name = buf.value.decode('utf-8', 'replace')
+                cf.CFRelease(name_ref)
+            event = iokit.IOHIDServiceClientCopyEvent(svc, kIOHIDEventTypeTemperature, 0, 0)
+            if event:
+                out.append((name, iokit.IOHIDEventGetFloatValue(event, field)))
+                cf.CFRelease(event)
+    except Exception:
+        return out
+    finally:
+        for ref in owned:
+            try:
+                if ref:
+                    cf.CFRelease(ref)
+            except Exception:
+                pass
+    return out
+
+
+def mac_die_temp(reader=None):
+    """Mean Apple Silicon die temperature (C) or None."""
+    try:
+        return select_die_temp((reader or _hid_temperature_readings)())
+    except Exception:
+        return None
+
+
+def parse_thermal_state(value):
+    """Normalize NSProcessInfo thermalState (0..3) or pmset/text output to nominal|fair|serious|critical|None."""
+    if value is None:
+        return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        return THERMAL_STATES[value] if 0 <= value < 4 else None
+    text = str(value).lower()
+    for st in THERMAL_STATES:
+        if st in text:
+            return st
+    m = re.search(r'cpu_speed_limit\s*=\s*(\d+)', text)
+    if m:
+        lim = int(m.group(1))
+        return 'nominal' if lim >= 100 else 'fair' if lim >= 80 else 'serious' if lim >= 50 else 'critical'
+    return None
+
+
+def mac_thermal_state():
+    """NSProcessInfo.processInfo.thermalState via the ObjC runtime; falls back to `pmset -g therm`."""
+    try:
+        objc = ctypes.CDLL('/usr/lib/libobjc.A.dylib')
+        ctypes.CDLL('/System/Library/Frameworks/Foundation.framework/Foundation')
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send = ctypes.cast(objc.objc_msgSend, ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p))
+        info = send(objc.objc_getClass(b'NSProcessInfo'), objc.sel_registerName(b'processInfo'))
+        if info:
+            send_l = ctypes.cast(objc.objc_msgSend, ctypes.CFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p))
+            st = parse_thermal_state(int(send_l(info, objc.sel_registerName(b'thermalState'))))
+            if st:
+                return st
+    except Exception:
+        pass
+    return parse_thermal_state(_run(['pmset', '-g', 'therm']))
+
+
 # ---------------------------------------------------------------- macOS
 
 def _mac_cpu_ticks():
@@ -197,6 +359,8 @@ def _mac(out):
     out['ram_used_gb'], out['ram_total_gb'], out['ram_pct'] = parse_vm_stat(_run(['vm_stat']), total)
     out['uptime_seconds'] = parse_boottime(_run(['sysctl', '-n', 'kern.boottime']))
     out['power_state'], out['battery_pct'] = parse_pmset_batt(_run(['pmset', '-g', 'batt']))
+    out['temp_c'] = mac_die_temp()
+    out['thermal_state'] = mac_thermal_state()
 
 
 # ---------------------------------------------------------------- Windows
@@ -300,7 +464,7 @@ def _linux(out):
 def empty_telemetry(gaming_mode=False):
     return {'cpu_pct': None, 'gpu_pct': None, 'ram_pct': None, 'temp_c': None, 'ram_used_gb': None,
             'ram_total_gb': None, 'uptime_seconds': None, 'power_state': 'Unknown', 'battery_pct': None,
-            'vram_used_mb': None, 'vram_total_mb': None, 'gaming_mode': bool(gaming_mode)}
+            'vram_used_mb': None, 'vram_total_mb': None, 'thermal_state': None, 'gaming_mode': bool(gaming_mode)}
 
 
 def collect_telemetry(machine: str, gaming_mode: bool = False) -> dict:

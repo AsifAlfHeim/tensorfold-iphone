@@ -245,6 +245,13 @@ struct RefreshButton: View {
 final class UIState: ObservableObject {
     @Published var newsDirection: PredictedDirection?
     @Published var expandedStrategies: Set<String> = []
+    /// Settings is a sheet behind the header gear (not a tab), so it never pushes the bar into "More".
+    @Published var showSettings = false
+    /// Focus | News segment mirror; the source of truth is `LayoutCoordinator.nav.focusPane` (persisted).
+    @Published var focusExpanded: Set<String> = []
+    /// Portfolio trade-feed filters.
+    @Published var tradeFilter: TradeFeedFilter = .all
+    @Published var tradeStrategy: String?
     @Published var endpointDraft: String?
     @Published var apiKeyDraft: String?
     @Published private(set) var toastText: String?
@@ -259,6 +266,29 @@ final class UIState: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.toastText = nil
         }
+    }
+}
+
+enum TradeFeedFilter: String, CaseIterable, Identifiable {
+    case all, wins, losses, open
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+/// Top-right gear that opens Settings as a sheet. Present in the header bar, landscape rail and tabletop dock.
+struct SettingsGearButton: View {
+    @EnvironmentObject private var ui: UIState
+    var body: some View {
+        Button { ui.showSettings = true } label: {
+            Image(systemName: "gearshape.fill")
+                .foregroundStyle(Alena.text)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.08)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Settings")
+        .accessibilityIdentifier("alena.button.settings")
     }
 }
 

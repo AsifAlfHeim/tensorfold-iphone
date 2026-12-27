@@ -4,9 +4,11 @@ struct MarketView: View {
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var layout: LayoutCoordinator
 
-    private var symbols: [String] { store.snapshot.indicators.map(\.symbol) }
+    /// SPY, QQQ first, then the rest in server order.
+    private var symbols: [String] { store.marketOrdered.map(\.symbol) }
+    /// Persisted symbol if still present, otherwise SPY (never VIX by default).
     private var selected: MarketIndicators? {
-        store.snapshot.indicators.first { $0.symbol == layout.nav.symbol } ?? store.snapshot.indicators.first
+        MarketSymbols.selected(store.snapshot.indicators, persisted: layout.nav.symbol)
     }
 
     var body: some View {

@@ -6,12 +6,13 @@ struct ShadowLabView: View {
     @EnvironmentObject private var layout: LayoutCoordinator
 
     var body: some View {
-        let ranked = ShadowLeaderboard.ranked(store.snapshot.shadow)
+        // SPY/QQQ only: VIX strategies and trades never reach this screen.
+        let ranked = store.shadowStrategies
         TabScroll(tab: .shadow) {
-            Text("What-if paper strategies running beside the live system. Nothing here places an order.")
+            Text("What-if paper strategies (ORB, EMA 9/20 Trend, VWAP Reclaim) on SPY and QQQ only. Nothing here places an order.")
                 .font(.footnote).foregroundStyle(Alena.textMuted).frame(maxWidth: .infinity, alignment: .leading).id("intro")
             if ranked.isEmpty {
-                EmptyState(icon: "square.stack.3d.up", title: "No shadow strategies reporting",
+                EmptyState(icon: "waveform.path.ecg", title: "No shadow strategies reporting",
                            detail: "Strategies appear here once the shadow runner posts results.").id("empty")
             } else {
                 AdaptiveGrid(columns: min(layout.posture.columns, 2, max(1, ranked.count))) {

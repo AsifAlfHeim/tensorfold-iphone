@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { orderQuotes } from "@/lib/queries";
 import { bad, guardRead, isObj, num, readIngest, str } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
@@ -35,5 +36,8 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   const denied = guardRead(req);
   if (denied) return denied;
-  return NextResponse.json({ snapshots: await sql()`SELECT * FROM market_snapshots ORDER BY symbol` });
+  const rows = (await sql()`SELECT * FROM market_snapshots ORDER BY symbol`) as Record<string, unknown>[];
+  const snapshots = orderQuotes(rows);
+  const missing = ["SPY", "QQQ"].filter((s) => !snapshots.some((r) => r.symbol === s));
+  return NextResponse.json({ snapshots, missing_core: missing });
 }

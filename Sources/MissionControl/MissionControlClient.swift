@@ -71,11 +71,14 @@ public protocol MissionControlService: Sendable {
     func sendTestAlert() async throws -> AlertTestResult
     /// GET /api/portfolio. Services without a portfolio feed report `.unsynced` (never placeholder numbers).
     func portfolio() async throws -> PortfolioHub
+    /// GET /api/focus. Services without a focus feed report an empty board.
+    func focus() async throws -> FocusFeed
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult
 }
 
 public extension MissionControlService {
     func portfolio() async throws -> PortfolioHub { .unsynced }
+    func focus() async throws -> FocusFeed { .empty }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -84,13 +87,24 @@ public extension MissionControlService {
     /// Fetches every endpoint concurrently. Throws the first failure so the caller keeps its previous data.
     func snapshot(now: Date = Date()) async throws -> MissionControlSnapshot {
         async let h = heartbeats(), m = market(), p = positions(), s = shadow(), c = catalysts(), k = packets()
-        let snap = try await MissionControlSnapshot(heartbeats: h, indicators: m, positions: p, shadow: s,
+        // Focus is optional: a missing/failed /api/focus never blocks the rest of the refresh.
+        async let f = try? focus()
+        var snap = try await MissionControlSnapshot(heartbeats: h, indicators: m, positions: p, shadow: s,
                                                     headlines: c, packets: k, fetchedAt: now)
-        return snap.fillingPositionPrices()
+        snap.focus = await f ?? .empty
+        return snap.normalized().fillingPositionPrices()
     }
 }
 
 public extension MissionControlSnapshot {
+    /// Contract guarantees on the client side too: SPY, QQQ first in market data; shadow is SPY/QQQ only (no VIX).
+    func normalized() -> MissionControlSnapshot {
+        var out = self
+        out.indicators = MarketSymbols.ordered(indicators)
+        out.shadow = ShadowLeaderboard.spyQqqOnly(shadow)
+        return out
+    }
+
     /// Live position rows carry no last price; use the latest market snapshot for the same symbol.
     func fillingPositionPrices() -> MissionControlSnapshot {
         var out = self
@@ -257,6 +271,17 @@ public struct MissionControlClient: MissionControlService {
     public func portfolio() async throws -> PortfolioHub {
         let data = try await send(request(path: "/api/portfolio"))
         return try Self.decodePortfolio(data)
+    }
+
+    /// GET `/api/focus`: `{ items: [...], updated_at }`.
+    public func focus() async throws -> FocusFeed {
+        let data = try await send(request(path: "/api/focus"))
+        return try Self.decodeFocus(data)
+    }
+
+    static func decodeFocus(_ data: Data) throws -> FocusFeed {
+        do { return try MissionControlCoding.decoder().decode(FocusFeed.self, from: data) }
+        catch { throw MissionControlError.decoding(describe(error)) }
     }
 
     static func decodePortfolio(_ data: Data) throws -> PortfolioHub {

@@ -92,7 +92,7 @@ def test_linux_parsers_and_ps_fallback():
 def test_collect_telemetry_shape_and_no_fake_temp():
     t = telemetry.collect_telemetry('studio', gaming_mode=True)
     assert set(t) == {'cpu_pct', 'gpu_pct', 'ram_pct', 'temp_c', 'ram_used_gb', 'ram_total_gb', 'uptime_seconds',
-                      'power_state', 'battery_pct', 'vram_used_mb', 'vram_total_mb', 'gaming_mode'}
+                      'power_state', 'battery_pct', 'vram_used_mb', 'vram_total_mb', 'thermal_state', 'gaming_mode'}
     assert t['gaming_mode'] is True
     assert t['power_state'] in ('AC', 'Battery', 'Unknown')
     assert t['temp_c'] != 0  # None when unavailable, never faked 0
@@ -113,11 +113,11 @@ def test_heartbeat_payload_fields():
               'ram_used_gb', 'ram_total_gb'):
         assert p[k] == TEL[k]
     assert p['meta'] == {'ram_used_gb': 10.5, 'ram_total_gb': 32.0, 'uptime_seconds': 3600, 'power_state': 'AC',
-                         'battery_pct': None, 'vram_used_mb': 1024.0, 'vram_total_mb': 8192.0, 'gaming_mode': False}
+                         'battery_pct': None, 'vram_used_mb': 1024.0, 'vram_total_mb': 8192.0, 'thermal_state': None, 'gaming_mode': False}
     assert p['machine_id'] == 'studio' and p['is_leader'] is True
-    assert 'temp_c' not in daemon.heartbeat_payload('studio', False, True, {**TEL, 'temp_c': None})
+    assert daemon.heartbeat_payload('studio', False, True, {**TEL, 'temp_c': None})['temp_c'] is None
     empty = daemon.heartbeat_payload('studio', True, False, None)
-    assert empty['power_state'] == 'Unknown' and empty['meta']['gaming_mode'] is True and 'temp_c' not in empty
+    assert empty['power_state'] == 'Unknown' and empty['meta']['gaming_mode'] is True and empty['temp_c'] is None
 
 
 class Resp:

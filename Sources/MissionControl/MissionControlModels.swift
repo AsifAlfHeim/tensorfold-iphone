@@ -38,6 +38,8 @@ public struct MachineHeartbeat: Codable, Sendable, Identifiable, Equatable {
     public var ramPercent: Double
     /// Nil when the machine does not report a sensor reading. Never shown as a fake 0°C.
     public var tempC: Double?
+    /// "nominal" | "fair" | "serious" | "critical"; nil when unreported.
+    public var thermalState: ThermalState?
     public var gpuPercent: Double?
     public var ramUsedGB: Double?
     public var ramTotalGB: Double?
@@ -49,15 +51,18 @@ public struct MachineHeartbeat: Codable, Sendable, Identifiable, Equatable {
     public var gamingMode: Bool
     public var keepalive: KeepaliveState
 
-    public init(id: MachineID, lastBeat: Date, cpuPercent: Double, ramPercent: Double, tempC: Double? = nil,
+    public init(id: MachineID, lastBeat: Date, cpuPercent: Double, ramPercent: Double, tempC: Double? = nil, thermalState: ThermalState? = nil,
                 gpuPercent: Double? = nil, ramUsedGB: Double? = nil, ramTotalGB: Double? = nil, uptimeSeconds: Int? = nil,
                 powerState: String? = nil, batteryPercent: Double? = nil,
                 gamingMode: Bool = false, keepalive: KeepaliveState = .active) {
         self.id = id; self.lastBeat = lastBeat; self.cpuPercent = cpuPercent; self.ramPercent = ramPercent
-        self.tempC = tempC; self.gpuPercent = gpuPercent; self.ramUsedGB = ramUsedGB; self.ramTotalGB = ramTotalGB
+        self.tempC = tempC; self.thermalState = thermalState; self.gpuPercent = gpuPercent; self.ramUsedGB = ramUsedGB; self.ramTotalGB = ramTotalGB
         self.uptimeSeconds = uptimeSeconds; self.powerState = powerState; self.batteryPercent = batteryPercent
         self.gamingMode = gamingMode; self.keepalive = keepalive
     }
+
+    /// "48.6°C", or "—" when the sensor reports nothing. Never "0°C".
+    public var tempText: String { TelemetryFormat.temperature(tempC) }
 
     /// "1d 21h", "3h 05m", "42m"; nil when unknown.
     public var uptimeText: String? {
@@ -76,6 +81,26 @@ public struct MachineHeartbeat: Codable, Sendable, Identifiable, Equatable {
             return batteryPercent.map { "Battery \(Int($0.rounded()))%" } ?? "Battery"
         }
         return "AC"
+    }
+}
+
+public enum ThermalState: String, Codable, Sendable, CaseIterable, Equatable {
+    case nominal, fair, serious, critical
+    public static func parse(_ raw: String?) -> ThermalState? {
+        guard let r = raw?.trimmingCharacters(in: .whitespaces).lowercased(), !r.isEmpty else { return nil }
+        return ThermalState(rawValue: r)
+    }
+    /// Worth a pill in the UI (nominal stays quiet).
+    public var isElevated: Bool { self != .nominal }
+    public var label: String { rawValue.capitalized }
+}
+
+public enum TelemetryFormat {
+    public static let missing = "—"
+    /// `nil` -> "—"; otherwise one decimal, e.g. "48.6°C". A missing reading is never coerced to 0.
+    public static func temperature(_ c: Double?) -> String {
+        guard let c, c.isFinite else { return missing }
+        return String(format: "%.1f°C", c)
     }
 }
 
@@ -185,6 +210,33 @@ public struct MarketIndicators: Codable, Sendable, Identifiable, Equatable {
     public var rvolElevated: Bool { rvol >= 1.5 }
 }
 
+public enum MarketSymbols {
+    /// SPY then QQQ, always first; everything else keeps its server order.
+    public static let core = ["SPY", "QQQ"]
+    public static let defaultSymbol = "SPY"
+    /// Symbols the shadow runner never trades.
+    public static let shadowExcluded: Set<String> = ["VIX", "^VIX", "$VIX", "VIXY", "UVXY"]
+
+    public static func ordered(_ list: [MarketIndicators]) -> [MarketIndicators] {
+        let rank: (String) -> Int = { core.firstIndex(of: $0.uppercased()) ?? core.count }
+        return list.enumerated().sorted { a, b in
+            let ra = rank(a.element.symbol), rb = rank(b.element.symbol)
+            return ra != rb ? ra < rb : a.offset < b.offset
+        }.map(\.element)
+    }
+
+    /// The Market view's selection: the persisted symbol if it still exists, else SPY, else QQQ, else the first.
+    public static func selected(_ list: [MarketIndicators], persisted: String?) -> MarketIndicators? {
+        let ordered = ordered(list)
+        if let p = persisted?.uppercased(), let hit = ordered.first(where: { $0.symbol.uppercased() == p }) { return hit }
+        return ordered.first { $0.symbol.uppercased() == defaultSymbol } ?? ordered.first
+    }
+
+    public static func isShadowExcluded(_ symbol: String) -> Bool {
+        shadowExcluded.contains(symbol.trimmingCharacters(in: .whitespaces).uppercased())
+    }
+}
+
 // MARK: - Positions (read-only monitors)
 
 public enum PositionSide: String, Codable, Sendable, Equatable { case long, short }
@@ -268,6 +320,19 @@ public struct ShadowStrategy: Codable, Sendable, Identifiable, Equatable {
 }
 
 public enum ShadowLeaderboard {
+    /// Shadow strategies run only on SPY and QQQ. Drops `orb:vix`-style ids, VIX-named strategies and VIX trades.
+    public static func spyQqqOnly(_ strategies: [ShadowStrategy]) -> [ShadowStrategy] {
+        strategies.compactMap { s in
+            let tokens = (s.id + " " + s.name).uppercased()
+                .split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "^" && $0 != "$" }).map(String.init)
+            if tokens.contains(where: MarketSymbols.isShadowExcluded) { return nil }
+            var out = s
+            out.trades = s.trades.filter { !MarketSymbols.isShadowExcluded($0.symbol) }
+            if !s.trades.isEmpty && out.trades.isEmpty { return nil }
+            return out
+        }
+    }
+
     /// Best virtual P&L first; ties go to the higher win rate, then the smaller drawdown.
     public static func ranked(_ strategies: [ShadowStrategy]) -> [ShadowStrategy] {
         strategies.sorted {
@@ -357,6 +422,8 @@ public struct MissionControlSnapshot: Sendable, Equatable {
     public var shadow: [ShadowStrategy]
     public var headlines: [NewsHeadline]
     public var packets: [EventPacket]
+    /// GET /api/focus. Empty until the watcher or Brokerage Manager posts.
+    public var focus: FocusFeed = .empty
     public var fetchedAt: Date
 
     public init(heartbeats: [MachineHeartbeat] = [], indicators: [MarketIndicators] = [], positions: [PositionMonitor] = [],

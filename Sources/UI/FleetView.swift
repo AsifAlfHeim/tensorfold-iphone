@@ -71,9 +71,12 @@ struct MachineCard: View {
                     gauge("GPU", gpu / 100, "\(Int(gpu))%", gpu > 90 ? Alena.red : Alena.violet)
                 }
                 gauge("RAM", hb.ramPercent / 100, ramText(hb), hb.ramPercent > 90 ? Alena.red : Alena.cyan)
-                // Temp only when the machine reports a sensor; never a fake 0°C.
+                // Temp: a gauge when the sensor reports, otherwise an honest "—". Never a fake 0°C.
                 if let t = hb.tempC {
-                    gauge("Temp", min(1, t / 100), "\(Int(t))°C", t > 80 ? Alena.red : (t > 68 ? Alena.amber : Alena.green))
+                    gauge("Temp", min(1, max(0, t / 100)), hb.tempText, t > 80 ? Alena.red : (t > 68 ? Alena.amber : Alena.green))
+                } else {
+                    MetricRow(label: "Temp", value: hb.tempText, color: Alena.textDim)
+                        .accessibilityIdentifier("alena.fleet.temp.\(entry.id.rawValue)")
                 }
                 if let up = hb.uptimeText {
                     MetricRow(label: "Uptime", value: up, color: Alena.textMuted)
@@ -98,11 +101,15 @@ struct MachineCard: View {
     }
 
     @ViewBuilder private func badges(_ hb: MachineHeartbeat) -> some View {
-        if hb.gamingMode || hb.powerText != nil {
+        if hb.gamingMode || hb.powerText != nil || hb.thermalState?.isElevated == true {
             HStack(spacing: 6) {
                 if hb.gamingMode {
                     Badge(text: "GAMING.flag", color: Alena.violet, filled: true)
                         .accessibilityLabel("GAMING.flag set")
+                }
+                if let th = hb.thermalState, th.isElevated {
+                    Badge(text: "Thermal \(th.label)", color: th == .fair ? Alena.amber : Alena.red, filled: th == .critical)
+                        .accessibilityLabel("Thermal state \(th.label)")
                 }
                 if let p = hb.powerText {
                     let onBattery = p.hasPrefix("Battery")

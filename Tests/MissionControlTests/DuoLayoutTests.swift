@@ -57,6 +57,7 @@ final class DuoLayoutTests: XCTestCase {
     func testNavigationStateCodableToleratesUnknownTabKeys() throws {
         let json = #"{"tab":"news","symbol":"SPY","scrollAnchors":{"news":"packets","bogus":"x"}}"#
         let s = try JSONDecoder().decode(NavigationState.self, from: Data(json.utf8))
-        XCTAssertEqual(s.tab, .news); XCTAssertEqual(s.scrollAnchors, [.news: "packets"])
+        // Legacy "news" tab now opens Focus on its News segment.
+        XCTAssertEqual(s.tab, .focus); XCTAssertEqual(s.focusPane, .news); XCTAssertEqual(s.scrollAnchors, [.news: "packets"])
     }
 }

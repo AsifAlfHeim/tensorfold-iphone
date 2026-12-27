@@ -6,17 +6,24 @@ struct PortfolioView: View {
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var layout: LayoutCoordinator
 
+    @EnvironmentObject private var ui: UIState
+
     var body: some View {
         let hub = store.portfolio
+        let positions = store.snapshot.positions
         TabScroll(tab: .portfolio) {
+            // Live positions come from /api/positions and show even before the MCP account syncs.
+            liveRiskBar(positions: positions, hub: hub).id("live")
             if hub.isLive, let account = hub.account {
                 AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
                     accountCard(account)
                     if let risk = hub.risk { riskCard(risk) }
                 }.id("overview")
-                tradeLog(hub.trades).id("trades")
+                sessionRecap(hub: hub, positions: positions).id("recap")
+                tradeFeed(hub.trades).id("trades")
                 AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
                     strategyCatalog(hub.strategies)
+                    strategyStats(hub.trades)
                     if let rvs = hub.realVsShadow { realVsShadowCard(rvs) }
                 }.id("strategies")
                 scorecard(hub.predictionScorecard).id("scorecard")
@@ -24,6 +31,94 @@ struct PortfolioView: View {
                 awaitingSync.id("awaiting")
             }
         }
+    }
+
+    // MARK: Live positions & risk bar
+
+    private func liveRiskBar(positions: [PositionMonitor], hub: PortfolioHub) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(text: "Open positions & risk", trailing: positions.isEmpty ? nil : "\(positions.count) open")
+            CloseoutBanner(hasOpenPositions: !positions.isEmpty)
+            if positions.isEmpty {
+                Text("Flat: no open positions.").font(.footnote).foregroundStyle(Alena.textDim)
+                    .accessibilityIdentifier("alena.portfolio.flat")
+            } else {
+                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
+                    ForEach(positions) { LivePositionRow(position: $0) }
+                }
+                if let r = hub.risk, r.maxRiskPerTradeUSD > 0 {
+                    let open = positions.reduce(0) { $0 + $1.initialRiskUSD }
+                    meter("Open risk vs \(Self.pct(r.maxRiskPerTradePct)) max", "\(Self.usd(open)) / \(Self.usd(r.maxRiskPerTradeUSD))",
+                          open / r.maxRiskPerTradeUSD, open > r.maxRiskPerTradeUSD ? Alena.red : (open / r.maxRiskPerTradeUSD > 0.8 ? Alena.amber : Alena.green))
+                }
+            }
+        }
+        .alenaCard()
+        .accessibilityIdentifier("alena.portfolio.live")
+    }
+
+    // MARK: Session recap & rule adherence
+
+    private func sessionRecap(hub: PortfolioHub, positions: [PositionMonitor]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "Session recap & rules")
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                let status = CloseoutClock.status(at: ctx.date)
+                let flat = positions.isEmpty
+                HStack(spacing: 6) {
+                    switch status {
+                    case .countingDown: Badge(text: flat ? "Flat" : "In trade", color: flat ? Alena.green : Alena.cyan)
+                    case .pastCloseout, .closed: Badge(text: flat ? "Flat by EOD ✓" : "Not flat after 3:15", color: flat ? Alena.green : Alena.red, filled: !flat)
+                    }
+                    if let r = hub.risk {
+                        Badge(text: "Trades \(r.dailyTradesCount)/\(r.dailyTradesLimit)", color: r.tradesExhausted ? Alena.amber : Alena.cyan)
+                        Badge(text: r.lossCapBreached ? "Loss cap hit" : "Loss cap OK", color: r.lossCapBreached ? Alena.red : Alena.green)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            if let r = hub.risk {
+                meter("Daily loss-cap headroom (\(Self.pct(r.dailyLossCapPct)))",
+                      "\(Self.usd(max(0, r.dailyLossCapUSD - r.dailyDrawdownUSD))) left", 1 - r.dailyLossUsedPct / 100,
+                      r.lossCapBreached ? Alena.red : (r.dailyLossUsedPct >= 75 ? Alena.amber : Alena.green))
+                meter("Trade-count headroom", "\(max(0, r.dailyTradesLimit - r.dailyTradesCount)) left",
+                      r.dailyTradesLimit > 0 ? 1 - Double(r.dailyTradesCount) / Double(r.dailyTradesLimit) : 0,
+                      r.tradesExhausted ? Alena.red : Alena.cyan)
+                let l = r.preservationLadder
+                Text("Preservation ladder: \(Self.usd(l.currentEquity)) → $1,000 → $5,000")
+                    .font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Meter(value: l.progressTo5000Pct / 100, color: Alena.violet)
+            } else {
+                Text("Risk meters appear once the MCP reports them.").font(.footnote).foregroundStyle(Alena.textDim)
+            }
+        }
+        .alenaCard()
+        .accessibilityIdentifier("alena.portfolio.recap")
+    }
+
+    // MARK: Per-strategy stats
+
+    private func strategyStats(_ trades: [PortfolioTrade]) -> some View {
+        let stats = TradeFeed.stats(trades)
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "Per-strategy results")
+            if stats.isEmpty { Text("No closed trades yet").font(.footnote).foregroundStyle(Alena.textDim) }
+            ForEach(stats) { s in
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(s.strategy).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.8)
+                        Text("\(s.closed) closed · \(s.winRatePct.map { "\(Self.pct($0.rounded())) win" } ?? "win rate —")")
+                            .font(.caption).foregroundStyle(Alena.textMuted)
+                    }
+                    Spacer(minLength: 8)
+                    Text(Fmt.money(s.netPnL)).font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit())
+                        .foregroundStyle(pnlColor(s.netPnL)).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .alenaCard()
     }
 
     // MARK: Unsynced
@@ -91,18 +186,36 @@ struct PortfolioView: View {
 
     // MARK: Trade log
 
-    private func tradeLog(_ trades: [PortfolioTrade]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "Trade log", trailing: "\(trades.count)")
+    private func tradeFeed(_ all: [PortfolioTrade]) -> some View {
+        let filter = TradeFeed.Filter(rawValue: ui.tradeFilter.rawValue) ?? .all
+        let strategies = TradeFeed.strategies(all)
+        let strategy = ui.tradeStrategy.flatMap { strategies.contains($0) ? $0 : nil }
+        let trades = TradeFeed.filtered(all, filter, strategy: strategy)
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "Brokerage Manager trade & decision feed", trailing: "\(trades.count)")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(TradeFeedFilter.allCases) { f in
+                        pill(f.title, selected: ui.tradeFilter == f) { ui.tradeFilter = f }
+                            .accessibilityIdentifier("alena.portfolio.filter.\(f.rawValue)")
+                    }
+                    if !strategies.isEmpty {
+                        Rectangle().fill(Alena.hairline).frame(width: 1, height: 24)
+                        ForEach(strategies, id: \.self) { name in
+                            pill(name, selected: strategy == name) { ui.tradeStrategy = strategy == name ? nil : name }
+                        }
+                    }
+                }
+            }
             if trades.isEmpty {
-                Text("No trades recorded").font(.footnote).foregroundStyle(Alena.textDim)
+                Text(all.isEmpty ? "No trades recorded today" : "No trades match this filter").font(.footnote).foregroundStyle(Alena.textDim)
             }
             ForEach(trades) { t in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(t.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
                         if let side = t.side { Badge(text: side, color: side == "short" ? Alena.red : Alena.green) }
-                        if let o = t.outcome { Badge(text: o, color: outcomeColor(o)) }
+                        Badge(text: t.normalizedOutcome, color: outcomeColor(t.normalizedOutcome))
                         Spacer(minLength: 8)
                         if let p = t.pnl {
                             Text(Fmt.money(p)).font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit())
@@ -235,6 +348,18 @@ struct PortfolioView: View {
 
     // MARK: Helpers
 
+    private func pill(_ text: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text).font(.caption.weight(.semibold)).lineLimit(1)
+                .foregroundStyle(selected ? Color.black : Alena.text)
+                .padding(.horizontal, 12).frame(minHeight: 36)
+                .background(Capsule().fill(selected ? Alena.cyan : Alena.cardRaised))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func meter(_ name: String, _ text: String, _ v: Double, _ c: Color) -> some View {
         VStack(spacing: 4) {
             HStack { Text(name).font(.caption).foregroundStyle(Alena.textMuted).lineLimit(1); Spacer(minLength: 8)
@@ -243,6 +368,8 @@ struct PortfolioView: View {
             Meter(value: v, color: c)
         }
     }
+
+    static func usdOrDash(_ v: Double?) -> String { v.map(usd) ?? "—" }
 
     static func usd(_ v: Double) -> String {
         let f = NumberFormatter()
@@ -253,5 +380,94 @@ struct PortfolioView: View {
 
     static func pct(_ v: Double) -> String {
         v == v.rounded() ? "\(Int(v))%" : String(format: "%.1f%%", v)
+    }
+}
+
+/// Live ticking 3:15 PM ET flat-closeout countdown (America/New_York), or next-session status after hours.
+struct CloseoutBanner: View {
+    let hasOpenPositions: Bool
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let status = CloseoutClock.status(at: ctx.date)
+            let color: Color = {
+                switch status {
+                case .countingDown(let r): return r < 15 * 60 ? (hasOpenPositions ? Alena.red : Alena.amber) : Alena.cyan
+                case .pastCloseout: return hasOpenPositions ? Alena.red : Alena.green
+                case .closed: return Alena.textMuted
+                }
+            }()
+            HStack(spacing: 8) {
+                Image(systemName: "clock.badge.exclamationmark").foregroundStyle(color)
+                Text(CloseoutClock.label(at: ctx.date))
+                    .font(.system(.footnote, design: .monospaced).weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(color.opacity(0.14)))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("alena.portfolio.closeout")
+    }
+}
+
+/// One live position: entry vs last, unrealized $/%, stop→target progress, house-money scale-out marker.
+struct LivePositionRow: View {
+    let position: PositionMonitor
+    var body: some View {
+        let p = position
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(p.symbol).font(.headline).foregroundStyle(Alena.text)
+                Badge(text: p.side.rawValue, color: p.side == .long ? Alena.green : Alena.red)
+                if p.isHouseMoney { Badge(text: "House money", color: Alena.green, filled: true) }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(p.lastIsLive ? Fmt.money(p.unrealizedPnL) : "—")
+                        .font(.system(.headline, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(p.lastIsLive ? pnlColor(p.unrealizedPnL) : Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(p.unrealizedPct.map { String(format: "%+.2f%%", $0) } ?? "—")
+                        .font(.system(.caption, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(p.unrealizedPct.map(pnlColor) ?? Alena.textDim)
+                }
+            }
+            HStack {
+                Text("Entry \(Fmt.price(p.entry))")
+                Spacer()
+                Text("Last \(p.lastIsLive ? Fmt.price(p.last) : "—")")
+            }
+            .font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(LinearGradient(colors: [Alena.red.opacity(0.5), Alena.amber.opacity(0.4), Alena.green.opacity(0.5)],
+                                                  startPoint: .leading, endPoint: .trailing))
+                    // Entry tick and 1R scale-out tick.
+                    let span = (p.target - p.stop)
+                    if span != 0 {
+                        let entryX = min(1, max(0, (p.entry - p.stop) / span))
+                        Rectangle().fill(Alena.text).frame(width: 2).offset(x: g.size.width * entryX - 1)
+                    }
+                    if p.lastIsLive {
+                        Circle().fill(Alena.text).frame(width: 12, height: 12)
+                            .offset(x: g.size.width * p.progress - 6)
+                    }
+                }
+            }
+            .frame(height: 12)
+            .accessibilityLabel("Progress from stop to target \(Int(p.progress * 100)) percent")
+            HStack {
+                Text("Stop \(Fmt.price(p.stop))").foregroundStyle(Alena.red)
+                Spacer()
+                Text(p.lastIsLive ? String(format: "%+.2fR", p.rMultiple) : "—").foregroundStyle(Alena.text)
+                Spacer()
+                Text("Target \(Fmt.price(p.target))").foregroundStyle(Alena.green)
+            }
+            .font(.system(.caption, design: .monospaced).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(p.isHouseMoney ? "≥ 1R: scale out, stop to breakeven (house money)" : "Scale-out at +1R")
+                .font(.caption2).foregroundStyle(p.isHouseMoney ? Alena.green : Alena.textDim)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Alena.cardRaised))
+        .accessibilityElement(children: .combine)
     }
 }

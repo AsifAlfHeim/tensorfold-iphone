@@ -39,13 +39,26 @@ public enum DuoPosture: String, Sendable, CaseIterable, Equatable {
 }
 
 public enum MissionControlTab: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
-    case fleet, market, portfolio, shadow, news, settings
+    /// The five tab-bar tabs come first, in bar order. `news` lives inside Focus (segmented control) and `settings`
+    /// behind the header gear, so the TabView never grows past five items and iOS never shows "More".
+    case portfolio, focus, market, shadow, fleet, news, settings
     public var id: String { rawValue }
+
+    /// Exactly what the TabView / rail / tabletop dock render. Never more than 5 (iOS overflows into "More" at 6).
+    public static let primary: [MissionControlTab] = [.portfolio, .focus, .market, .shadow, .fleet]
+    public static let maxTabBarItems = 5
+    public var isPrimary: Bool { Self.primary.contains(self) }
+    /// The bar tab that hosts this destination (News -> Focus, Settings -> stays on the current tab via a sheet).
+    public var hostTab: MissionControlTab {
+        switch self { case .news: return .focus; case .settings: return .portfolio; default: return self }
+    }
+
     public var title: String {
         switch self {
         case .fleet: return "Fleet"
         case .market: return "Market"
         case .portfolio: return "Portfolio"
+        case .focus: return "Focus"
         case .shadow: return "Shadow"
         case .news: return "News"
         case .settings: return "Settings"
@@ -53,33 +66,51 @@ public enum MissionControlTab: String, Codable, Sendable, CaseIterable, Identifi
     }
     public var systemImage: String {
         switch self {
-        case .fleet: return "server.rack"
+        case .fleet: return "desktopcomputer"
         case .market: return "chart.xyaxis.line"
-        case .portfolio: return "briefcase"
-        case .shadow: return "square.stack.3d.up"
+        case .portfolio: return "briefcase.fill"
+        case .focus: return "scope"
+        case .shadow: return "waveform.path.ecg"
         case .news: return "newspaper"
         case .settings: return "gearshape"
         }
     }
 }
 
+/// The segmented control at the top of the Focus tab.
+public enum FocusPane: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
+    case focus, news
+    public var id: String { rawValue }
+    public var title: String { self == .focus ? "Focus" : "News" }
+}
+
 /// Everything the user would be annoyed to lose on a fold, unfold or rotation. It lives above the layout switch,
 /// so a posture change swaps the container but never touches this.
 public struct NavigationState: Codable, Sendable, Equatable {
-    public var tab: MissionControlTab = .fleet
+    public var tab: MissionControlTab = .portfolio
     public var symbol: String?
+    /// Focus | News segment inside the Focus tab; survives fold/unfold/rotate with everything else here.
+    public var focusPane: FocusPane = .focus
     /// Last visible section id per tab.
     public var scrollAnchors: [MissionControlTab: String] = [:]
 
-    public init(tab: MissionControlTab = .fleet, symbol: String? = nil, scrollAnchors: [MissionControlTab: String] = [:]) {
-        self.tab = tab; self.symbol = symbol; self.scrollAnchors = scrollAnchors
+    public init(tab: MissionControlTab = .portfolio, symbol: String? = nil, focusPane: FocusPane = .focus,
+                scrollAnchors: [MissionControlTab: String] = [:]) {
+        // A non-bar destination maps onto the bar tab that hosts it, so the selection is always one of the 5 tabs.
+        self.tab = tab.isPrimary ? tab : tab.hostTab
+        self.focusPane = tab == .news ? .news : focusPane
+        self.symbol = symbol; self.scrollAnchors = scrollAnchors
     }
 
     // Codable can't key a dictionary by an enum as a JSON object, so persist it with raw-string keys.
-    private enum CodingKeys: String, CodingKey { case tab, symbol, scrollAnchors }
+    private enum CodingKeys: String, CodingKey { case tab, symbol, focusPane, scrollAnchors }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        tab = try c.decodeIfPresent(MissionControlTab.self, forKey: .tab) ?? .fleet
+        // Older builds persisted `news`/`settings` (or an unknown raw value) as the tab; map them onto the 5-tab bar.
+        let raw0 = (try? c.decodeIfPresent(String.self, forKey: .tab)) ?? nil
+        let decoded = raw0.flatMap(MissionControlTab.init(rawValue:)) ?? .portfolio
+        tab = decoded.isPrimary ? decoded : decoded.hostTab
+        focusPane = (try? c.decodeIfPresent(FocusPane.self, forKey: .focusPane)) ?? nil ?? (decoded == .news ? .news : .focus)
         symbol = try c.decodeIfPresent(String.self, forKey: .symbol)
         let raw = try c.decodeIfPresent([String: String].self, forKey: .scrollAnchors) ?? [:]
         scrollAnchors = Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in MissionControlTab(rawValue: k).map { ($0, v) } })
@@ -88,6 +119,7 @@ public struct NavigationState: Codable, Sendable, Equatable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(tab, forKey: .tab)
         try c.encodeIfPresent(symbol, forKey: .symbol)
+        try c.encode(focusPane, forKey: .focusPane)
         try c.encode(Dictionary(uniqueKeysWithValues: scrollAnchors.map { ($0.key.rawValue, $0.value) }), forKey: .scrollAnchors)
     }
 }
@@ -112,6 +144,13 @@ public final class LayoutCoordinator: ObservableObject {
         let p = DuoPosture.resolve(size: size, halfFolded: halfFolded)
         guard p != posture else { return }
         posture = p; postureChanges += 1
+    }
+
+    /// Selects a destination. `news` opens the Focus tab on its News segment; `settings` is a sheet, not a tab.
+    public func select(_ tab: MissionControlTab) {
+        if tab == .news { nav.focusPane = .news; nav.tab = .focus; return }
+        guard tab.isPrimary else { return }
+        nav.tab = tab
     }
 
     public func scrollAnchor(for tab: MissionControlTab) -> String? { nav.scrollAnchors[tab] }

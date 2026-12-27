@@ -1,5 +1,10 @@
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 @testable import MissionControl
 
 /// Fails every request with a URLError, like a phone with no network.
@@ -182,7 +187,7 @@ final class DuoLayoutAuditTests: XCTestCase {
     }
 
     func testTabsTitlesAndIcons() {
-        XCTAssertEqual(MissionControlTab.allCases.map(\.title), ["Fleet", "Market", "Portfolio", "Shadow", "News", "Settings"])
+        XCTAssertEqual(MissionControlTab.primary.map(\.title), ["Portfolio", "Focus", "Market", "Shadow", "Fleet"])
         XCTAssertTrue(MissionControlTab.allCases.allSatisfy { !$0.systemImage.isEmpty && $0.id == $0.rawValue })
     }
 }

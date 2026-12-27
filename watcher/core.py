@@ -120,12 +120,21 @@ def intraday_regime(price, vwap, ema9, ema20, atr, rvol):
         return 'trend_down'
     return 'calm_range'
 
+SHADOW_SYMBOLS = ('SPY', 'QQQ')  # paper strategies run on these only; VIX is never traded
+
+
+def shadow_allowed(symbol):
+    return str(symbol or '').upper() in SHADOW_SYMBOLS
+
+
 class Shadow:
     def __init__(self):
         self.states = {}
         self.previous = {}
 
     def update(self, s):
+        if not shadow_allowed(s.get('symbol')):
+            return []
         old = self.previous.get(s['symbol'], s)
         signals = {'orb': s['orb_ready'] and s['orb_high'] is not None and s['price']>s['orb_high'],
                    'vwap': s['price']>s['vwap'], 'ema': s['ema9']>s['ema20']}

@@ -151,4 +151,26 @@ public struct DemoMissionControlService: MissionControlService {
                                     scoredBy: "deepseek", predictedMovePct: -0.6, direction: "down"),
             ])
     }
+
+    public func focus() async throws -> FocusFeed {
+        let now = clock()
+        let m = try await market()
+        func px(_ sym: String) -> Double? { m.first { $0.symbol == sym }?.price }
+        func chg(_ sym: String, _ base: Double) -> Double? { px(sym).map { ($0 - base) / base * 100 } }
+        return FocusFeed(items: [
+            FocusItem(symbol: "SPY", price: px("SPY"), changePct: chg("SPY", 609.10), catalyst: "CPI cooler than expected; futures bid into the open.",
+                      predictedDirection: .bullish, confidence: 68, dayTypeFit: .trendCatalyst,
+                      levels: FocusLevels(vwap: 611.10, orbHigh: 613.20, orbLow: 610.80, support: 609.50, resistance: 615.00),
+                      playbookStrategy: "ORB", source: .brokerageManager, notes: "Long only above ORB H with VWAP holding.",
+                      updatedAt: now.addingTimeInterval(-120)),
+            FocusItem(symbol: "QQQ", price: px("QQQ"), changePct: chg("QQQ", 536.20), catalyst: "Mega-cap tech leading; semis strong.",
+                      predictedDirection: .bullish, confidence: 0.61, dayTypeFit: .mixed,
+                      levels: FocusLevels(vwap: 537.90, orbHigh: 540.10, orbLow: 536.80, support: nil, resistance: 542.00),
+                      playbookStrategy: "EMA 9/20 Trend", source: .watcher, notes: "", updatedAt: now.addingTimeInterval(-300)),
+            FocusItem(symbol: "NVDA", price: px("NVDA"), changePct: chg("NVDA", 189.40), catalyst: "Export-rule headline; two-way tape.",
+                      predictedDirection: .volatile, confidence: nil, dayTypeFit: .calmRange,
+                      levels: FocusLevels(vwap: 187.60), playbookStrategy: "VWAP Reclaim", source: .watcher,
+                      notes: "Watch only; no shadow strategy on single names.", updatedAt: now.addingTimeInterval(-900)),
+        ], updatedAt: now)
+    }
 }
