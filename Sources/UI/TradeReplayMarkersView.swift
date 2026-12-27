@@ -73,9 +73,6 @@ struct TradeMarkerChip: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("alena.market.tradeMarker.\(marker.kind.rawValue)")
-        .popover(isPresented: Binding(get: { isOn }, set: { if !$0 && isOn { selected = nil } })) {
-            TradeMarkerDetail(marker: marker).presentationCompactAdaptation(.popover)
-        }
     }
 }
 

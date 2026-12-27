@@ -92,6 +92,14 @@ final class AlenaUITests: XCTestCase {
         if pop.exists {
             pop.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.08)).tap()
         }
+        // Compact layouts present confluence as a sheet. Swipe the grabber down if it is still up.
+        let grabber = app.buttons["SheetGrabber"].firstMatch
+        if grabber.exists {
+            grabber.swipeDown()
+        }
+        if app.descendants(matching: .any)["alena.confluence.detail"].firstMatch.exists {
+            app.swipeDown(velocity: .fast)
+        }
         let other = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         if other.otherElements["ActivityListView"].exists { app.swipeDown(velocity: .fast) }
     }
@@ -550,7 +558,7 @@ final class AlenaUITests: XCTestCase {
         XCTAssertTrue(find("alena.market.chart", timeout: 8).exists)
         let markers = scrollIntoView("alena.market.tradeMarkers.toggle", maxSwipes: 4)
         XCTAssertTrue(markers.exists, "Trade Markers pill missing on 5m chart")
-        let entry = find("alena.market.tradeMarker.entry", timeout: 3)
+        let entry = scrollIntoView("alena.market.tradeMarker.entry", maxSwipes: 6)
         if entry.exists {
             if entry.isHittable { entry.tap() }
             else { entry.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
@@ -567,10 +575,22 @@ final class AlenaUITests: XCTestCase {
         dismissSheets(); assertAlive()
         if app.otherElements["PopoverDismissRegion"].exists { dismissSheets() }
 
-        var chain = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'alena.optionsChain.open.'")).firstMatch
-        if !chain.exists || !chain.isHittable { chain = scrollIntoView("alena.optionsChain.open.SPY", maxSwipes: 8) }
+        dismissSheets()
+        var chain = scrollIntoView("alena.optionsChain.open.SPY", maxSwipes: 10)
         XCTAssertTrue(chain.waitForExistence(timeout: 5), "Options chain launcher missing")
-        chain.tap()
+        if chain.isHittable { chain.tap() }
+        else {
+            let f = chain.frame
+            let win = app.windows.firstMatch.frame
+            if f.width > 1 && win.intersects(f) {
+                chain.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            } else {
+                app.swipeUp()
+                chain = scrollIntoView("alena.optionsChain.open.SPY", maxSwipes: 4)
+                if chain.isHittable { chain.tap() }
+                else { chain.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+            }
+        }
         XCTAssertTrue(find("alena.optionsChain.table", timeout: 6).exists, "Chain table missing")
         XCTAssertTrue(find("alena.optionsChain.expiries", timeout: 3).exists, "Expiry pills missing")
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'alena.optionsChain.row.call.'")).element(boundBy: 6)
