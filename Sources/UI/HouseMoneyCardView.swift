@@ -6,7 +6,7 @@ import SwiftUI
 struct HouseMoneyCardView: View {
     let symbol: String
     let base: HouseMoneyScaleOut
-    var title: String = "House-Money Scale-Out"
+    var title: String = "House-Money"
     @State private var trim: Int?
 
     private var calc: HouseMoneyScaleOut { trim.map { base.withTrim($0) } ?? base }

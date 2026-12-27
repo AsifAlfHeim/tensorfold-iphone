@@ -200,10 +200,10 @@ final class AlenaUITests: XCTestCase {
 
         let payoff = scrollIntoView("alena.options.payoff")
         XCTAssertTrue(payoff.exists, "Options payoff lab missing")
-        let whatIf = scrollTo("alena.options.payoff.mode.whatif", maxSwipes: 3)
+        let whatIf = scrollIntoView("alena.options.payoff.mode.whatif", maxSwipes: 6)
         if whatIf.exists {
             if !whatIf.isHittable { app.swipeUp() }
-            if whatIf.isHittable { whatIf.tap(); assertAlive() }
+            whatIf.tap(); assertAlive()
         }
         for p in ["IronCondor", "0DTECall", "CallDebit", "BullPut"] {
             let chip = scrollTo("alena.options.payoff.preset.\(p)", maxSwipes: 4)
