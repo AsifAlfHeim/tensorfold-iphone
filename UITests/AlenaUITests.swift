@@ -242,6 +242,66 @@ final class AlenaUITests: XCTestCase {
         assertAlive()
     }
 
+    // MARK: Round 3: ticker detail, daily briefs, daily control
+
+    func testRound3TickerDetail() throws {
+        openTab("alena.tab.market", "Market")
+        let open = scrollIntoView("alena.market.detail.SPY", maxSwipes: 4)
+        XCTAssertTrue(open.exists, "SPY ticker detail entry missing on Market")
+        open.tap()
+        let detail = find("ticker.detail.view", timeout: 8)
+        XCTAssertTrue(detail.exists, "TickerDetailView did not open")
+        XCTAssertTrue(find("ticker.detail.header", timeout: 4).exists, "Ticker header missing")
+        XCTAssertTrue(find("ticker.detail.watchlist", timeout: 2).exists, "Watchlist button missing")
+        XCTAssertTrue(scrollTo("ticker.detail.stats", maxSwipes: 4).exists, "Day stats missing")
+        assertAlive()
+        snapshot("round3-ticker-detail")
+        XCTAssertTrue(scrollTo("ticker.detail.news", maxSwipes: 8).exists, "News section missing")
+        XCTAssertTrue(scrollTo("ticker.detail.shadow", maxSwipes: 8).exists, "Shadow section missing")
+        let done = find("ticker.detail.done", timeout: 2)
+        if done.exists && done.isHittable { done.tap() } else { app.swipeDown(velocity: .fast) }
+        assertAlive()
+    }
+
+    func testRound3DailyBriefsAndControl() throws {
+        openTab("alena.tab.focus", "Focus")
+        let focusSeg = find("alena.focus.segment.focus", timeout: 2)
+        if focusSeg.exists && focusSeg.isHittable { focusSeg.tap() }
+
+        let control = scrollIntoView("daily.control.card", maxSwipes: 6)
+        XCTAssertTrue(control.exists, "Daily control panel missing")
+        let pause = find("control.pause.toggle", timeout: 3)
+        XCTAssertTrue(pause.exists, "Pause toggle missing")
+        if pause.isHittable {
+            let target = pause.switches.firstMatch.exists ? pause.switches.firstMatch : pause
+            target.tap(); assertAlive()
+        }
+        let picker = find("control.risk.picker", timeout: 3)
+        XCTAssertTrue(picker.exists, "Risk picker missing")
+        let aggressive = picker.buttons["Aggressive"].exists ? picker.buttons["Aggressive"] : app.buttons["Aggressive"]
+        if aggressive.waitForExistence(timeout: 2) && aggressive.isHittable { aggressive.tap(); assertAlive() }
+        XCTAssertTrue(find("control.note.field", timeout: 2).exists, "Note field missing")
+        let reroll = scrollIntoView("control.reroll.button", maxSwipes: 3)
+        XCTAssertTrue(reroll.exists, "Reroll button missing")
+        if reroll.isHittable { reroll.tap(); assertAlive() }
+        XCTAssertTrue(find("control.reroll.status", timeout: 5).exists, "Reroll confirmation timestamp missing")
+        snapshot("round3-daily-control")
+
+        let briefs = scrollIntoView("daily.briefs.card", maxSwipes: 6)
+        XCTAssertTrue(briefs.exists, "Daily briefs missing")
+        XCTAssertTrue(scrollTo("daily.briefs.premarket", maxSwipes: 3).exists, "Pre-market game plan missing in demo")
+        snapshot("round3-daily-briefs")
+        XCTAssertTrue(scrollTo("daily.briefs.postclose", maxSwipes: 6).exists, "Post-close replay missing in demo")
+        let chip = scrollTo("ticker.chip.SPY", maxSwipes: 3)
+        if chip.exists && chip.isHittable {
+            chip.tap()
+            XCTAssertTrue(find("ticker.detail.view", timeout: 8).exists, "Focus chip did not open ticker detail")
+            let done = find("ticker.detail.done", timeout: 2)
+            if done.exists && done.isHittable { done.tap() }
+        }
+        assertAlive()
+    }
+
     // MARK: Tests
 
     func testTabAndButtonSweep() throws {

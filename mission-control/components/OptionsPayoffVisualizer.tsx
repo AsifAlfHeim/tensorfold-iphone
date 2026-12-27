@@ -10,7 +10,7 @@ type Model = { key: string; title: string; underlying: string; legs: PayoffLeg[]
 const legIv = (legs: PayoffLeg[]) => legs.find((l) => l.iv)?.iv ?? null;
 
 /** OptionStrat / thinkorswim-style payoff visualizer with T+0 curve, heatmap and What-If preview mode. */
-export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPositions = [], initialMarket = [] }: { initialPositions?: Row[]; initialOpenPositions?: Row[]; initialMarket?: Row[] }) {
+export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPositions = [], initialMarket = [], symbol }: { initialPositions?: Row[]; initialOpenPositions?: Row[]; initialMarket?: Row[]; symbol?: string }) {
   const [positions, setPositions] = useState(initialPositions);
   const [openPositions, setOpenPositions] = useState(initialOpenPositions);
   const [market, setMarket] = useState(initialMarket);
@@ -43,7 +43,7 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
     const legs = legsFromPosition(p);
     return { key: `${p.symbol}:${i}`, title: String(p.strategy_name ?? p.symbol ?? "Option"), underlying: underlyingOf(p), legs, dte: Number(p.dte ?? 0),
       iv: legIv(legs) ?? (p.iv ? Number(p.iv) : null), net: p.net_debit_credit === null || p.net_debit_credit === undefined ? null : Number(p.net_debit_credit), netType: p.net_type ? String(p.net_type) : null, preview: false };
-  }).filter((m) => m.legs.length), [positions, openPositions]);
+  }).filter((m) => m.legs.length && (!symbol || m.underlying === symbol)), [positions, openPositions, symbol]);
   const presets = useMemo(() => whatIfPresets(px.get("SPY"), px.get("QQQ"), vix), [px, vix]);
   const preset: WhatIfPreset = presets.find((p) => p.id === presetId) ?? presets[0];
   useEffect(() => { setEdit({ legs: preset.legs.map((l) => ({ ...l })), dte: preset.dte, iv: preset.iv, qty: 1 }); }, [presetId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -81,6 +81,7 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
   const fmtY = (v: number) => (mode === "pct" ? `${v.toFixed(0)}%` : usd(v).replace(".00", ""));
   const setLeg = (i: number, patch: Partial<PayoffLeg>) => setEdit((e) => e && { ...e, legs: e.legs.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
 
+  if (symbol && !live.length) return null; // ticker pages only show real positions, never the What-If preview
   return (
     <section className="card" id="payoff"><h2>Options Payoff · Expiration &amp; T+0</h2>
       <div className="row" style={{ flexWrap: "wrap" }}>

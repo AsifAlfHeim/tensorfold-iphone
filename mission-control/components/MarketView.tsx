@@ -3,6 +3,7 @@ import { useState } from "react";
 import { activeOptionStrategies, underlyingOf } from "@/lib/options";
 import { CORE_SYMBOLS, isCoreSymbol, normalizeTicker, watchlistSymbols } from "@/lib/watchlist";
 import { OptionStrategies } from "./OptionStrategies";
+import { TickerLink } from "./TickerLink";
 import { MarketChart } from "./MarketChart";
 import { ago, n, pnlCls, type Row } from "./format";
 
@@ -50,6 +51,7 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
       <div className="seg">{list.map((s) => (
         <span key={s} style={{ display: "inline-flex" }}>
           <button className={s === sel ? "on" : ""} onClick={() => setSel(s)}>{s}</button>
+          <TickerLink symbol={s} className="chip tchip wl-info"><span aria-label={`Open ${s} info page`} title={`Open ${s} info page`}>↗</span></TickerLink>
           {!isCoreSymbol(s) && <button aria-label={`Remove ${s}`} title={`Remove ${s}`} disabled={busy} onClick={() => void call("DELETE", s)}>×</button>}
         </span>))}
         <form onSubmit={add} style={{ display: "inline-flex", gap: 4 }}>
@@ -57,6 +59,8 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
           <button type="submit" disabled={busy || !input.trim()}>Add Ticker</button>
         </form></div>
       {err && <div className="down" role="alert">{err}</div>}
+      <div className="row small"><TickerLink symbol={sel}><b className="sym">{sel}</b></TickerLink>
+        <TickerLink symbol={sel} className="tlink dim">Open {sel} info page →</TickerLink></div>
       <MarketChart symbol={sel} />
       {!m ? <div className="dim small">No {sel} snapshot yet. Live indicators appear after the watcher&apos;s next quote.</div> : (
         <div className="statstrip sub">

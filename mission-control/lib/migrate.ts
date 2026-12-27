@@ -136,3 +136,25 @@ export const ensureMarketBarsSchema = () => run("market-bars", MARKET_BARS_DDL);
 export const ensurePortfolioHistorySchema = () => run("portfolio-history", PORTFOLIO_HISTORY_DDL);
 export const ensureDecisionsSchema = () => run("decisions", DECISIONS_DDL);
 export const _resetMigrations = () => memo.clear();
+
+export const DAILY_BRIEFS_DDL = [
+  `CREATE TABLE IF NOT EXISTS daily_briefs (
+    id BIGSERIAL PRIMARY KEY, brief_date DATE NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('pre_market', 'post_close')), title TEXT NOT NULL, regime TEXT,
+    summary TEXT NOT NULL DEFAULT '', bullets JSONB NOT NULL DEFAULT '[]'::jsonb,
+    focus_symbols JSONB NOT NULL DEFAULT '[]'::jsonb, metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+    lessons JSONB NOT NULL DEFAULT '[]'::jsonb, source TEXT NOT NULL DEFAULT 'brokerage_manager',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (brief_date, type))`,
+];
+
+export const DAILY_CONTROL_DDL = [
+  `CREATE TABLE IF NOT EXISTS daily_control (
+    trading_date DATE PRIMARY KEY, paused_new_entries BOOLEAN NOT NULL DEFAULT FALSE,
+    risk_preference TEXT NOT NULL DEFAULT 'standard' CHECK (risk_preference IN ('conservative', 'standard', 'aggressive')),
+    note TEXT, reroll_requested_at TIMESTAMPTZ, reroll_acknowledged_at TIMESTAMPTZ, updated_by TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+];
+
+export const ensureBriefsSchema = () => run("briefs", DAILY_BRIEFS_DDL);
+export const ensureControlSchema = () => run("control", DAILY_CONTROL_DDL);

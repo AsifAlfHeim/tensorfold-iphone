@@ -88,6 +88,14 @@ public protocol MissionControlService: Sendable {
     func decisions(symbol: String?, action: DecisionAction?, limit: Int) async throws -> DecisionsResponse
     /// GET /api/strategies/scorecard (Round 2). Older servers 404; the store then computes it locally.
     func fetchStrategyScorecard() async throws -> StrategyScorecardResponse
+    /// GET /api/ticker/<SYMBOL> (Round 3)
+    func fetchTickerDetail(symbol: String) async throws -> TickerDetailResponse
+    /// GET /api/briefs?limit= (Round 3)
+    func fetchBriefs(limit: Int) async throws -> BriefsResponse
+    /// GET /api/control[?date=] (Round 3)
+    func fetchDailyControl(date: String?) async throws -> DailyControlState
+    /// POST /api/control with a partial body (Round 3)
+    func updateDailyControl(_ update: DailyControlUpdate) async throws -> DailyControlState
 }
 
 public extension MissionControlService {
@@ -100,6 +108,10 @@ public extension MissionControlService {
     func portfolioHistory(range: EquityRange) async throws -> PortfolioHistoryResponse { throw MissionControlError.http(404) }
     func decisions(symbol: String?, action: DecisionAction?, limit: Int) async throws -> DecisionsResponse { throw MissionControlError.http(404) }
     func fetchStrategyScorecard() async throws -> StrategyScorecardResponse { throw MissionControlError.http(404) }
+    func fetchTickerDetail(symbol: String) async throws -> TickerDetailResponse { throw MissionControlError.http(404) }
+    func fetchBriefs(limit: Int) async throws -> BriefsResponse { throw MissionControlError.http(404) }
+    func fetchDailyControl(date: String?) async throws -> DailyControlState { throw MissionControlError.http(404) }
+    func updateDailyControl(_ update: DailyControlUpdate) async throws -> DailyControlState { throw MissionControlError.http(404) }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -363,6 +375,35 @@ public struct MissionControlClient: MissionControlService {
 
     public func fetchStrategyScorecard() async throws -> StrategyScorecardResponse {
         try Self.decode(StrategyScorecardResponse.self, try await send(request(path: "/api/strategies/scorecard")))
+    }
+
+    // MARK: Round 3: ticker detail, briefs, daily control
+
+    public func fetchTickerDetail(symbol: String) async throws -> TickerDetailResponse {
+        let sym = symbol.uppercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? symbol.uppercased()
+        return try Self.decode(TickerDetailResponse.self, try await send(request(path: "/api/ticker/\(sym)")))
+    }
+
+    public func fetchBriefs(limit: Int = 14) async throws -> BriefsResponse {
+        try Self.decode(BriefsResponse.self, try await send(request(path: "/api/briefs", query: [URLQueryItem(name: "limit", value: String(limit))])))
+    }
+
+    public func fetchDailyControl(date: String? = nil) async throws -> DailyControlState {
+        let q = date.map { [URLQueryItem(name: "date", value: $0)] }
+        return try Self.decodeControl(try await send(request(path: "/api/control", query: q)))
+    }
+
+    public func updateDailyControl(_ update: DailyControlUpdate) async throws -> DailyControlState {
+        var req = request(path: "/api/control", method: "POST")
+        req.httpBody = try JSONEncoder().encode(update)
+        let r = try Self.decode(DailyControlPostResponse.self, try await send(req))
+        guard r.ok else { throw MissionControlError.http(400) }
+        return r.control
+    }
+
+    /// GET may answer the bare state or `{ control: {...} }`.
+    static func decodeControl(_ data: Data) throws -> DailyControlState {
+        try decode(DailyControlPostResponse.self, data).control
     }
 
     static func decode<T: Decodable>(_ t: T.Type, _ data: Data) throws -> T {

@@ -5,6 +5,7 @@ struct MarketView: View {
     @EnvironmentObject private var layout: LayoutCoordinator
     @State private var newTicker = ""
     @State private var addingTicker = false
+    @State private var route: TickerRoute?
 
     /// Core (SPY, QQQ, VIX) first, then watchlist customs, then anything else the market feed returned.
     private var symbols: [String] {
@@ -51,6 +52,7 @@ struct MarketView: View {
                 }.id("positions")
             }
         }
+        .tickerDetailSheet($route)
     }
 
     // MARK: Ticker chips + add
@@ -111,6 +113,9 @@ struct MarketView: View {
                     .padding(.leading, 12).padding(.trailing, removable ? 2 : 12).frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                Button { route = TickerRoute(sym) } label: { Label("Open \(sym) details", systemImage: "info.circle") }
+            }
             if removable {
                 Button { Task { await store.removeWatchlistSymbol(sym) } } label: {
                     Image(systemName: "xmark").font(.caption.weight(.bold))
@@ -131,7 +136,16 @@ struct MarketView: View {
     private func headerCard(_ i: MarketIndicators) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(i.symbol).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
+                Button { route = TickerRoute(i.symbol) } label: {
+                    HStack(spacing: 6) {
+                        Text(i.symbol).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
+                        Image(systemName: "info.circle").font(.headline).foregroundStyle(Alena.cyan)
+                    }
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("alena.market.detail.\(i.symbol)")
+                .accessibilityLabel("Open \(i.symbol) details")
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Text("as of \(i.asOf.shortClock)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
             }

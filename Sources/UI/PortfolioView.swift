@@ -14,6 +14,9 @@ struct PortfolioView: View {
         TabScroll(tab: .portfolio) {
             // Live positions come from /api/positions and show even before the MCP account syncs.
             liveRiskBar(positions: positions.filter { !$0.isOption }, hub: hub).id("live")
+            // Round 3: the day's controls + briefs, available here as well as on Focus.
+            DailyControlPanelView().id("dailyControl")
+            DailyBriefsView().id("dailyBriefs")
             let options = OptionStrategyView.merge(positions: positions, open: hub.openPositions)
             if !options.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {

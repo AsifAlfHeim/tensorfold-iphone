@@ -1,4 +1,5 @@
 import type { FocusItem } from "@/lib/focus";
+import { TickerLink } from "./TickerLink";
 import { ago, n, pct, pnlCls } from "./format";
 
 const LV: [keyof FocusItem["levels"], string][] = [["vwap", "VWAP"], ["orb_high", "ORB H"], ["orb_low", "ORB L"], ["support", "Support"], ["resistance", "Resistance"]];
@@ -9,7 +10,7 @@ export function FocusSection({ items }: { items: FocusItem[] }) {
       {!items.length ? <div className="banner">No focus list yet. The watcher publishes SPY, QQQ and catalyst tickers when it holds the lease.</div> : (
         <div className="focus">{items.map((i) => (
           <article className="fc" key={`${i.symbol}:${i.source}`}>
-            <div className="row"><b className="sym">{i.symbol}</b>
+            <div className="row"><b className="sym"><TickerLink symbol={i.symbol} /></b>
               <span className={`chip src-${i.source}`}>{i.source === "brokerage_manager" ? "Brokerage Manager" : "Watcher"}</span></div>
             <div className="row"><span className="px">{n(i.price)}</span><span className={pnlCls(i.change_pct)}>{pct(i.change_pct)}</span></div>
             <div className="chips">

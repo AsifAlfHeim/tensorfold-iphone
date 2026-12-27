@@ -228,3 +228,33 @@ CREATE TABLE IF NOT EXISTS trade_decisions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS trade_decisions_ts_idx ON trade_decisions(timestamp DESC);
+
+-- Round 3: Pre-Market Game Plan (9:00 AM ET) & Post-Close Replay (3:25 PM ET)
+CREATE TABLE IF NOT EXISTS daily_briefs (
+  id BIGSERIAL PRIMARY KEY,
+  brief_date DATE NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('pre_market', 'post_close')),
+  title TEXT NOT NULL,
+  regime TEXT,
+  summary TEXT NOT NULL DEFAULT '',
+  bullets JSONB NOT NULL DEFAULT '[]'::jsonb,
+  focus_symbols JSONB NOT NULL DEFAULT '[]'::jsonb,
+  metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+  lessons JSONB NOT NULL DEFAULT '[]'::jsonb,
+  source TEXT NOT NULL DEFAULT 'brokerage_manager',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (brief_date, type)
+);
+
+-- Round 3: Daily Control Panel (pause entries, risk dial, reroll plan)
+CREATE TABLE IF NOT EXISTS daily_control (
+  trading_date DATE PRIMARY KEY,
+  paused_new_entries BOOLEAN NOT NULL DEFAULT FALSE,
+  risk_preference TEXT NOT NULL DEFAULT 'standard' CHECK (risk_preference IN ('conservative', 'standard', 'aggressive')),
+  note TEXT,
+  reroll_requested_at TIMESTAMPTZ,
+  reroll_acknowledged_at TIMESTAMPTZ,
+  updated_by TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

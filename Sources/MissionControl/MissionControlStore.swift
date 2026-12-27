@@ -58,6 +58,14 @@ public final class MissionControlStore: ObservableObject {
     // MARK: Round 2 state
     /// Live vs. shadow scorecard: server answer, or computed locally from portfolio + shadow when unavailable.
     @Published public private(set) var strategyScorecard: StrategyScorecardResponse = .empty
+    // MARK: Round 3 state
+    /// Daily briefs; `.empty` until /api/briefs answers (views show "Waiting for ..." states, never fake text).
+    @Published public var briefs: BriefsResponse = .empty
+    @Published public var dailyControl: DailyControlState = .defaultToday
+    @Published public var tickerDetails: [String: TickerDetailResponse] = [:]
+    @Published public var isUpdatingControl: Bool = false
+    /// Last control-panel failure (cancellations never land here).
+    @Published public private(set) var controlError: String?
     /// Preservation ladder from the live hub; nil until the MCP syncs.
     public var preservationLadder: PreservationLadderState? { PreservationLadderState.from(hub: portfolio) }
     /// Live price for a symbol from the market feed (nil when not reporting).
@@ -134,6 +142,7 @@ public final class MissionControlStore: ObservableObject {
         portfolio = .unsynced
         watchlist = []; coreSymbols = Set(WatchlistResponse.defaultCore)
         marketBars = [:]; portfolioHistory = .empty; decisions = .empty; strategyScorecard = .empty; chartError = nil
+        briefs = .empty; dailyControl = .defaultToday; tickerDetails = [:]; controlError = nil; isUpdatingControl = false
     }
 
     /// Runs a Round 1 fetch; ignores CancellationError / URLError.cancelled and stale generations.
@@ -207,6 +216,7 @@ public final class MissionControlStore: ObservableObject {
             if let w { applyWatchlist(w) }
             lastError = nil
             lastSuccessAt = clock()
+            await refreshRound3()
         } catch {
             // Pull-to-refresh cancels its task when the gesture ends; that is not an error. Keep data, no banner.
             if isCancellationError(error) || Task.isCancelled { return }
@@ -220,6 +230,70 @@ public final class MissionControlStore: ObservableObject {
     nonisolated static func loadPortfolio(_ svc: MissionControlService) async -> PortfolioHub {
         guard let hub = try? await svc.portfolio(), hub.isLive else { return .unsynced }
         return hub
+    }
+
+    // MARK: Round 3: briefs, daily control, ticker detail
+
+    /// Optional feeds: failures/cancellations never block the main refresh or raise the main banner.
+    private func refreshRound3() async {
+        _ = await fetchQuiet({ try await $0.fetchBriefs(limit: 14) }) { self.briefs = $0 }
+        if !isUpdatingControl {
+            _ = await fetchQuiet({ try await $0.fetchDailyControl(date: nil) }) { self.dailyControl = $0 }
+        }
+    }
+
+    @discardableResult
+    public func loadBriefs(limit: Int = 14) async -> Bool {
+        await fetchExtra({ try await $0.fetchBriefs(limit: limit) }) { self.briefs = $0 }
+    }
+
+    @discardableResult
+    public func loadDailyControl(date: String? = nil) async -> Bool {
+        await fetchExtra({ try await $0.fetchDailyControl(date: date) }) { self.dailyControl = $0 }
+    }
+
+    /// Like fetchExtra but never touches chartError (older servers 404 these endpoints).
+    private func fetchQuiet<T>(_ op: (MissionControlService) async throws -> T, apply: (T) -> Void) async -> Bool {
+        let gen = generation
+        do {
+            let v = try await op(try makeService(settings, apiKey))
+            guard gen == generation, !Task.isCancelled else { return false }
+            apply(v); return true
+        } catch { return false }
+    }
+
+    @discardableResult
+    public func loadTickerDetail(symbol: String) async -> Bool {
+        let sym = symbol.uppercased()
+        return await fetchExtra({ try await $0.fetchTickerDetail(symbol: sym) }) { self.tickerDetails[sym] = $0 }
+    }
+
+    public func tickerDetail(_ symbol: String) -> TickerDetailResponse? { tickerDetails[symbol.uppercased()] }
+
+    public func setPausedNewEntries(_ paused: Bool) async { await updateControl(DailyControlUpdate(pausedNewEntries: paused)) }
+    public func setRiskPreference(_ pref: RiskPreference) async { await updateControl(DailyControlUpdate(riskPreference: pref)) }
+    public func saveDailyNote(_ note: String) async {
+        await updateControl(DailyControlUpdate(note: note.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+    public func requestRerollPlan() async { await updateControl(DailyControlUpdate(rerollPlan: true)) }
+
+    /// Optimistic update; reverts to the previous state on a real failure, keeps it on cancellation.
+    private func updateControl(_ update: DailyControlUpdate) async {
+        let gen = generation
+        let previous = dailyControl
+        if update.rerollPlan != true { dailyControl = update.applied(to: dailyControl, now: clock()) }
+        isUpdatingControl = true
+        defer { if gen == generation { isUpdatingControl = false } }
+        do {
+            let s = try await makeService(settings, apiKey).updateDailyControl(update)
+            guard gen == generation else { return }
+            dailyControl = s; controlError = nil
+        } catch {
+            if isCancellationError(error) || Task.isCancelled { return }
+            guard gen == generation else { return }
+            dailyControl = previous
+            controlError = error.localizedDescription
+        }
     }
 
     // MARK: Watchlist

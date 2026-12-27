@@ -9,6 +9,7 @@ import { normalizePositionRow } from "@/lib/options";
 import { watchlistSymbols } from "@/lib/watchlist";
 import { loadWatchlist } from "@/lib/watchlistData";
 import { loadPortfolio } from "@/lib/portfolioData";
+import { TickerLink } from "@/components/TickerLink";
 import { CopyButtons } from "@/components/CopyButtons";
 import { FleetCards } from "@/components/FleetCards";
 import { FocusSection } from "@/components/FocusSection";
@@ -23,6 +24,10 @@ import { OptionsPayoffVisualizer } from "@/components/OptionsPayoffVisualizer";
 import { RiskPreservationLadder } from "@/components/RiskPreservationLadder";
 import { StrategyScorecard } from "@/components/StrategyScorecard";
 import { loadScorecard } from "@/lib/scorecard";
+import { loadBriefs } from "@/lib/briefs";
+import { loadControl } from "@/lib/control";
+import { DailyBriefs } from "@/components/DailyBriefs";
+import { DailyControlPanel } from "@/components/DailyControlPanel";
 import { ago, isVix, n, type Row } from "@/components/format";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +54,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const pf = await loadPortfolio({ decisions: true });
   const scorecard = await loadScorecard().catch(() => null);
   const watchlist = watchlistSymbols(await loadWatchlist());
+  const [briefs, control] = await Promise.all([loadBriefs({ limit: 30 }).catch(() => null), loadControl().catch(() => null)]);
   const [beats, market, rawPositions, board, packets, catalysts, focus] = (await Promise.all([
     db`SELECT * FROM machine_heartbeats`, db`SELECT * FROM market_snapshots ORDER BY symbol`,
     db`SELECT * FROM position_monitors WHERE status = 'open' ORDER BY symbol`, leaderboardQuery(),
@@ -64,10 +70,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
     <main>
       <div className="hd"><h1>Alena: Trade Companion</h1>
         <span className="dim">{fo.leader ? `Leader: ${LABEL[fo.leader]}` : "No leader"}{fo.degraded && fo.leader ? " (failover)" : ""}</span></div>
-      <nav className="tabs">{[["fleet", "Fleet"], ["focus", "Focus"], ["portfolio", "Portfolio"], ["ladder", "Ladder"], ["payoff", "Payoff"], ["positions", "Positions"], ["feed", "Trades"], ["decisions", "Decisions"], ["recap", "Recap"],
+      <nav className="tabs">{[["fleet", "Fleet"], ["focus", "Focus"], ["briefs", "Game Plan"], ["control", "Control"], ["portfolio", "Portfolio"], ["ladder", "Ladder"], ["payoff", "Payoff"], ["positions", "Positions"], ["feed", "Trades"], ["decisions", "Decisions"], ["recap", "Recap"],
         ["market", "Market"], ["scorecard", "Scorecard"], ["shadow", "Shadow Lab"], ["news", "News"]].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}</nav>
       <FleetCards beats={plain(beats)} states={fo.states as Record<string, string>} />
       <FocusSection items={focusItems} />
+      <DailyBriefs initial={plain(briefs)} />
+      <DailyControlPanel initial={plain(control)} />
       <section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /></section>
       <RiskPreservationLadder initialAccount={plain(pf.account)} />
       <OptionsPayoffVisualizer initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} />
@@ -79,7 +87,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
       <StrategyScorecard initial={plain(scorecard)} />
       <ShadowLab board={plain(board.filter((r) => !isVix(r)))} />
       <section className="card" id="news"><h2>News &amp; catalysts</h2>
-        {catalysts.map((c) => (<div className="pk" key={c.id}><span>{c.symbol ?? "MKT"} · {c.headline}
+        {catalysts.map((c) => (<div className="pk" key={c.id}><span>{c.symbol ? <TickerLink symbol={c.symbol} /> : "MKT"} · {c.headline}
           <small>{c.scored_by ?? "unscored"} · score {n(c.score)} · move {c.predicted_move_pct === null ? "—" : `${n(c.predicted_move_pct, 1)}%`} · {ago(c.published_at)}</small></span></div>))}
         {!catalysts.length && <span className="dim">No headlines</span>}
         <h3>Event packets</h3>

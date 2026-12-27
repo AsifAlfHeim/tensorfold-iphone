@@ -30,10 +30,14 @@ struct FocusTabView: View {
 struct FocusView: View {
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var layout: LayoutCoordinator
+    @State private var route: TickerRoute?
 
     var body: some View {
         let feed = store.focus
         TabScroll(tab: .focus) {
+            // Round 3: daily control + briefs sit above the board so the day's plan is one glance away.
+            DailyControlPanelView().id("dailyControl")
+            DailyBriefsView().id("dailyBriefs")
             HStack {
                 SectionTitle(text: "Focus board", trailing: feed.updatedAt.map { "updated \($0.shortClock)" })
             }.id("title")
@@ -45,22 +49,24 @@ struct FocusView: View {
                 switch layout.posture {
                 case .compact, .portrait:
                     AdaptiveGrid(columns: layout.posture == .compact ? 1 : 2) {
-                        ForEach(feed.items) { FocusCard(item: $0, wide: false) }
+                        ForEach(feed.items) { i in FocusCard(item: i, wide: false) { route = TickerRoute(i.symbol) } }
                     }.id("items")
                 case .landscape, .tabletop:
                     // Wide rows: identity + catalyst on the left, levels grid on the right.
                     AdaptiveGrid(columns: layout.posture == .landscape ? 2 : 1) {
-                        ForEach(feed.items) { FocusCard(item: $0, wide: true) }
+                        ForEach(feed.items) { i in FocusCard(item: i, wide: true) { route = TickerRoute(i.symbol) } }
                     }.id("items")
                 }
             }
         }
+        .tickerDetailSheet($route)
     }
 }
 
 struct FocusCard: View {
     let item: FocusItem
     let wide: Bool
+    var onOpen: (() -> Void)? = nil
 
     var body: some View {
         Group {
@@ -81,8 +87,17 @@ struct FocusCard: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(item.symbol).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
-                .lineLimit(1).minimumScaleFactor(0.7)
+            Button { onOpen?() } label: {
+                HStack(spacing: 4) {
+                    Text(item.symbol).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    if onOpen != nil { Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Alena.cyan) }
+                }
+                .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .disabled(onOpen == nil)
+            .accessibilityIdentifier("alena.focus.open.\(item.symbol)")
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(item.price.map(Fmt.price) ?? "—")
