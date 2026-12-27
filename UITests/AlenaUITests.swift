@@ -83,6 +83,11 @@ final class AlenaUITests: XCTestCase {
         }
         let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Done", "Cancel"])).firstMatch
         if close.exists && close.isHittable { close.tap() }
+        // Confluence factor popover has no Done button; tap its dismiss region.
+        let pop = app.otherElements["PopoverDismissRegion"].firstMatch
+        if pop.exists {
+            pop.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.08)).tap()
+        }
         let other = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         if other.otherElements["ActivityListView"].exists { app.swipeDown(velocity: .fast) }
     }
@@ -204,6 +209,10 @@ final class AlenaUITests: XCTestCase {
         if whatIf.exists {
             if !whatIf.isHittable { app.swipeUp() }
             whatIf.tap(); assertAlive()
+        }
+        if !find("alena.options.payoff.preset.IronCondor", timeout: 2).exists {
+            let again = scrollIntoView("alena.options.payoff.mode.whatif", maxSwipes: 6)
+            if again.exists && again.isHittable { again.tap(); assertAlive() }
         }
         for p in ["IronCondor", "0DTECall", "CallDebit", "BullPut"] {
             let chip = scrollTo("alena.options.payoff.preset.\(p)", maxSwipes: 4)
@@ -549,6 +558,7 @@ final class AlenaUITests: XCTestCase {
         XCTAssertTrue(find("alena.confluence.detail", timeout: 4).exists, "Confluence factor sheet missing")
         snapshot("round5-confluence-detail")
         dismissSheets(); assertAlive()
+        if app.otherElements["PopoverDismissRegion"].exists { dismissSheets() }
 
         var chain = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'alena.optionsChain.open.'")).firstMatch
         if !chain.exists || !chain.isHittable { chain = scrollIntoView("alena.optionsChain.open.SPY", maxSwipes: 8) }
