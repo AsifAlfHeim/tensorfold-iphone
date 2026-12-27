@@ -38,6 +38,7 @@ struct ConfluenceBadgeView: View {
 }
 
 struct ConfluenceDetailView: View {
+    @Environment(\.dismiss) private var dismiss
     let symbol: String
     let result: ConfluenceResult
     var body: some View {
@@ -47,6 +48,10 @@ struct ConfluenceDetailView: View {
                     Text("\(symbol) setup").font(.headline).foregroundStyle(Alena.text)
                     Spacer()
                     Text(result.pill).font(.system(.title2, design: .rounded).weight(.heavy).monospacedDigit()).foregroundStyle(result.grade.color)
+                    Button("Done") { dismiss() }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Alena.cyan)
+                        .accessibilityIdentifier("alena.confluence.done")
                 }
                 Text(result.summary).font(.footnote).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
                 ForEach(result.factors) { f in

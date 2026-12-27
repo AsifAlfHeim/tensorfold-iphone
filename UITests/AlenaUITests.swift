@@ -118,6 +118,23 @@ final class AlenaUITests: XCTestCase {
         }
     }
 
+
+    /// Drags the tab content up until the marker chip sits inside the window.
+    private func scrollMarkerIntoView(_ id: String) -> XCUIElement {
+        let e = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        _ = e.waitForExistence(timeout: 4)
+        let win = app.windows.firstMatch
+        for _ in 0..<8 {
+            guard e.exists else { break }
+            let f = e.frame
+            if f.width > 1, f.height > 1, f.minY > win.frame.minY + 80, f.maxY < win.frame.maxY - 90, f.minX >= win.frame.minX - 1 { break }
+            let start = win.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.72))
+            let end = win.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.32))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        return e
+    }
+
     private func find(_ id: String, timeout: TimeInterval = 8) -> XCUIElement {
         let e = app.descendants(matching: .any).matching(identifier: id).firstMatch
         _ = e.waitForExistence(timeout: timeout)
@@ -558,10 +575,9 @@ final class AlenaUITests: XCTestCase {
         XCTAssertTrue(find("alena.market.chart", timeout: 8).exists)
         let markers = scrollIntoView("alena.market.tradeMarkers.toggle", maxSwipes: 4)
         XCTAssertTrue(markers.exists, "Trade Markers pill missing on 5m chart")
-        let entry = scrollIntoView("alena.market.tradeMarker.entry", maxSwipes: 6)
+        let entry = scrollMarkerIntoView("alena.market.tradeMarker.entry")
         if entry.exists {
-            if entry.isHittable { entry.tap() }
-            else { entry.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+            entry.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let detail = find("alena.market.tradeMarker.detail", timeout: 4)
             XCTAssertTrue(detail.exists, "Marker popover missing")
             snapshot("round5-trade-marker-popover")
