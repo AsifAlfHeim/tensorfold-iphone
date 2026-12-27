@@ -55,6 +55,15 @@ public final class MissionControlStore: ObservableObject {
     @Published public private(set) var decisions: DecisionsResponse = .empty
     /// Non-fatal error for chart/history/decision feeds (cancellations never land here).
     @Published public private(set) var chartError: String?
+    // MARK: Round 2 state
+    /// Live vs. shadow scorecard: server answer, or computed locally from portfolio + shadow when unavailable.
+    @Published public private(set) var strategyScorecard: StrategyScorecardResponse = .empty
+    /// Preservation ladder from the live hub; nil until the MCP syncs.
+    public var preservationLadder: PreservationLadderState? { PreservationLadderState.from(hub: portfolio) }
+    /// Live price for a symbol from the market feed (nil when not reporting).
+    public func livePrice(_ symbol: String) -> Double? {
+        snapshot.indicators.first { $0.symbol.uppercased() == symbol.uppercased() }?.price
+    }
 
     public static func barsKey(_ symbol: String, _ range: ChartRange) -> String { "\(symbol.uppercased())|\(range.rawValue)" }
     public func bars(for symbol: String, range: ChartRange) -> MarketBarsResponse? { marketBars[Self.barsKey(symbol, range)] }
@@ -124,7 +133,7 @@ public final class MissionControlStore: ObservableObject {
         lastError = nil; alertStatus = nil; lastSuccessAt = nil
         portfolio = .unsynced
         watchlist = []; coreSymbols = Set(WatchlistResponse.defaultCore)
-        marketBars = [:]; portfolioHistory = .empty; decisions = .empty; chartError = nil
+        marketBars = [:]; portfolioHistory = .empty; decisions = .empty; strategyScorecard = .empty; chartError = nil
     }
 
     /// Runs a Round 1 fetch; ignores CancellationError / URLError.cancelled and stale generations.
@@ -156,6 +165,21 @@ public final class MissionControlStore: ObservableObject {
     @discardableResult
     public func loadDecisions(symbol: String? = nil, action: DecisionAction? = nil, limit: Int = 50) async -> Bool {
         await fetchExtra({ try await $0.decisions(symbol: symbol, action: action, limit: limit) }) { self.decisions = $0 }
+    }
+
+    /// Loads /api/strategies/scorecard; falls back to a local computation (never an error banner for a 404).
+    @discardableResult
+    public func loadStrategyScorecard() async -> Bool {
+        let gen = generation
+        let server: StrategyScorecardResponse?
+        do { server = try await makeService(settings, apiKey).fetchStrategyScorecard() }
+        catch {
+            if isCancellationError(error) || Task.isCancelled { return false }
+            server = nil
+        }
+        guard gen == generation else { return false }
+        strategyScorecard = StrategyScorecard.resolve(server: server, hub: portfolio, shadow: shadowStrategies)
+        return server != nil
     }
 
     /// Coalesces: a refresh while one is in flight for the same mode awaits it instead of starting another.

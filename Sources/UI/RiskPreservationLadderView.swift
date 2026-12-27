@@ -1,0 +1,118 @@
+#if canImport(SwiftUI)
+import SwiftUI
+
+/// Daily guardrail bar (24% loss cap, trade slots, dynamic max risk) + preservation ladder track
+/// ($0 -> now -> $1,000 10% tier -> $5,000 2-5% preservation). Shows only real synced numbers.
+struct RiskPreservationLadderView: View {
+    @EnvironmentObject private var layout: LayoutCoordinator
+    let state: PreservationLadderState
+
+    var body: some View {
+        let s = state
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(text: "Preservation ladder", trailing: s.tier.name)
+            AdaptiveGrid(columns: layout.posture == .compact ? 1 : 2) {
+                guardrails(s)
+                ladder(s)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(s.rules, id: \.self) { r in
+                    Label(r, systemImage: "checkmark.shield").font(.caption).foregroundStyle(Alena.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityIdentifier("alena.portfolio.ladder.rules")
+        }
+        .alenaCard(tint: s.lossCapBreached ? Alena.red : nil)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("alena.portfolio.ladder")
+    }
+
+    private func guardrails(_ s: PreservationLadderState) -> some View {
+        let c = s.lossCapBreached ? Alena.red : (s.dailyLossUsedFraction >= 0.75 ? Alena.amber : Alena.green)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Daily guardrails").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim)
+            HStack {
+                Text("Loss cap \(Int(PreservationLadderState.dailyLossCapPct))%").font(.subheadline).foregroundStyle(Alena.textMuted)
+                Spacer(minLength: 6)
+                Text("\(PortfolioView.usd(s.dailyLossUsedUSD)) / \(PortfolioView.usd(s.dailyLossCapUSD))")
+                    .font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(c)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.08))
+                    Capsule().fill(LinearGradient(colors: [Alena.green, Alena.amber, Alena.red], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(6, g.size.width * s.dailyLossUsedFraction))
+                    ForEach([0.5, 0.75], id: \.self) { m in
+                        Rectangle().fill(Color.black.opacity(0.6)).frame(width: 2).offset(x: g.size.width * m)
+                    }
+                }
+            }
+            .frame(height: 10)
+            .accessibilityIdentifier("alena.portfolio.ladder.losscap")
+            Text("\(PortfolioView.usd(s.lossCapRemainingUSD)) headroom before stop").font(.caption2).foregroundStyle(Alena.textDim)
+            HStack(spacing: 6) {
+                Text("Trades").font(.subheadline).foregroundStyle(Alena.textMuted)
+                ForEach(0..<s.dailyTradesLimit, id: \.self) { i in
+                    let used = i < s.dailyTradesCount
+                    Capsule().fill(used ? (s.tradesExhausted ? Alena.red : Alena.cyan) : Color.clear)
+                        .overlay(Capsule().stroke(used ? Color.clear : Alena.textDim, lineWidth: 1))
+                        .frame(width: 26, height: 12)
+                }
+                Spacer(minLength: 4)
+                Text("\(s.dailyTradesCount)/\(s.dailyTradesLimit)").font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit())
+                    .foregroundStyle(s.tradesExhausted ? Alena.red : Alena.text)
+            }
+            .accessibilityElement(children: .combine).accessibilityIdentifier("alena.portfolio.ladder.trades")
+            MetricRow(label: "Max risk / trade", value: "\(PortfolioView.pct(s.maxRiskPct)) · \(PortfolioView.usd(s.maxRiskUSD))", color: Alena.cyan)
+        }
+    }
+
+    private func ladder(_ s: PreservationLadderState) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Ladder track").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim)
+                Spacer(minLength: 6)
+                Badge(text: s.tier.name, color: s.tier == .growth ? Alena.amber : (s.tier == .tenPercent ? Alena.cyan : Alena.green), filled: true)
+            }
+            // Track scaled 0...5,000 (clamped) with milestone ticks.
+            GeometryReader { g in
+                let w = g.size.width
+                let x: (Double) -> CGFloat = { CGFloat(min(1, max(0, $0 / 5000))) * w }
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.08)).frame(height: 8)
+                    Capsule().fill(LinearGradient(colors: [Alena.amber, Alena.cyan, Alena.green], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(8, x(s.equity)), height: 8)
+                    ForEach(s.milestones.filter { !$0.isCurrent }) { m in
+                        Circle().fill(m.reached ? Alena.green : Alena.cardRaised).overlay(Circle().stroke(Alena.textDim, lineWidth: 1))
+                            .frame(width: 12, height: 12).offset(x: min(w - 12, max(0, x(m.value) - 6)))
+                    }
+                    Circle().fill(Alena.violet).frame(width: 16, height: 16).shadow(color: Alena.violet.opacity(0.6), radius: 4)
+                        .offset(x: min(w - 16, max(0, x(s.equity) - 8)))
+                }
+                .frame(height: 16)
+            }
+            .frame(height: 16)
+            .accessibilityIdentifier("alena.portfolio.ladder.track")
+            HStack(alignment: .top) {
+                ForEach(s.milestones) { m in
+                    VStack(alignment: .center, spacing: 1) {
+                        Text(m.isCurrent ? PortfolioView.usd(m.value) : m.label).font(.system(.caption2, design: .monospaced).weight(.bold))
+                            .foregroundStyle(m.isCurrent ? Alena.violet : (m.reached ? Alena.green : Alena.textMuted)).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(m.riskLabel).font(.caption2).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.6)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            if let n = s.nextMilestone, let d = s.distanceToNext {
+                MetricRow(label: "To \(PortfolioView.usd(n))", value: "\(PortfolioView.usd(d)) away", color: Alena.amber)
+                Meter(value: s.progressToNext, color: Alena.cyan)
+            } else {
+                Text("Preservation mode reached: protect the base, 2-5% risk.").font(.caption).foregroundStyle(Alena.green)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+#endif

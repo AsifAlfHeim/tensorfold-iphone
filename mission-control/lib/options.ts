@@ -5,6 +5,8 @@ export const INSTRUMENT_TYPES: InstrumentType[] = ["equity", "option", "multi_le
 export type Leg = {
   option_symbol: string | null; strike: number; expiry: string; option_type: "call" | "put";
   side: "buy" | "sell"; qty: number; entry_price: number | null; mark_price: number | null;
+  /** Optional implied volatility (decimal, e.g. 0.18). Null when not supplied; never required. */
+  iv?: number | null;
 };
 
 type O = Record<string, unknown>;
@@ -45,8 +47,18 @@ export function parseLeg(l: unknown, i: number): Leg | string {
   if (qty === null || qty <= 0) return `legs[${i}].qty must be a positive number`;
   for (const k of ["entry_price", "mark_price"])
     if (l[k] !== undefined && l[k] !== null && l[k] !== "" && num(l[k]) === null) return `legs[${i}].${k} must be a number`;
-  return { option_symbol: str(l.option_symbol)?.toUpperCase() ?? null, strike, expiry, option_type, side, qty,
+  const iv = parseIv(first(l, ["iv", "implied_volatility"]));
+  if (iv === undefined) return `legs[${i}].iv must be a non-negative number`;
+  return { iv, option_symbol: str(l.option_symbol)?.toUpperCase() ?? null, strike, expiry, option_type, side, qty,
     entry_price: num(l.entry_price), mark_price: num(l.mark_price) };
+}
+
+/** IV as a decimal: accepts 0.18 or 18 (percent). null when absent, undefined when invalid. */
+export function parseIv(v: unknown): number | null | undefined {
+  if (v === undefined || v === null || v === "") return null;
+  const x = num(v);
+  if (x === null || x < 0) return undefined;
+  return x > 3 ? x / 100 : x;
 }
 
 /** Whole days from `now` (UTC date) to the earliest leg expiry, floored at 0. */
@@ -59,7 +71,7 @@ export function computeDte(legs: Pick<Leg, "expiry">[], now = new Date()): numbe
 
 export type OptionFields = {
   instrument_type: InstrumentType; underlying: string | null; strategy_name: string | null; legs: Leg[];
-  net_debit_credit: number | null; net_type: "debit" | "credit" | null; live_pnl: number | null; dte: number | null;
+  net_debit_credit: number | null; net_type: "debit" | "credit" | null; live_pnl: number | null; dte: number | null; iv: number | null;
 };
 
 /** Parses option/multi-leg fields from a payload. Equity payloads yield instrument_type "equity" and empty legs. */
@@ -86,6 +98,8 @@ export function parseOptionFields(b: O, now = new Date()): OptionFields | string
   const pnlRaw = first(b, ["live_pnl", "unrealized_pnl"]);
   const live_pnl = num(pnlRaw);
   if (pnlRaw !== undefined && pnlRaw !== "" && live_pnl === null) return "live_pnl must be a number";
+  const iv = parseIv(first(b, ["iv", "implied_volatility"]));
+  if (iv === undefined) return "iv must be a non-negative number";
   let dte: number | null = null;
   if (b.dte !== undefined && b.dte !== null && b.dte !== "") {
     const d = num(b.dte);
@@ -96,7 +110,7 @@ export function parseOptionFields(b: O, now = new Date()): OptionFields | string
   const occ = (legs.find((l) => l.option_symbol)?.option_symbol ?? str(b.symbol)?.toUpperCase())?.match(/^([A-Z.]{1,6})\d{6}[CP]\d{8}$/);
   const underlying = str(b.underlying)?.toUpperCase() ?? (instrument_type !== "equity" && occ ? occ[1] : null);
   return { instrument_type, underlying, strategy_name: str(first(b, ["strategy_name", "strategy"])), legs,
-    net_debit_credit, net_type: nt as OptionFields["net_type"], live_pnl, dte };
+    net_debit_credit, net_type: nt as OptionFields["net_type"], live_pnl, dte, iv };
 }
 
 /** Symbol to key the position by when the payload omits one. */
@@ -119,11 +133,11 @@ const n = (v: unknown) => num(v);
 
 /** Normalizes a DB row (NUMERIC strings, JSONB legs) for API/UI consumption. */
 export function normalizePositionRow(r: O): O {
-  const legs = parsedLegs(r.legs).map((l) => (isObj(l) ? { ...l, strike: n(l.strike), qty: n(l.qty), entry_price: n(l.entry_price), mark_price: n(l.mark_price) } : l));
+  const legs = parsedLegs(r.legs).map((l) => (isObj(l) ? { ...l, strike: n(l.strike), qty: n(l.qty), entry_price: n(l.entry_price), mark_price: n(l.mark_price), iv: n(l.iv ?? l.implied_volatility) } : l));
   return { ...r, instrument_type: str(r.instrument_type) ?? (legs.length > 1 ? "multi_leg_option" : legs.length === 1 ? "option" : "equity"),
     legs, qty: n(r.qty), avg_entry: n(r.avg_entry), target_price: n(r.target_price), stop_price: n(r.stop_price),
     trailing_stop: n(r.trailing_stop), net_debit_credit: n(r.net_debit_credit), live_pnl: n(r.live_pnl),
-    dte: r.dte === null || r.dte === undefined ? null : n(r.dte) };
+    dte: r.dte === null || r.dte === undefined ? null : n(r.dte), iv: n(r.iv ?? r.implied_volatility) };
 }
 
 /** Normalizes one Brokerage Manager open_positions item, preserving all original keys. */

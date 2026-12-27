@@ -19,6 +19,10 @@ import { TradeFeed } from "@/components/TradeFeed";
 import { EquityCurve } from "@/components/EquityCurve";
 import { DecisionLog } from "@/components/DecisionLog";
 import { SessionRecap } from "@/components/SessionRecap";
+import { OptionsPayoffVisualizer } from "@/components/OptionsPayoffVisualizer";
+import { RiskPreservationLadder } from "@/components/RiskPreservationLadder";
+import { StrategyScorecard } from "@/components/StrategyScorecard";
+import { loadScorecard } from "@/lib/scorecard";
 import { ago, isVix, n, type Row } from "@/components/format";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +47,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
     ensureMarketSchema(), ensurePositionsSchema(), ensureDecisionsSchema(), ensurePortfolioHistorySchema(), ensureMarketBarsSchema()]);
   const db = sql();
   const pf = await loadPortfolio({ decisions: true });
+  const scorecard = await loadScorecard().catch(() => null);
   const watchlist = watchlistSymbols(await loadWatchlist());
   const [beats, market, rawPositions, board, packets, catalysts, focus] = (await Promise.all([
     db`SELECT * FROM machine_heartbeats`, db`SELECT * FROM market_snapshots ORDER BY symbol`,
@@ -59,16 +64,19 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
     <main>
       <div className="hd"><h1>Alena: Trade Companion</h1>
         <span className="dim">{fo.leader ? `Leader: ${LABEL[fo.leader]}` : "No leader"}{fo.degraded && fo.leader ? " (failover)" : ""}</span></div>
-      <nav className="tabs">{[["fleet", "Fleet"], ["focus", "Focus"], ["portfolio", "Portfolio"], ["positions", "Positions"], ["feed", "Trades"], ["decisions", "Decisions"], ["recap", "Recap"],
-        ["market", "Market"], ["shadow", "Shadow Lab"], ["news", "News"]].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}</nav>
+      <nav className="tabs">{[["fleet", "Fleet"], ["focus", "Focus"], ["portfolio", "Portfolio"], ["ladder", "Ladder"], ["payoff", "Payoff"], ["positions", "Positions"], ["feed", "Trades"], ["decisions", "Decisions"], ["recap", "Recap"],
+        ["market", "Market"], ["scorecard", "Scorecard"], ["shadow", "Shadow Lab"], ["news", "News"]].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}</nav>
       <FleetCards beats={plain(beats)} states={fo.states as Record<string, string>} />
       <FocusSection items={focusItems} />
       <section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /></section>
+      <RiskPreservationLadder initialAccount={plain(pf.account)} />
+      <OptionsPayoffVisualizer initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} />
       <PositionsRisk initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} />
       <TradeFeed trades={plain(pf.trades)} />
       <DecisionLog initial={plain(pf.decisions ?? [])} />
       <SessionRecap pf={plain(pf)} openCount={positions.length} />
       <MarketView rows={plain(orderQuotes(market))} watchlist={watchlist} positions={plain(positions)} openPositions={plain(pf.open_positions)} />
+      <StrategyScorecard initial={plain(scorecard)} />
       <ShadowLab board={plain(board.filter((r) => !isVix(r)))} />
       <section className="card" id="news"><h2>News &amp; catalysts</h2>
         {catalysts.map((c) => (<div className="pk" key={c.id}><span>{c.symbol ?? "MKT"} · {c.headline}

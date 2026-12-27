@@ -81,16 +81,19 @@ public struct OptionLeg: Codable, Sendable, Equatable, Hashable {
     public var qty: Double
     public var entryPrice: Double?
     public var markPrice: Double?
+    /// Implied volatility as a decimal (0.20 = 20%). Optional: older servers omit it.
+    public var iv: Double?
 
     public init(optionSymbol: String? = nil, strike: Double, expiry: String, optionType: String, side: String, qty: Double,
-                entryPrice: Double? = nil, markPrice: Double? = nil) {
+                entryPrice: Double? = nil, markPrice: Double? = nil, iv: Double? = nil) {
+        self.iv = iv
         self.optionSymbol = optionSymbol; self.strike = strike; self.expiry = expiry; self.optionType = optionType
         self.side = side; self.qty = qty; self.entryPrice = entryPrice; self.markPrice = markPrice
     }
 
     enum CodingKeys: String, CodingKey {
         case optionSymbol = "option_symbol", strike, expiry, optionType = "option_type", side, qty
-        case entryPrice = "entry_price", markPrice = "mark_price"
+        case entryPrice = "entry_price", markPrice = "mark_price", iv
     }
 
     public init(from decoder: Decoder) throws {
@@ -105,6 +108,7 @@ public struct OptionLeg: Codable, Sendable, Equatable, Hashable {
         qty = c.flexDouble("qty", "quantity") ?? 1
         entryPrice = c.flexDouble("entry_price", "entryPrice")
         markPrice = c.flexDouble("mark_price", "markPrice", "mark")
+        iv = OptionIV.normalize(c.flexDouble("iv", "implied_volatility", "impliedVolatility"))
     }
 
     public var isCall: Bool { optionType == "call" }
@@ -129,6 +133,8 @@ public struct OptionDetails: Codable, Sendable, Equatable {
     public var stopLoss: Double?
     public var livePnL: Double?
     public var dte: Int?
+    /// Position-level implied volatility (decimal). Falls back per leg in the payoff engine.
+    public var iv: Double?
 
     public init(instrumentType: String? = nil, underlying: String? = nil, strategyName: String? = nil, legs: [OptionLeg] = [],
                 netDebitCredit: Double? = nil, netType: String? = nil, targetPrice: Double? = nil, stopLoss: Double? = nil,
@@ -149,6 +155,7 @@ public struct OptionDetails: Codable, Sendable, Equatable {
         stopLoss = c.flexDouble("stop_price", "stop_loss", "stopLoss")
         livePnL = c.flexDouble("live_pnl", "unrealized_pnl", "livePnL")
         dte = c.flexInt("dte")
+        iv = OptionIV.normalize(c.flexDouble("iv", "implied_volatility", "impliedVolatility"))
     }
 
     func encode(into c: inout KeyedEncodingContainer<FlexKey>) throws {
@@ -160,6 +167,7 @@ public struct OptionDetails: Codable, Sendable, Equatable {
         try c.encodeIfPresent(netType, forKey: FlexKey("net_type"))
         try c.encodeIfPresent(livePnL, forKey: FlexKey("live_pnl"))
         try c.encodeIfPresent(dte, forKey: FlexKey("dte"))
+        try c.encodeIfPresent(iv, forKey: FlexKey("iv"))
     }
 
     /// Option when flagged so, or whenever legs are present.
@@ -233,6 +241,8 @@ public struct OptionStrategyView: Sendable, Equatable, Identifiable {
     public var stopLoss: Double?
     public var livePnL: Double?
     public var isMultiLeg: Bool
+    /// Position-level IV (decimal) when the server sends one.
+    public var iv: Double? = nil
 
     /// Dedupe key: underlying + strategy + sorted leg summaries.
     var dedupeKey: String {
@@ -249,7 +259,7 @@ public struct OptionStrategyView: Sendable, Equatable, Identifiable {
                 var e = out[i]
                 e.livePnL = e.livePnL ?? v.livePnL; e.dte = e.dte ?? v.dte; e.netDebitCredit = e.netDebitCredit ?? v.netDebitCredit
                 e.netType = e.netType ?? v.netType; e.targetPrice = e.targetPrice ?? v.targetPrice; e.stopLoss = e.stopLoss ?? v.stopLoss
-                e.quantity = e.quantity ?? v.quantity
+                e.quantity = e.quantity ?? v.quantity; e.iv = e.iv ?? v.iv
                 out[i] = e
                 return
             }
@@ -259,13 +269,13 @@ public struct OptionStrategyView: Sendable, Equatable, Identifiable {
             let d = p.options
             add(OptionStrategyView(id: "pos-\(p.id)", underlying: d.underlying ?? p.symbol, strategyName: d.strategyName ?? defaultName(d),
                                    legs: d.legs, quantity: p.quantity, netDebitCredit: d.netDebitCredit, netType: d.netType, dte: d.dte,
-                                   targetPrice: d.targetPrice, stopLoss: d.stopLoss, livePnL: d.livePnL, isMultiLeg: d.isMultiLeg))
+                                   targetPrice: d.targetPrice, stopLoss: d.stopLoss, livePnL: d.livePnL, isMultiLeg: d.isMultiLeg, iv: d.iv))
         }
         for p in open where p.details.isOption {
             let d = p.details
             add(OptionStrategyView(id: "pf-\(p.id)", underlying: d.underlying ?? p.symbol, strategyName: d.strategyName ?? defaultName(d),
                                    legs: d.legs, quantity: p.quantity, netDebitCredit: d.netDebitCredit, netType: d.netType, dte: d.dte,
-                                   targetPrice: d.targetPrice, stopLoss: d.stopLoss, livePnL: d.livePnL, isMultiLeg: d.isMultiLeg))
+                                   targetPrice: d.targetPrice, stopLoss: d.stopLoss, livePnL: d.livePnL, isMultiLeg: d.isMultiLeg, iv: d.iv))
         }
         return out
     }
@@ -369,5 +379,20 @@ public enum MarketWatchlist {
             let u = s.uppercased(); if seen.insert(u).inserted { out.append(u) }
         }
         return out
+    }
+}
+
+public enum OptionIV {
+    /// Accepts decimal (0.18) or percent (18) IV; nil / non-positive stays nil.
+    public static func normalize(_ v: Double?) -> Double? {
+        guard let v, v.isFinite, v > 0 else { return nil }
+        return v > 3 ? v / 100 : v
+    }
+    /// Leg IV, else position IV, else live VIX/100, else 0.20.
+    public static func resolve(leg: Double? = nil, position: Double? = nil, vix: Double? = nil) -> Double {
+        if let l = normalize(leg) { return l }
+        if let p = normalize(position) { return p }
+        if let v = vix, v.isFinite, v > 0 { return v / 100 }
+        return 0.20
     }
 }

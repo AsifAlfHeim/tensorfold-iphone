@@ -179,6 +179,52 @@ final class AlenaUITests: XCTestCase {
         snapshot("Portfolio decisions")
     }
 
+    // MARK: Round 2: payoff lab, preservation ladder, strategy scorecard
+
+    func testRound2PayoffLadderScorecard() throws {
+        openTab("alena.tab.portfolio", "Portfolio")
+
+        let payoff = scrollTo("alena.options.payoff")
+        XCTAssertTrue(payoff.exists, "Options payoff lab missing")
+        let whatIf = find("alena.options.payoff.mode.whatif", timeout: 3)
+        if whatIf.exists && whatIf.isHittable { whatIf.tap(); assertAlive() }
+        for p in ["IronCondor", "0DTECall", "CallDebit", "BullPut"] {
+            let chip = scrollTo("alena.options.payoff.preset.\(p)", maxSwipes: 2)
+            XCTAssertTrue(chip.exists, "What-If preset \(p) missing")
+            if chip.isHittable { chip.tap(); assertAlive() }
+        }
+        let pct = find("alena.options.payoff.pct", timeout: 2)
+        XCTAssertTrue(pct.exists, "% toggle missing")
+        if pct.isHittable { pct.tap(); assertAlive() }
+        XCTAssertTrue(find("alena.options.payoff.flat", timeout: 2).exists, "3:20 PM ET flat countdown missing")
+        let chart = find("alena.options.payoff.chart", timeout: 2)
+        if chart.exists && chart.isHittable {
+            chart.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+                .press(forDuration: 0.3, thenDragTo: chart.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        }
+        XCTAssertTrue(find("alena.options.payoff.heatmap", timeout: 2).exists, "Time-decay heatmap missing")
+        snapshot("round2-options-payoff")
+        if pct.exists && pct.isHittable { pct.tap() }
+
+        let ladder = scrollTo("alena.portfolio.ladder")
+        XCTAssertTrue(ladder.exists, "Preservation ladder missing")
+        XCTAssertTrue(find("alena.portfolio.ladder.losscap", timeout: 2).exists, "Loss-cap bar missing")
+        XCTAssertTrue(find("alena.portfolio.ladder.track", timeout: 2).exists, "Ladder track missing")
+        snapshot("round2-preservation-ladder")
+
+        let score = scrollTo("alena.portfolio.scorecard", maxSwipes: 12)
+        XCTAssertTrue(score.exists, "Strategy scorecard missing")
+        let spct = scrollTo("alena.scorecard.pct", maxSwipes: 2)
+        if spct.exists && spct.isHittable { spct.tap(); assertAlive(); spct.tap() }
+        let legend = find("alena.scorecard.legend.shadow-QQQ", timeout: 2)
+        if legend.exists && legend.isHittable { legend.tap(); legend.tap(); assertAlive() }
+        snapshot("round2-strategy-scorecard")
+
+        openTab("alena.tab.shadow", "Shadow")
+        XCTAssertTrue(scrollTo("alena.shadow.livevsshadow").exists, "Live vs. shadow comparison missing on Shadow Lab")
+        assertAlive()
+    }
+
     // MARK: Tests
 
     func testTabAndButtonSweep() throws {

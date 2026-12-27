@@ -67,3 +67,21 @@ td.wrap{white-space:normal;min-width:200px}
 .lesson{border-left:2px solid var(--warn);padding-left:8px}
 .act{font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:1px 6px;border-radius:6px;margin-right:4px;border:1px solid var(--line)}
 .act-enter{color:var(--ok);border-color:#1f5f47}.act-exit{color:var(--acc);border-color:#1e3a5f}.act-trim{color:var(--warn);border-color:#6b5414}.act-skip{color:var(--dim)}
+/* Round 2: payoff visualizer, preservation ladder, strategy scorecard (OptionStrat / thinkorswim / Robinhood inspired) */
+.heat{font-size:12px}.heat td{transition:background .2s;border-bottom:1px solid #000}.heat td:first-child{color:var(--dim)}
+.wi-fade{animation:wiIn .35s ease}@keyframes wiIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.wi-ctl{display:grid;gap:4px;border:1px solid var(--line);border-radius:8px;padding:6px 8px}.wi-ctl small{color:var(--dim);font-size:11px}
+.wi-ctl input[type=range]{width:100%;padding:0;accent-color:var(--acc)}
+.stepper{display:flex;align-items:center;gap:6px}.stepper button{padding:2px 9px;border-radius:6px}.stepper b{min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
+.guard{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px}.guard>div{display:grid;gap:4px}
+.meter.big{height:10px;border-radius:5px}.meter.big span{background:var(--ok);transition:width .3s}.meter.big span.hot{background:var(--bad)}
+b.big{font-size:18px;font-variant-numeric:tabular-nums}
+.slots{display:flex;align-items:center;gap:6px}.slots i{width:22px;height:10px;border-radius:999px;border:1px solid var(--ok)}.slots i.used{background:var(--warn);border-color:var(--warn)}
+.track{position:relative;height:46px;margin:6px 8px 8px}.track::before{content:"";position:absolute;left:0;right:0;top:8px;height:4px;border-radius:2px;background:var(--line)}
+.track-fill{position:absolute;left:0;top:8px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--acc),var(--ok))}
+.tm{position:absolute;top:0;transform:translateX(-50%);display:grid;justify-items:center;gap:4px;white-space:nowrap}
+.tm i{width:12px;height:12px;margin-top:4px;border-radius:50%;background:#15151a;border:2px solid #3a3a42}.tm.on i{border-color:var(--ok)}
+.tm.current i{background:var(--acc);border-color:var(--acc)}.tm small{font-size:10px;color:var(--dim)}.tm.current small{color:var(--fg);font-weight:600}
+.tm.start{transform:none}.tm.milestone:last-child{transform:translateX(-100%);justify-items:end}
+.stars{display:inline-flex;gap:2px}.stars i{width:10px;height:10px;border-radius:2px;background:var(--line)}.stars i.on{background:var(--warn)}
+.wbar{height:5px;min-width:70px;background:var(--line);border-radius:3px;overflow:hidden}.wbar span{display:block;height:100%;background:var(--acc)}

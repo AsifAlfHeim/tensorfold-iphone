@@ -86,6 +86,8 @@ public protocol MissionControlService: Sendable {
     func portfolioHistory(range: EquityRange) async throws -> PortfolioHistoryResponse
     /// GET /api/decisions?symbol=&action=&limit=
     func decisions(symbol: String?, action: DecisionAction?, limit: Int) async throws -> DecisionsResponse
+    /// GET /api/strategies/scorecard (Round 2). Older servers 404; the store then computes it locally.
+    func fetchStrategyScorecard() async throws -> StrategyScorecardResponse
 }
 
 public extension MissionControlService {
@@ -97,6 +99,7 @@ public extension MissionControlService {
     func marketBars(symbol: String, range: ChartRange) async throws -> MarketBarsResponse { throw MissionControlError.http(404) }
     func portfolioHistory(range: EquityRange) async throws -> PortfolioHistoryResponse { throw MissionControlError.http(404) }
     func decisions(symbol: String?, action: DecisionAction?, limit: Int) async throws -> DecisionsResponse { throw MissionControlError.http(404) }
+    func fetchStrategyScorecard() async throws -> StrategyScorecardResponse { throw MissionControlError.http(404) }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -356,6 +359,10 @@ public struct MissionControlClient: MissionControlService {
         if let symbol, !symbol.isEmpty { q.append(URLQueryItem(name: "symbol", value: symbol.uppercased())) }
         if let action { q.append(URLQueryItem(name: "action", value: action.rawValue)) }
         return try Self.decode(DecisionsResponse.self, try await send(request(path: "/api/decisions", query: q)))
+    }
+
+    public func fetchStrategyScorecard() async throws -> StrategyScorecardResponse {
+        try Self.decode(StrategyScorecardResponse.self, try await send(request(path: "/api/strategies/scorecard")))
     }
 
     static func decode<T: Decodable>(_ t: T.Type, _ data: Data) throws -> T {

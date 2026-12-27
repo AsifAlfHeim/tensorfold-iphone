@@ -25,6 +25,16 @@ struct ShadowLabView: View {
                     }
                 }.id("leaderboard")
             }
+            // Round 2: live playbook vs. parked shadow comparison (same feed as the Portfolio scorecard).
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(text: "Live playbook vs. shadow")
+                LiveVsShadowChart(curves: store.strategyScorecard.curves)
+            }
+            .alenaCard()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("alena.shadow.livevsshadow")
+            .task(id: "\(store.isDemo)|\(store.lastSuccessAt?.timeIntervalSince1970 ?? 0)") { await store.loadStrategyScorecard() }
+            .id("liveVsShadow")
         }
     }
 }

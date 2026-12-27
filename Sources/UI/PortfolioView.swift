@@ -24,11 +24,14 @@ struct PortfolioView: View {
                 }
                 .accessibilityIdentifier("alena.portfolio.options").id("options")
             }
+            // Round 2: payoff lab. Live positions when present, otherwise What-If presets on live SPY / QQQ.
+            OptionsPayoffView(positions: options).id("payoff")
             if hub.isLive, let account = hub.account {
                 AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
                     accountCard(account)
                     if let risk = hub.risk { riskCard(risk) }
                 }.id("overview")
+                if let ladder = store.preservationLadder { RiskPreservationLadderView(state: ladder).id("ladder") }
                 EquityCurveView(compact: layout.posture == .tabletop || layout.posture == .compact).id("equity")
                 sessionRecap(hub: hub, positions: positions).id("recap")
                 tradeFeed(hub.trades).id("trades")
@@ -38,6 +41,7 @@ struct PortfolioView: View {
                     strategyStats(hub.trades)
                     if let rvs = hub.realVsShadow { realVsShadowCard(rvs) }
                 }.id("strategies")
+                StrategyScorecardView().id("strategyScorecard")
                 scorecard(hub.predictionScorecard).id("scorecard")
             } else {
                 awaitingSync.id("awaiting")
