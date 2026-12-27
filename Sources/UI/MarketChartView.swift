@@ -44,10 +44,11 @@ struct MarketChartView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             readout
+            // Keep replay chips above the plot so they stay on screen in the folded Duo viewport.
+            if range == .oneDay { TradeMarkerStrip(markers: markers, show: $showMarkers, selected: $selectedMarker) }
             chartArea
             rangePills
             overlayChips
-            if range == .oneDay { TradeMarkerStrip(markers: markers, show: $showMarkers, selected: $selectedMarker) }
             if let d = data { statStrip(d) }
             PriceAlertsSection(symbol: symbol, levels: alertLevels, current: data?.bars.last?.close)
         }
