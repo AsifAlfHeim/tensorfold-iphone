@@ -11,9 +11,16 @@ struct RiskPreservationLadderView: View {
         let s = state
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(text: "Preservation ladder", trailing: s.tier.name)
-            AdaptiveGrid(columns: layout.posture == .compact ? 1 : 2) {
-                guardrails(s)
-                ladder(s)
+            if layout.posture == .compact {
+                VStack(alignment: .leading, spacing: 12) {
+                    guardrails(s)
+                    ladder(s)
+                }
+            } else {
+                HStack(alignment: .top, spacing: 14) {
+                    guardrails(s).frame(maxWidth: .infinity, alignment: .leading)
+                    ladder(s).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(s.rules, id: \.self) { r in
