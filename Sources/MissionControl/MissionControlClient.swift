@@ -80,6 +80,12 @@ public protocol MissionControlService: Sendable {
     func addWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse
     /// DELETE /api/watchlist?symbol=...
     func removeWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse
+    /// GET /api/market/bars?symbol=&range=
+    func marketBars(symbol: String, range: ChartRange) async throws -> MarketBarsResponse
+    /// GET /api/portfolio/history?range=
+    func portfolioHistory(range: EquityRange) async throws -> PortfolioHistoryResponse
+    /// GET /api/decisions?symbol=&action=&limit=
+    func decisions(symbol: String?, action: DecisionAction?, limit: Int) async throws -> DecisionsResponse
 }
 
 public extension MissionControlService {
@@ -88,6 +94,9 @@ public extension MissionControlService {
     func watchlist() async throws -> WatchlistResponse { throw MissionControlError.http(404) }
     func addWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse { throw MissionControlError.http(404) }
     func removeWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse { throw MissionControlError.http(404) }
+    func marketBars(symbol: String, range: ChartRange) async throws -> MarketBarsResponse { throw MissionControlError.http(404) }
+    func portfolioHistory(range: EquityRange) async throws -> PortfolioHistoryResponse { throw MissionControlError.http(404) }
+    func decisions(symbol: String?, action: DecisionAction?, limit: Int) async throws -> DecisionsResponse { throw MissionControlError.http(404) }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -327,6 +336,30 @@ public struct MissionControlClient: MissionControlService {
 
     static func decodeWatchlist(_ data: Data) throws -> WatchlistResponse {
         do { return try MissionControlCoding.decoder().decode(WatchlistResponse.self, from: data) }
+        catch { throw MissionControlError.decoding(describe(error)) }
+    }
+
+    // MARK: Round 1: bars, equity history, decisions
+
+    public func marketBars(symbol: String, range: ChartRange) async throws -> MarketBarsResponse {
+        let q = [URLQueryItem(name: "symbol", value: symbol.uppercased()), URLQueryItem(name: "range", value: range.rawValue)]
+        return try Self.decode(MarketBarsResponse.self, try await send(request(path: "/api/market/bars", query: q)))
+    }
+
+    public func portfolioHistory(range: EquityRange) async throws -> PortfolioHistoryResponse {
+        let q = [URLQueryItem(name: "range", value: range.rawValue)]
+        return try Self.decode(PortfolioHistoryResponse.self, try await send(request(path: "/api/portfolio/history", query: q)))
+    }
+
+    public func decisions(symbol: String? = nil, action: DecisionAction? = nil, limit: Int = 50) async throws -> DecisionsResponse {
+        var q = [URLQueryItem(name: "limit", value: String(limit))]
+        if let symbol, !symbol.isEmpty { q.append(URLQueryItem(name: "symbol", value: symbol.uppercased())) }
+        if let action { q.append(URLQueryItem(name: "action", value: action.rawValue)) }
+        return try Self.decode(DecisionsResponse.self, try await send(request(path: "/api/decisions", query: q)))
+    }
+
+    static func decode<T: Decodable>(_ t: T.Type, _ data: Data) throws -> T {
+        do { return try MissionControlCoding.decoder().decode(T.self, from: data) }
         catch { throw MissionControlError.decoding(describe(error)) }
     }
 

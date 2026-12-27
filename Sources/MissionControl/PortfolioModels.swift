@@ -104,6 +104,8 @@ public struct PortfolioTrade: Codable, Sendable, Identifiable, Equatable {
     public var notes: String?
     public var openedAt: Date?
     public var closedAt: Date?
+    /// Why the trade was taken (`thought_process` or `reasoning`).
+    public var thoughtProcess: TradeThoughtProcess?
 
     public init(id: String, symbol: String, strategy: String? = nil, dayType: String? = nil, side: String? = nil,
                 qty: Double? = nil, entryPrice: Double? = nil, exitPrice: Double? = nil, pnl: Double? = nil,

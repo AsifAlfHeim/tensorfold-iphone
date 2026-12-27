@@ -265,6 +265,7 @@ public struct PositionMonitor: Codable, Sendable, Identifiable, Equatable {
     public var lastIsLive: Bool = true
     /// Option / multi-leg strategy fields; all default to empty for legacy equity rows.
     public var options: OptionDetails = OptionDetails()
+    public var thoughtProcess: TradeThoughtProcess?
     public var instrumentType: String? { get { options.instrumentType } set { options.instrumentType = newValue } }
     public var underlying: String? { get { options.underlying } set { options.underlying = newValue } }
     public var strategyName: String? { get { options.strategyName } set { options.strategyName = newValue } }

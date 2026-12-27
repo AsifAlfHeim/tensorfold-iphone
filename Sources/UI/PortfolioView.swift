@@ -29,8 +29,10 @@ struct PortfolioView: View {
                     accountCard(account)
                     if let risk = hub.risk { riskCard(risk) }
                 }.id("overview")
+                EquityCurveView(compact: layout.posture == .tabletop || layout.posture == .compact).id("equity")
                 sessionRecap(hub: hub, positions: positions).id("recap")
                 tradeFeed(hub.trades).id("trades")
+                DecisionLogView().id("decisions")
                 AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
                     strategyCatalog(hub.strategies)
                     strategyStats(hub.trades)
@@ -239,9 +241,10 @@ struct PortfolioView: View {
                     if let n = t.notes, !n.isEmpty {
                         Text(n).font(.caption).foregroundStyle(Alena.textDim).fixedSize(horizontal: false, vertical: true)
                     }
+                    if let tp = t.thoughtProcess { ThoughtProcessCard(thought: tp, idSuffix: ".\(t.id)") }
                 }
                 .padding(.vertical, 2)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
             }
         }
         .alenaCard()

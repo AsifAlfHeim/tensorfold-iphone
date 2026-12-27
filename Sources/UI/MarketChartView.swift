@@ -1,0 +1,261 @@
+#if canImport(SwiftUI)
+import SwiftUI
+#if canImport(Charts)
+import Charts
+#endif
+
+/// Overlay toggles for the interactive market chart.
+enum ChartOverlay: String, CaseIterable, Identifiable {
+    case vwap = "VWAP", ema9 = "EMA 9", ema20 = "EMA 20", orb = "ORB", levels = "S/R", position = "Position"
+    var id: String { rawValue }
+    var color: Color {
+        switch self {
+        case .vwap: return Alena.amber; case .ema9: return Alena.cyan; case .ema20: return Alena.violet
+        case .orb: return Alena.cyan; case .levels: return Alena.textMuted; case .position: return Alena.text
+        }
+    }
+}
+
+/// Robinhood-style line chart with thinkorswim overlays, scrub readout, range pills and a Volume / RSI sub-pane.
+struct MarketChartView: View {
+    @EnvironmentObject private var store: MissionControlStore
+    let symbol: String
+    var compact: Bool = false
+    @State private var range: ChartRange = .oneDay
+    @State private var overlays: Set<ChartOverlay> = [.vwap, .ema9, .position]
+    @State private var showSubPane = true
+    @State private var scrubbed: MarketBar?
+
+    private var data: MarketBarsResponse? { store.bars(for: symbol, range: range) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            readout
+            chartArea
+            rangePills
+            overlayChips
+            if let d = data { statStrip(d) }
+        }
+        .alenaCard()
+        .accessibilityIdentifier("alena.market.chart")
+        .task(id: "\(symbol)|\(range.rawValue)|\(store.isDemo)") { await store.loadMarketBars(symbol: symbol, range: range) }
+    }
+
+    // MARK: Readout
+
+    private var readout: some View {
+        let d = data
+        let bar = scrubbed ?? d?.bars.last
+        let base = d?.bars.first?.open ?? 0
+        let delta = (bar?.close ?? 0) - base
+        let pct = base > 0 ? delta / base * 100 : 0
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(Fmt.price(bar?.close)).font(.system(size: compact ? 24 : 30, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.6)
+                Text("\(Fmt.signedPrice(delta)) (\(Fmt.signedPct(pct)))").font(.system(.subheadline, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(pnlColor(delta)).lineLimit(1).minimumScaleFactor(0.6)
+                Spacer(minLength: 0)
+            }
+            if let b = bar {
+                Text(scrubbed == nil ? "Latest · \(b.ts.formatted(date: .abbreviated, time: .shortened))" : b.ts.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                Text("O \(Fmt.price(b.open))  H \(Fmt.price(b.high))  L \(Fmt.price(b.low))  C \(Fmt.price(b.close))")
+                    .font(.system(.caption2, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.6)
+                Text("VWAP \(Fmt.price(b.vwap))  EMA9 \(Fmt.price(b.ema9))  EMA20 \(Fmt.price(b.ema20))  RSI \(Fmt.number(b.rsi14))")
+                    .font(.system(.caption2, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.6)
+                    .accessibilityIdentifier("alena.market.chart.readout")
+            }
+        }
+    }
+
+    // MARK: Chart
+
+    @ViewBuilder private var chartArea: some View {
+        if let d = data, !d.bars.isEmpty {
+            #if canImport(Charts)
+            VStack(spacing: 4) {
+                priceChart(d).frame(height: compact ? 170 : 230)
+                if showSubPane { subPane(d).frame(height: compact ? 70 : 90) }
+            }
+            #else
+            Text("Charts unavailable").foregroundStyle(Alena.textDim)
+            #endif
+        } else {
+            ZStack { ProgressView().tint(Alena.cyan) }.frame(maxWidth: .infinity, minHeight: compact ? 170 : 230)
+        }
+    }
+
+    #if canImport(Charts)
+    private func yDomain(_ d: MarketBarsResponse) -> ClosedRange<Double> {
+        var lo = d.bars.map(\.low).min() ?? 0, hi = d.bars.map(\.high).max() ?? 1
+        if overlays.contains(.position), let p = d.overlays.position { lo = min(lo, p.stop, p.target); hi = max(hi, p.stop, p.target) }
+        let pad = max((hi - lo) * 0.06, 0.01)
+        return (lo - pad)...(hi + pad)
+    }
+
+    private func priceChart(_ d: MarketBarsResponse) -> some View {
+        let up = d.rangeChange >= 0
+        let line = up ? Alena.green : Alena.red
+        let dom = yDomain(d)
+        return Chart {
+            if overlays.contains(.orb), let h = d.overlays.orbHigh, let l = d.overlays.orbLow, let f = d.bars.first, let e = d.bars.last {
+                RectangleMark(xStart: .value("Start", f.ts), xEnd: .value("End", e.ts), yStart: .value("ORB low", l), yEnd: .value("ORB high", h))
+                    .foregroundStyle(Alena.cyan.opacity(0.08))
+            }
+            ForEach(d.bars) { b in
+                AreaMark(x: .value("Time", b.ts), yStart: .value("Base", dom.lowerBound), yEnd: .value("Close", b.close))
+                    .foregroundStyle(LinearGradient(colors: [line.opacity(0.25), line.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("Time", b.ts), y: .value("Price", b.close), series: .value("S", "Price"))
+                    .foregroundStyle(line).lineStyle(StrokeStyle(lineWidth: 2)).interpolationMethod(.monotone)
+                if overlays.contains(.vwap), let v = b.vwap {
+                    LineMark(x: .value("Time", b.ts), y: .value("VWAP", v), series: .value("S", "VWAP"))
+                        .foregroundStyle(ChartOverlay.vwap.color).lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                }
+                if overlays.contains(.ema9), let v = b.ema9 {
+                    LineMark(x: .value("Time", b.ts), y: .value("EMA9", v), series: .value("S", "EMA9"))
+                        .foregroundStyle(ChartOverlay.ema9.color).lineStyle(StrokeStyle(lineWidth: 1.2))
+                }
+                if overlays.contains(.ema20), let v = b.ema20 {
+                    LineMark(x: .value("Time", b.ts), y: .value("EMA20", v), series: .value("S", "EMA20"))
+                        .foregroundStyle(ChartOverlay.ema20.color).lineStyle(StrokeStyle(lineWidth: 1.2))
+                }
+            }
+            if overlays.contains(.levels) {
+                ForEach(Array(d.overlays.support.enumerated()), id: \.offset) { _, s in
+                    RuleMark(y: .value("Support", s)).foregroundStyle(Alena.green.opacity(0.45)).lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                }
+                ForEach(Array(d.overlays.resistance.enumerated()), id: \.offset) { _, r in
+                    RuleMark(y: .value("Resistance", r)).foregroundStyle(Alena.red.opacity(0.45)).lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                }
+            }
+            if overlays.contains(.position), let p = d.overlays.position {
+                RuleMark(y: .value("Entry", p.entry)).foregroundStyle(Alena.text.opacity(0.8)).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                    .annotation(position: .top, alignment: .leading) { tag("Entry \(Fmt.price(p.entry))", Alena.text) }
+                RuleMark(y: .value("Target", p.target)).foregroundStyle(Alena.green).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                    .annotation(position: .top, alignment: .leading) { tag("Target \(Fmt.price(p.target))", Alena.green) }
+                RuleMark(y: .value("Stop", p.stop)).foregroundStyle(Alena.red).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                    .annotation(position: .bottom, alignment: .leading) { tag("Stop \(Fmt.price(p.stop))", Alena.red) }
+            }
+            if let s = scrubbed {
+                RuleMark(x: .value("Scrub", s.ts)).foregroundStyle(Alena.textMuted).lineStyle(StrokeStyle(lineWidth: 1))
+                PointMark(x: .value("Scrub", s.ts), y: .value("Price", s.close)).foregroundStyle(line).symbolSize(60)
+            }
+        }
+        .chartYScale(domain: dom)
+        .chartXAxis(.hidden)
+        .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { _ in
+            AxisGridLine().foregroundStyle(Alena.hairline); AxisValueLabel().foregroundStyle(Alena.textDim) } }
+        .chartOverlay { proxy in scrubLayer(proxy, d) }
+        .accessibilityIdentifier("alena.market.chart.price")
+    }
+
+    private func subPane(_ d: MarketBarsResponse) -> some View {
+        let maxVol = d.bars.map(\.volume).max() ?? 1
+        return Chart {
+            ForEach(d.bars) { b in
+                BarMark(x: .value("Time", b.ts), y: .value("Volume", b.volume / max(maxVol, 1) * 100))
+                    .foregroundStyle((b.change >= 0 ? Alena.green : Alena.red).opacity(0.35))
+                if let r = b.rsi14 {
+                    LineMark(x: .value("Time", b.ts), y: .value("RSI", r), series: .value("S", "RSI"))
+                        .foregroundStyle(Alena.violet).lineStyle(StrokeStyle(lineWidth: 1.2))
+                }
+            }
+            RuleMark(y: .value("70", 70)).foregroundStyle(Alena.red.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            RuleMark(y: .value("30", 30)).foregroundStyle(Alena.green.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            if let s = scrubbed { RuleMark(x: .value("Scrub", s.ts)).foregroundStyle(Alena.textMuted) }
+        }
+        .chartYScale(domain: 0...100)
+        .chartXAxis(.hidden)
+        .chartYAxis { AxisMarks(position: .trailing, values: [30, 70]) { _ in AxisValueLabel().foregroundStyle(Alena.textDim) } }
+        .overlay(alignment: .topLeading) {
+            Text("Volume · RSI (14)").font(.caption2).foregroundStyle(Alena.textDim).padding(.leading, 2)
+        }
+        .chartOverlay { proxy in scrubLayer(proxy, d) }
+        .accessibilityIdentifier("alena.market.chart.subpane")
+    }
+
+    private func scrubLayer(_ proxy: ChartProxy, _ d: MarketBarsResponse) -> some View {
+        GeometryReader { geo in
+            Rectangle().fill(.clear).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        let origin = geo[proxy.plotAreaFrame].origin
+                        if let date: Date = proxy.value(atX: v.location.x - origin.x) { scrubbed = d.bar(nearest: date) }
+                    }
+                    .onEnded { _ in scrubbed = nil })
+        }
+    }
+    #endif
+
+    private func tag(_ s: String, _ c: Color) -> some View {
+        Text(s).font(.system(.caption2, design: .monospaced).weight(.semibold)).foregroundStyle(c)
+            .padding(.horizontal, 4).background(Alena.bg.opacity(0.7))
+    }
+
+    // MARK: Controls
+
+    private var rangePills: some View {
+        HStack(spacing: 6) {
+            ForEach(ChartRange.allCases) { r in
+                Button { range = r; scrubbed = nil } label: {
+                    Text(r.label).font(.subheadline.weight(.bold)).frame(minWidth: 44, minHeight: 32)
+                        .foregroundStyle(range == r ? Color.black : Alena.textMuted)
+                        .background(Capsule().fill(range == r ? (data?.rangeChange ?? 0 >= 0 ? Alena.green : Alena.red) : Color.clear))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("alena.market.range.\(r.rawValue)")
+            }
+            Spacer(minLength: 0)
+            Button { showSubPane.toggle() } label: {
+                Image(systemName: showSubPane ? "chart.bar.fill" : "chart.bar").frame(width: 44, height: 32).foregroundStyle(Alena.cyan)
+            }
+            .buttonStyle(.plain).accessibilityLabel("Toggle Volume and RSI")
+            .accessibilityIdentifier("alena.market.subpane.toggle")
+        }
+    }
+
+    private var overlayChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(ChartOverlay.allCases) { o in
+                    let on = overlays.contains(o)
+                    Button { if on { overlays.remove(o) } else { overlays.insert(o) } } label: {
+                        HStack(spacing: 4) {
+                            Circle().fill(o.color).frame(width: 6, height: 6)
+                            Text(o.rawValue).font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 10).frame(minHeight: 30)
+                        .foregroundStyle(on ? Alena.text : Alena.textDim)
+                        .background(Capsule().fill(on ? Alena.cardRaised : Color.clear))
+                        .overlay(Capsule().stroke(on ? o.color.opacity(0.6) : Alena.hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("alena.market.overlay.\(o.rawValue.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "/", with: ""))")
+                }
+            }
+        }
+    }
+
+    private func statStrip(_ d: MarketBarsResponse) -> some View {
+        let s = d.stats
+        return HStack(spacing: 0) {
+            stat("Day", "\(Fmt.signedPrice(s.dayChange)) \(Fmt.signedPct(s.dayChangePct))", s.dayChange.map(pnlColor) ?? Alena.textDim)
+            stat("High / Low", "\(Fmt.price(s.dayHigh)) / \(Fmt.price(s.dayLow))", Alena.text)
+            stat("RVOL", s.rvol.map { String(format: "%.2fx", $0) } ?? Fmt.missing, (s.rvol ?? 0) >= 1.5 ? Alena.amber : Alena.text)
+            stat("ATR", Fmt.price(s.atr), Alena.text)
+        }
+        .accessibilityIdentifier("alena.market.statstrip")
+    }
+
+    private func stat(_ k: String, _ v: String, _ c: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(k).font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim).lineLimit(1)
+            Text(v).font(.system(.caption, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(c)
+                .lineLimit(1).minimumScaleFactor(0.5)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+#endif

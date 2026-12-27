@@ -28,6 +28,7 @@ struct MarketView: View {
             tickerBar.id("picker")
             if let i = selected {
                 headerCard(i).id("header")
+                MarketChartView(symbol: i.symbol, compact: layout.posture == .tabletop || layout.posture == .compact).id("chart-\(i.symbol)")
                 AdaptiveGrid {
                     vwap(i); orb(i); ema(i); rvol(i); atr(i)
                     dayRange(i); volume(i); rsi(i); macd(i); trend(i); levels(i)

@@ -39,6 +39,7 @@ targets:
         ALWAYS_SEARCH_USER_PATHS: NO
     dependencies:
       - sdk: SwiftUI.framework
+      - sdk: Charts.framework
       - sdk: Security.framework
       - sdk: UserNotifications.framework
   AlenaUITests:
