@@ -111,6 +111,7 @@ struct DecisionLogView: View {
             }
         }
         .alenaCard()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.decisions")
         .task(id: store.isDemo) { await store.loadDecisions() }
     }

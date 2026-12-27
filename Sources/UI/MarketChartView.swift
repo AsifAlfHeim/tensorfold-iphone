@@ -37,6 +37,7 @@ struct MarketChartView: View {
             if let d = data { statStrip(d) }
         }
         .alenaCard()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.market.chart")
         .task(id: "\(symbol)|\(range.rawValue)|\(store.isDemo)") { await store.loadMarketBars(symbol: symbol, range: range) }
     }
@@ -181,8 +182,10 @@ struct MarketChartView: View {
             Rectangle().fill(.clear).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { v in
-                        let origin = geo[proxy.plotAreaFrame].origin
-                        if let date: Date = proxy.value(atX: v.location.x - origin.x) { scrubbed = d.bar(nearest: date) }
+                        if let frame = proxy.plotFrame {
+                            let origin = geo[frame].origin
+                            if let date: Date = proxy.value(atX: v.location.x - origin.x) { scrubbed = d.bar(nearest: date) }
+                        }
                     }
                     .onEnded { _ in scrubbed = nil })
         }

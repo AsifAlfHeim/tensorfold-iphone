@@ -50,6 +50,7 @@ struct EquityCurveView: View {
             }
         }
         .alenaCard()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.equity")
         .task(id: "\(range.rawValue)|\(store.isDemo)") { await store.loadPortfolioHistory(range: range) }
     }
@@ -91,9 +92,11 @@ struct EquityCurveView: View {
                     Rectangle().fill(.clear).contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { v in
-                                let x = v.location.x - geo[proxy.plotAreaFrame].origin.x
-                                if let d: Date = proxy.value(atX: x) {
-                                    scrubbed = h.points.min { abs($0.recordedAt.timeIntervalSince(d)) < abs($1.recordedAt.timeIntervalSince(d)) }
+                                if let frame = proxy.plotFrame {
+                                    let x = v.location.x - geo[frame].origin.x
+                                    if let d: Date = proxy.value(atX: x) {
+                                        scrubbed = h.points.min { abs($0.recordedAt.timeIntervalSince(d)) < abs($1.recordedAt.timeIntervalSince(d)) }
+                                    }
                                 }
                             }
                             .onEnded { _ in scrubbed = nil })
