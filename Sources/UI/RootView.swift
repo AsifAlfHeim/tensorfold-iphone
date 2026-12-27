@@ -62,22 +62,22 @@ struct RootView: View {
 
     // Folded and unfolded-portrait: bottom tab bar. Exactly 5 items, so iOS never adds "More".
     private var tabShell: some View {
-        TabView(selection: selection) {
-            ForEach(MissionControlTab.primary) { tab in
-                VStack(spacing: 0) {
-                    HeaderBar(tab: tab)
+        VStack(spacing: 0) {
+            HeaderBar(tab: selection.wrappedValue)
+            TabView(selection: selection) {
+                ForEach(MissionControlTab.primary) { tab in
                     screen(tab)
+                        .tabItem {
+                            Label(tab.title, systemImage: tab.systemImage)
+                                .accessibilityIdentifier("alena.tab.\(tab.rawValue)")
+                        }
+                        .tag(tab)
+                        .accessibilityIdentifier("alena.screen.\(tab.rawValue)")
                 }
-                .tabItem {
-                    Label(tab.title, systemImage: tab.systemImage)
-                        .accessibilityIdentifier("alena.tab.\(tab.rawValue)")
-                }
-                .tag(tab)
-                .accessibilityIdentifier("alena.screen.\(tab.rawValue)")
             }
+            .toolbarBackground(Alena.bg, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
         }
-        .toolbarBackground(Alena.bg, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
     }
 
     // Landscape (folded 678x466 and unfolded 951x669): side rail + multi-column content pane.

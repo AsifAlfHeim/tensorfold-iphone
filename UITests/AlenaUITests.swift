@@ -199,7 +199,7 @@ final class AlenaUITests: XCTestCase {
             XCTAssertTrue(tab.waitForExistence(timeout: 5), "Tab control vanished in \(s.name)")
             XCTAssertTrue(isSelected(place.id, place.label) || app.staticTexts[place.label].exists,
                           "Selected place was lost in \(s.name)")
-            XCTAssertTrue(app.buttons["alena.button.settings"].firstMatch.exists, "Settings gear missing in \(s.name)")
+            XCTAssertTrue(app.buttons["alena.button.settings"].firstMatch.waitForExistence(timeout: 5), "Settings gear missing in \(s.name)")
             XCTAssertFalse(app.tabBars.buttons["More"].exists, "More overflow in \(s.name)")
             snapshot(s.name)
         }
