@@ -31,7 +31,7 @@ struct RiskPreservationLadderView: View {
     private func guardrails(_ s: PreservationLadderState) -> some View {
         let c = s.lossCapBreached ? Alena.red : (s.dailyLossUsedFraction >= 0.75 ? Alena.amber : Alena.green)
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Daily guardrails").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim)
+            Text("Daily guardrails").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).accessibilityIdentifier("alena.portfolio.ladder.losscap")
             HStack {
                 Text("Loss cap \(Int(PreservationLadderState.dailyLossCapPct))%").font(.subheadline).foregroundStyle(Alena.textMuted)
                 Spacer(minLength: 6)
@@ -66,20 +66,13 @@ struct RiskPreservationLadderView: View {
             .accessibilityElement(children: .combine).accessibilityIdentifier("alena.portfolio.ladder.trades")
             MetricRow(label: "Max risk / trade", value: "\(PortfolioView.pct(s.maxRiskPct)) · \(PortfolioView.usd(s.maxRiskUSD))", color: Alena.cyan)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("alena.portfolio.ladder.losscap")
+
     }
 
     private func ladder(_ s: PreservationLadderState) -> some View {
-        ladderInner(s)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("alena.portfolio.ladder.track")
-    }
-
-    private func ladderInner(_ s: PreservationLadderState) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Ladder track").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim)
+                Text("Ladder track").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).accessibilityIdentifier("alena.portfolio.ladder.track")
                 Spacer(minLength: 6)
                 Badge(text: s.tier.name, color: s.tier == .growth ? Alena.amber : (s.tier == .tenPercent ? Alena.cyan : Alena.green), filled: true)
             }
