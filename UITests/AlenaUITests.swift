@@ -315,6 +315,7 @@ final class AlenaUITests: XCTestCase {
             openTab(id, label)
             tapIfPresent(refresh, limit: 1)
             tapIfPresent(actions)
+            dismissSheets()
             app.swipeUp(); app.swipeDown()
             assertAlive()
         }
@@ -548,8 +549,8 @@ final class AlenaUITests: XCTestCase {
         snapshot("round5-confluence-detail")
         dismissSheets(); assertAlive()
 
-        let chain = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'alena.optionsChain.open.'")).firstMatch
-        if !chain.exists { _ = scrollIntoView("alena.optionsChain.open.SPY", maxSwipes: 4) }
+        var chain = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'alena.optionsChain.open.'")).firstMatch
+        if !chain.exists || !chain.isHittable { chain = scrollIntoView("alena.optionsChain.open.SPY", maxSwipes: 8) }
         XCTAssertTrue(chain.waitForExistence(timeout: 5), "Options chain launcher missing")
         chain.tap()
         XCTAssertTrue(find("alena.optionsChain.table", timeout: 6).exists, "Chain table missing")
@@ -569,7 +570,7 @@ final class AlenaUITests: XCTestCase {
     func testRound5PortfolioGreeksAnalyticsFeedback() throws {
         openTab("alena.tab.portfolio", "Portfolio")
         XCTAssertTrue(scrollIntoView("alena.greeks.meter", maxSwipes: 10).exists, "Greeks meter missing")
-        XCTAssertTrue(find("alena.greeks.thetaHour", timeout: 3).exists, "Hourly theta missing")
+        XCTAssertTrue(find("alena.greeks.thetaHour", timeout: 3).exists || scrollIntoView("alena.greeks.thetaHour", maxSwipes: 3).exists, "Hourly theta missing")
         snapshot("round5-greeks")
         XCTAssertTrue(scrollIntoView("alena.analytics.breakdown", maxSwipes: 20).exists, "Win/Loss analytics missing")
         XCTAssertTrue(find("alena.analytics.bucket.open_drive", timeout: 3).exists, "Open-drive bucket missing")

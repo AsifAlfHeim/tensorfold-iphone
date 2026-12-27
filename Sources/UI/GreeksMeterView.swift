@@ -56,6 +56,7 @@ struct GreeksMeterView: View {
             }
             Meter(value: fill, color: c)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.greeks.theta.\(g.thetaDirection.rawValue)")
     }
 
