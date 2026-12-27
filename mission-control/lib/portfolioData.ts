@@ -1,5 +1,6 @@
 import { sql } from "./db";
 import { leaderboardQuery } from "./queries";
+import { normalizeOpenPosition } from "./options";
 import { buildPredictionScorecard, computeRiskMeters, type Account } from "./portfolio";
 
 type Row = Record<string, any>;
@@ -16,6 +17,8 @@ export function toAccount(r: Row): Account {
   };
 }
 
+const safeJson = (s: string): Row => { try { const v = JSON.parse(s); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
+
 /** Full portfolio view. Unsynced => account/risk are null (never placeholder numbers). */
 export async function loadPortfolio() {
   const db = sql();
@@ -29,6 +32,10 @@ export async function loadPortfolio() {
   ])) as Row[][];
   const snap = snaps?.[0];
   const account = snap ? toAccount(snap) : null;
+  const meta = snap?.meta && typeof snap.meta === "object" ? snap.meta : typeof snap?.meta === "string" ? safeJson(snap.meta) : {};
+  const open_positions = Array.isArray(meta?.open_positions)
+    ? meta.open_positions.map((p: unknown, i: number) => normalizeOpenPosition(p, i)).filter((p: unknown) => typeof p !== "string")
+    : [];
   const tradeRows: Row[] = (trades ?? []).map((t) => ({
     ...t, qty: f(t.qty), entry_price: f(t.entry_price), exit_price: f(t.exit_price), pnl: f(t.pnl),
   }));
@@ -43,6 +50,7 @@ export async function loadPortfolio() {
     synced: !!account,
     account,
     risk: account ? computeRiskMeters(account) : null,
+    open_positions,
     trades: tradeRows,
     strategies: (strategies ?? []).map((s) => ({ ...s, rating: f(s.rating), weight_pct: f(s.weight_pct) })),
     real_vs_shadow: {

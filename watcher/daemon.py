@@ -8,8 +8,8 @@ from pathlib import Path
 import time
 from datetime import datetime, timezone, timedelta, time as dtime
 import httpx
-from core import Indicators, Shadow, Packet, PRIORITY, Tick, ET, SHADOW_SYMBOLS, shadow_allowed
-from feeds import feed
+from core import rich_indicators, Indicators, Shadow, Packet, PRIORITY, Tick, ET, SHADOW_SYMBOLS, shadow_allowed
+from feeds import feed, fetch_watchlist, CORE_WATCHLIST
 import telemetry
 
 DEFAULT_SYMBOLS = 'SPY,QQQ,VIX'
@@ -334,10 +334,38 @@ def parse_finnhub_quote(data, symbol):
             'source': 'finnhub'}
 
 
-def quote_snapshot(quote):
-    """Minimal /api/market snapshot from a last-close quote (indicator fields null, never faked)."""
-    return {'symbol': quote['symbol'], 'price': quote['price'], 'vwap': None, 'orb_high': None, 'orb_low': None,
+def quote_snapshot(quote, rich=None):
+    """Minimal /api/market snapshot from a last-close quote (intraday fields null, never faked), plus any
+    rich daily-bar indicators computed from real bars."""
+    snap = {'symbol': quote['symbol'], 'price': quote['price'], 'vwap': None, 'orb_high': None, 'orb_low': None,
             'ema9': None, 'ema20': None, 'rvol': None, 'atr': None, 'regime': 'closed'}
+    for k, v in (rich or {}).items():
+        if v is not None:
+            snap[k] = v
+    return snap
+
+
+def parse_yahoo_bars(data):
+    """Daily OHLCV bars (oldest first) from Yahoo v8 chart JSON; rows with missing OHLC are skipped."""
+    try:
+        res = data['chart']['result'][0]
+        q = res['indicators']['quote'][0]
+    except (KeyError, IndexError, TypeError):
+        return []
+    stamps = res.get('timestamp') or []
+    bars = []
+    for i, t in enumerate(stamps):
+        try:
+            o, h, l, c, v = (q.get(k, [None] * len(stamps))[i] for k in ('open', 'high', 'low', 'close', 'volume'))
+        except IndexError:
+            continue
+        if None in (h, l, c):
+            continue
+        bars.append({'t': t, 'open': o, 'high': float(h), 'low': float(l), 'close': float(c), 'volume': v})
+    return bars
+
+
+YAHOO_ALIAS = {'VIX': '^VIX'}
 
 
 FOCUS_DIRECTIONS = ('bullish', 'bearish', 'neutral', 'volatile')
@@ -428,6 +456,11 @@ class Daemon:
         self.queue = asyncio.Queue(maxsize=10000)
         self.core_symbols = {x.strip().upper() for x in os.getenv('SYMBOLS', DEFAULT_SYMBOLS).split(',') if x.strip()} | set(SEED_SYMBOLS)
         self.quotes = {}
+        self.watchlist = []  # filled from GET /api/watchlist; core SPY/QQQ/VIX fallback when unreachable
+        self.bars = {}
+        self._bars_at = {}
+        self.rich = {}
+        self._rich_at = {}
         self.catalysts = {}
         self.remote_positions = []
         self.position_alerted = set()
@@ -438,8 +471,8 @@ class Daemon:
         self._telemetry_at = float('-inf')
 
     def watched_symbols(self):
-        """core_symbols | open MCP position symbols; SPY, QQQ first then sorted (stable subscription)."""
-        return order_symbols(self.core_symbols | {str(p.get('symbol', '')).upper() for p in self.remote_positions if p.get('symbol')})
+        """core_symbols | Mission Control watchlist | open MCP position symbols; SPY, QQQ first then sorted."""
+        return order_symbols(self.core_symbols | set(self.watchlist) | {str(p.get('symbol', '')).upper() for p in self.remote_positions if p.get('symbol')})
 
     def stream_symbols(self):
         symbols = self.watched_symbols()
@@ -544,6 +577,44 @@ class Daemon:
         async for tick in feed(self.client, self.stream_symbols):
             await self.ingest_tick(tick)
 
+    async def refresh_watchlist(self):
+        """Pull GET /api/watchlist; keep the last good list (initially core SPY/QQQ/VIX) when unreachable."""
+        self.watchlist = await fetch_watchlist(self.client, self.base, os.environ['ALENA_TOKEN'], fallback=self.watchlist or CORE_WATCHLIST)
+        return self.watchlist
+
+    async def poll_watchlist(self):
+        while True:
+            if not gaming(self.machine):
+                await self.refresh_watchlist()
+            await asyncio.sleep(float(os.getenv('WATCHLIST_POLL_SECONDS', '60')))
+
+    async def fetch_bars(self, symbol, now=None):
+        """~6 months of real daily bars (cached BARS_TTL_SECONDS) so off-hours snapshots keep last-session indicators."""
+        now = time.monotonic() if now is None else now
+        if symbol in self.bars and now - self._bars_at.get(symbol, float('-inf')) < float(os.getenv('BARS_TTL_SECONDS', '300')):
+            return self.bars[symbol]
+        try:
+            r = await self.client.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{YAHOO_ALIAS.get(symbol, symbol)}",
+                                      params={'range': '6mo', 'interval': '1d'}, headers={'User-Agent': 'Mozilla/5.0'})
+            r.raise_for_status()
+            bars = parse_yahoo_bars(r.json())
+        except (httpx.HTTPError, ValueError):
+            bars = []
+        if bars:
+            self.bars[symbol], self._bars_at[symbol] = bars, now
+        return self.bars.get(symbol, [])
+
+    def rich_for(self, symbol, price=None):
+        """Rich indicators for a symbol from cached daily bars, recomputed at most once per second."""
+        bars = self.bars.get(symbol)
+        if not bars:
+            return {}
+        now = time.monotonic()
+        cached = self.rich.get(symbol)
+        if cached is None or price is None or now - self._rich_at.get(symbol, float('-inf')) >= 1:
+            self.rich[symbol], self._rich_at[symbol] = rich_indicators(bars, price), now
+        return self.rich[symbol]
+
     async def fetch_positions(self):
         r = await self.client.get(self.base+'/api/positions', params={'status': 'open'},
                                   headers={'Authorization': 'Bearer '+os.environ['ALENA_TOKEN']})
@@ -623,7 +694,7 @@ class Daemon:
             epoch, tick, snapshot, shadow = await self.queue.get()
             try:
                 if epoch != self.epoch or not self.active(): continue
-                await self.post('/api/market', {**snapshot, 'regime': snapshot.get('regime', snapshot.get('volatility_regime'))})
+                await self.post('/api/market', {**{k: v for k, v in self.rich_for(str(tick.symbol).upper(), tick.price).items() if v is not None}, **snapshot, 'regime': snapshot.get('regime', snapshot.get('volatility_regime'))})
                 await self.publish_shadow(shadow, tick.price)
                 positions = json.loads(Path(os.getenv('POSITIONS_FILE','positions.json')).read_text()) if Path(os.getenv('POSITIONS_FILE','positions.json')).exists() else []
                 for p in positions:
@@ -754,11 +825,15 @@ class Daemon:
         return q
 
     async def seed_quotes_once(self):
-        """Quote SPY/QQQ (+ hot catalyst tickers); publish last-close snapshots for symbols with no live tick."""
-        for sym in list(SEED_SYMBOLS) + [s for s in self.catalysts if s not in SEED_SYMBOLS]:
-            q = await self.fetch_quote(sym)
+        """Quote the watchlist (SPY/QQQ first) + hot catalyst tickers, refresh daily bars, and publish last-close
+        snapshots with rich indicators for symbols with no live tick."""
+        watched = self.watched_symbols()
+        for sym in watched + [s for s in self.catalysts if s not in watched]:
+            q = await self.fetch_quote(YAHOO_ALIAS.get(sym, sym)) if sym in REST_INDEX else await self.fetch_quote(sym)
+            await self.fetch_bars(sym)
             if q and sym not in self.last_snapshot and self.active():
-                await self.post('/api/market', quote_snapshot(q))
+                q = {**q, 'symbol': sym}
+                await self.post('/api/market', quote_snapshot(q, self.rich_for(sym, q['price'])))
 
     async def focus_once(self, now=None):
         payload = focus_payload(self.quotes, self.last_snapshot, self.catalysts, now)
@@ -776,7 +851,7 @@ class Daemon:
     async def run(self):
         try:
             async with asyncio.TaskGroup() as tasks:
-                for work in (self.heartbeat, self.market, self.publish, self.news, self.poll_positions, self.rest_quotes, self.focus): tasks.create_task(work())
+                for work in (self.heartbeat, self.market, self.publish, self.news, self.poll_positions, self.poll_watchlist, self.rest_quotes, self.focus): tasks.create_task(work())
         finally: self.deadline = 0
 
 async def main():

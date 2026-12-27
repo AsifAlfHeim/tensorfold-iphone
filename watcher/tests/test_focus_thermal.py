@@ -108,7 +108,7 @@ async def test_seed_quotes_publishes_spy_qqq_when_closed(monkeypatch):
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
         d = daemon.Daemon(c); d.deadline = float('inf')
         await d.seed_quotes_once()
-    assert [b['symbol'] for b in sent] == ['SPY', 'QQQ']
+    assert [b['symbol'] for b in sent] == ['SPY', 'QQQ', 'VIX']  # every watched symbol gets a last-close seed
     assert all(b['price'] == 600.0 and b['vwap'] is None and b['regime'] == 'closed' for b in sent)
 
 

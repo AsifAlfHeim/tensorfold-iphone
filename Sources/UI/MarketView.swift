@@ -3,42 +3,129 @@ import SwiftUI
 struct MarketView: View {
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var layout: LayoutCoordinator
+    @State private var newTicker = ""
+    @State private var addingTicker = false
 
-    /// SPY, QQQ first, then the rest in server order.
-    private var symbols: [String] { store.marketOrdered.map(\.symbol) }
-    /// Persisted symbol if still present, otherwise SPY (never VIX by default).
+    /// Core (SPY, QQQ, VIX) first, then watchlist customs, then anything else the market feed returned.
+    private var symbols: [String] {
+        MarketWatchlist.chips(watchlist: store.watchlist, core: store.coreSymbols, marketSymbols: store.marketOrdered.map(\.symbol))
+    }
+    /// The persisted chip if still present, otherwise SPY (never VIX by default).
+    private var selectedSymbol: String? {
+        if let p = layout.nav.symbol?.uppercased(), symbols.contains(p) { return p }
+        return MarketSymbols.selected(store.snapshot.indicators, persisted: nil)?.symbol.uppercased() ?? symbols.first
+    }
     private var selected: MarketIndicators? {
-        MarketSymbols.selected(store.snapshot.indicators, persisted: layout.nav.symbol)
+        guard let s = selectedSymbol else { return nil }
+        return store.snapshot.indicators.first { $0.symbol.uppercased() == s }
+    }
+    private var optionStrategies: [OptionStrategyView] {
+        OptionStrategyView.merge(positions: store.snapshot.positions, open: store.portfolio.openPositions)
     }
 
     var body: some View {
         TabScroll(tab: .market) {
-            if !symbols.isEmpty {
-                Picker("Symbol", selection: Binding(get: { selected?.symbol ?? "" }, set: { layout.nav.symbol = $0 })) {
-                    ForEach(symbols, id: \.self) { Text($0).tag($0) }
-                }
-                .pickerStyle(.segmented).frame(minHeight: 44)
-                .accessibilityIdentifier("alena.market.symbol").id("picker")
-            }
+            tickerBar.id("picker")
             if let i = selected {
                 headerCard(i).id("header")
                 AdaptiveGrid {
                     vwap(i); orb(i); ema(i); rvol(i); atr(i)
+                    dayRange(i); volume(i); rsi(i); macd(i); trend(i); levels(i)
                 }.id("indicators")
+            } else if let s = selectedSymbol, !store.snapshot.indicators.isEmpty {
+                EmptyState(icon: "hourglass", title: "Waiting for \(s)",
+                           detail: "Indicators appear once the watcher publishes a snapshot for this ticker.").id("empty")
             } else {
                 EmptyState(icon: "chart.xyaxis.line", title: "No market data yet",
                            detail: "Indicators appear once the first snapshot arrives.").id("empty")
             }
+            optionsSection.id("options")
             SectionTitle(text: "Positions", trailing: "read-only").id("positions-title")
-            if store.snapshot.positions.isEmpty {
+            let equities = store.snapshot.positions.filter { !$0.isOption }
+            if equities.isEmpty {
                 EmptyState(icon: "eye", title: "No open positions").id("positions-empty")
             } else {
                 AdaptiveGrid(columns: layout.posture == .landscape ? 2 : nil) {
-                    ForEach(store.snapshot.positions) { PositionCard(position: $0) }
+                    ForEach(equities) { PositionCard(position: $0) }
                 }.id("positions")
             }
         }
     }
+
+    // MARK: Ticker chips + add
+
+    private var tickerBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(symbols, id: \.self) { sym in chip(sym) }
+                    Button { addingTicker.toggle() } label: {
+                        Label("Add Ticker", systemImage: "plus").font(.subheadline.weight(.semibold)).lineLimit(1)
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .background(Capsule().stroke(Alena.cyan.opacity(0.6), lineWidth: 1))
+                            .foregroundStyle(Alena.cyan)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("alena.market.addTicker")
+                }
+            }
+            .accessibilityIdentifier("alena.market.symbol")
+            if addingTicker {
+                HStack(spacing: 8) {
+                    TextField("Ticker (e.g. NVDA)", text: $newTicker)
+                        .textFieldStyle(.roundedBorder)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.characters)
+                        #endif
+                        .autocorrectionDisabled(true)
+                        .submitLabel(.done)
+                        .onSubmit(submitTicker)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("alena.market.addTicker.field")
+                    Button("Add", action: submitTicker)
+                        .buttonStyle(.borderedProminent).tint(Alena.cyan)
+                        .disabled(WatchlistSymbol.normalize(newTicker) == nil || store.watchlistBusy)
+                        .frame(minHeight: 44)
+                }
+            }
+        }
+    }
+
+    private func submitTicker() {
+        guard let sym = WatchlistSymbol.normalize(newTicker) else { return }
+        Task {
+            await store.addWatchlistSymbol(sym)
+            layout.nav.symbol = sym
+            newTicker = ""; addingTicker = false
+        }
+    }
+
+    private func chip(_ sym: String) -> some View {
+        let isSel = sym == selectedSymbol
+        let removable = !store.isCoreSymbol(sym) && store.watchlist.contains(sym)
+        return HStack(spacing: 4) {
+            Button { layout.nav.symbol = sym } label: {
+                Text(sym).font(.subheadline.weight(.semibold).monospaced()).lineLimit(1)
+                    .foregroundStyle(isSel ? Color.black : Alena.text)
+                    .padding(.leading, 12).padding(.trailing, removable ? 2 : 12).frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            if removable {
+                Button { Task { await store.removeWatchlistSymbol(sym) } } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.bold))
+                        .foregroundStyle(isSel ? Color.black.opacity(0.7) : Alena.textMuted)
+                        .frame(width: 32, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(sym)")
+                .accessibilityIdentifier("alena.market.remove.\(sym)")
+            }
+        }
+        .background(Capsule().fill(isSel ? Alena.cyan : Alena.cardRaised))
+        .accessibilityIdentifier("alena.market.chip.\(sym)")
+    }
+
+    // MARK: Header + indicators
 
     private func headerCard(_ i: MarketIndicators) -> some View {
         HStack {
@@ -51,6 +138,9 @@ struct MarketView: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(Fmt.price(i.price)).font(.system(size: 28, weight: .semibold, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
                     .lineLimit(1).minimumScaleFactor(0.6)
+                Text("\(Fmt.signedPrice(i.dayChange))  \(Fmt.signedPct(i.dayChangePct))")
+                    .font(.system(.subheadline, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(i.dayChange.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.6)
                 Badge(text: i.regime.label, color: regimeColor(i.regime))
             }
         }
@@ -79,15 +169,109 @@ struct MarketView: View {
     private func atr(_ i: MarketIndicators) -> some View {
         indicator("ATR", Fmt.price(i.atr), "\(Fmt.percent(i.atr / max(i.price, 1))) of price", Alena.cyan)
     }
+    private func dayRange(_ i: MarketIndicators) -> some View {
+        indicator("Day Low / High", "\(Fmt.price(i.dayLow)) – \(Fmt.price(i.dayHigh))",
+                  i.dayChange == nil ? "—" : (i.dayChange! >= 0 ? "Up day" : "Down day"),
+                  i.dayChange.map(pnlColor) ?? Alena.textDim)
+    }
+    private func volume(_ i: MarketIndicators) -> some View {
+        indicator("Volume", Fmt.volume(i.volume), "Session", Alena.textMuted)
+    }
+    private func rsi(_ i: MarketIndicators) -> some View {
+        let (t, c): (String, Color) = {
+            guard let r = i.rsi14 else { return ("—", Alena.textDim) }
+            if r >= 70 { return ("Overbought", Alena.red) }
+            if r <= 30 { return ("Oversold", Alena.green) }
+            return ("Neutral", Alena.cyan)
+        }()
+        return indicator("RSI 14", Fmt.number(i.rsi14), t, c)
+    }
+    private func macd(_ i: MarketIndicators) -> some View {
+        let m = i.macd
+        let hist = m?.histogram
+        return indicator("MACD L / S / H",
+                         "\(Fmt.number(m?.line, digits: 2)) / \(Fmt.number(m?.signal, digits: 2)) / \(Fmt.number(hist, digits: 2))",
+                         hist.map { $0 >= 0 ? "Bullish" : "Bearish" } ?? "—", hist.map(pnlColor) ?? Alena.textDim)
+    }
+    private func trend(_ i: MarketIndicators) -> some View {
+        let (t, c): (String, Color) = {
+            guard let s = i.trendStrength else { return ("—", Alena.textDim) }
+            return s >= 25 ? ("Trending", Alena.green) : ("Weak", Alena.amber)
+        }()
+        return indicator("Trend Strength", Fmt.number(i.trendStrength), t, c)
+    }
+    private func levels(_ i: MarketIndicators) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Key Levels").font(.caption.weight(.semibold)).textCase(.uppercase).tracking(1).foregroundStyle(Alena.textMuted)
+            MetricRow(label: "Resistance", value: Fmt.levels(i.keyLevels?.resistance), color: Alena.red)
+            MetricRow(label: "Support", value: Fmt.levels(i.keyLevels?.support), color: Alena.green)
+        }
+        .alenaCard()
+    }
 
     private func indicator(_ name: String, _ value: String, _ tag: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(name).font(.caption.weight(.semibold)).textCase(.uppercase).tracking(1).foregroundStyle(Alena.textMuted)
+                .lineLimit(1).minimumScaleFactor(0.8)
             Text(value).font(.system(.title3, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(Alena.text)
-                .minimumScaleFactor(0.7).lineLimit(1)
+                .minimumScaleFactor(0.5).lineLimit(1)
             Badge(text: tag, color: color)
         }
         .alenaCard()
+    }
+
+    // MARK: Options
+
+    @ViewBuilder private var optionsSection: some View {
+        let all = optionStrategies
+        let sel = selectedSymbol
+        let forSel = all.filter { $0.underlying.uppercased() == sel }
+        let shown = forSel.isEmpty ? all : forSel
+        if !all.isEmpty {
+            SectionTitle(text: forSel.isEmpty ? "Active options" : "\(sel ?? "") options", trailing: "\(shown.count) active")
+            AdaptiveGrid(columns: layout.posture == .landscape ? 2 : nil) {
+                ForEach(shown) { OptionStrategyCard(strategy: $0) }
+            }
+        }
+    }
+}
+
+/// One option contract or multi-leg strategy: legs, net debit/credit, DTE, target/stop, live P&L. Read-only.
+struct OptionStrategyCard: View {
+    let strategy: OptionStrategyView
+
+    var body: some View {
+        let s = strategy
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text(s.underlying).font(.headline).foregroundStyle(Alena.text).lineLimit(1)
+                Badge(text: s.isMultiLeg ? "Multi-leg" : "Option", color: Alena.violet)
+                Spacer(minLength: 8)
+                Text(Fmt.money(s.livePnL)).font(.system(.headline, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(s.livePnL.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            Text(s.strategyName).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.textMuted).lineLimit(2)
+            ForEach(Array(s.legs.enumerated()), id: \.offset) { _, leg in
+                HStack(spacing: 6) {
+                    Text(leg.summary).foregroundStyle(leg.isBuy ? Alena.green : Alena.red).lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer(minLength: 4)
+                    Text("\(Fmt.price(leg.entryPrice)) → \(Fmt.price(leg.markPrice))").foregroundStyle(Alena.textMuted)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
+                .font(.system(.caption, design: .monospaced).monospacedDigit())
+            }
+            MetricRow(label: "Net", value: Fmt.netDebitCredit(s.netDebitCredit, type: s.netType))
+            MetricRow(label: "Qty / DTE", value: "\(Fmt.number(s.quantity, digits: 0)) / \(s.dte.map { "\($0)d" } ?? Fmt.missing)")
+            HStack {
+                Text("Stop \(Fmt.price(s.stopLoss))").foregroundStyle(Alena.red)
+                Spacer()
+                Text("Target \(Fmt.price(s.targetPrice))").foregroundStyle(Alena.green)
+            }
+            .font(.system(.caption, design: .monospaced).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .alenaCard()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("alena.options.\(s.id)")
     }
 }
 

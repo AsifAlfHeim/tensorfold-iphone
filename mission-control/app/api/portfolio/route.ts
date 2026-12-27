@@ -4,6 +4,7 @@ import { sql } from "@/lib/db";
 import { bad, guardRead, isObj, num, readIngest, str, ts } from "@/lib/http";
 import { ensurePortfolioSchema } from "@/lib/migrate";
 import { loadPortfolio } from "@/lib/portfolioData";
+import { normalizeOpenPosition } from "@/lib/options";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,15 @@ function parseAccount(a: O): O | string {
   }
   out.updated_at = ts(a.updated_at);
   out.meta = isObj(a.meta) ? a.meta : {};
+  if (a.open_positions !== undefined && a.open_positions !== null) {
+    if (!Array.isArray(a.open_positions)) return "open_positions must be an array";
+    const ops = a.open_positions.map((p, i) => normalizeOpenPosition(p, i));
+    const err = ops.find((p) => typeof p === "string");
+    if (err) return err as string;
+    // Preserved verbatim (plus normalized option fields) in snapshot meta; surfaced by GET as open_positions.
+    out.meta = { ...(out.meta as O), open_positions: ops };
+    out.open_positions = ops;
+  }
   return out;
 }
 
@@ -69,8 +79,12 @@ export async function POST(req: Request) {
   const r = await readIngest(req);
   if (r instanceof Response) return r;
   const b = r.body;
-  const rawAccount = isObj(b.account) ? b.account
+  const baseAccount = isObj(b.account) ? b.account
     : ACCOUNT_KEYS.some((k) => b[k] !== undefined) ? (b as O) : undefined;
+  // open_positions may sit at the top level or inside account.
+  const rawAccount = baseAccount && b.open_positions !== undefined && baseAccount.open_positions === undefined
+    ? { ...baseAccount, open_positions: b.open_positions } : baseAccount;
+  if (b.open_positions !== undefined && !baseAccount) return bad("open_positions requires account fields");
   if (b.account !== undefined && !isObj(b.account)) return bad("account must be an object");
   const rawTrades = b.trades !== undefined ? b.trades : b.trade !== undefined ? [b.trade] : undefined;
   if (rawTrades !== undefined && !Array.isArray(rawTrades)) return bad("trades must be an array");
@@ -123,6 +137,7 @@ export async function POST(req: Request) {
   }
   return NextResponse.json({
     ok: true, snapshot: !!account, snapshot_id,
+    ...(account && Array.isArray(account.open_positions) ? { open_positions_upserted: (account.open_positions as O[]).length } : {}),
     trades_upserted: trades.length, trade_ids: (trades as O[]).map((t) => t.id), strategies_upserted: strategies.length,
   });
 }

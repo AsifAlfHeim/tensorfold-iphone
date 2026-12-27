@@ -2,51 +2,61 @@ import { NextResponse } from "next/server";
 import { sendApnsAlert } from "@/lib/apns";
 import { sql } from "@/lib/db";
 import { bad, guardRead, num, readIngest, str } from "@/lib/http";
+import { ensurePositionsSchema } from "@/lib/migrate";
+import { deriveSymbol, first, normalizePositionRow, parseOptionFields } from "@/lib/options";
 
 export const dynamic = "force-dynamic";
 const STATUSES = ["open", "closed", "stopped", "target_hit"];
 
-const first = (b: Record<string, unknown>, keys: string[]): unknown => {
-  for (const k of keys) if (b[k] !== undefined && b[k] !== null) return b[k];
-  return undefined;
-};
-
-/** Read-only mirror of positions held elsewhere. Upserts the open row for (symbol, side). */
+/** Read-only mirror of positions held elsewhere (equity, single option, or multi-leg option strategy).
+ *  Upserts the open row for (symbol, side). Equity payloads are unchanged. */
 export async function POST(req: Request) {
   const r = await readIngest(req);
   if (r instanceof Response) return r;
   const b = r.body;
-  const symbol = str(b.symbol)?.toUpperCase();
-  const side = str(b.side);
-  const qty = num(first(b, ["qty", "quantity"]));
-  const entry = num(first(b, ["avg_entry", "entry"]));
+  const opt = parseOptionFields(b);
+  if (typeof opt === "string") return bad(opt);
+  const isOption = opt.instrument_type !== "equity";
+  const symbol = str(b.symbol)?.toUpperCase() ?? (isOption ? deriveSymbol(opt) : null);
+  const side = str(b.side) ?? (isOption ? (opt.net_type === "credit" ? "short" : "long") : null);
+  const qty = num(first(b, ["qty", "quantity"])) ?? (isOption && opt.legs.length ? Math.min(...opt.legs.map((l) => l.qty)) : null);
+  const entry = num(first(b, ["avg_entry", "entry"]))
+    ?? (isOption ? (opt.net_debit_credit !== null ? Math.abs(opt.net_debit_credit) : 0) : null);
   const target = num(first(b, ["target_price", "target", "profit_target", "profitTarget"]));
   const stop = num(first(b, ["stop_price", "stop", "stop_loss"]));
   const status = str(b.status) ?? "open";
   if (!symbol || (side !== "long" && side !== "short") || qty === null || entry === null)
     return bad("symbol, side(long|short), qty, avg_entry required");
   if (!STATUSES.includes(status)) return bad("invalid status");
+  await ensurePositionsSchema();
   const db = sql();
   if (status !== "open") {
-    await db`UPDATE position_monitors SET status = ${status}, updated_at = now()
+    await db`UPDATE position_monitors SET status = ${status}, live_pnl = COALESCE(${opt.live_pnl}, live_pnl), updated_at = now()
              WHERE symbol = ${symbol} AND side = ${side} AND status = 'open'`;
     if (status === "stopped" || status === "target_hit") {
       const label = status === "target_hit" ? "Target Hit" : "Stop Triggered";
+      const what = opt.strategy_name ? `${opt.strategy_name} ` : "";
       await sendApnsAlert({
         title: `Alena ${label}: ${symbol}`,
-        body: `${symbol} (${side}, qty ${qty}) marked ${status}.`,
+        body: `${what}${symbol} (${side}, qty ${qty}) marked ${status}.`,
         sound: "default",
-        data: { event_type: "position", symbol, side, status },
+        data: { event_type: "position", symbol, side, status, instrument_type: opt.instrument_type },
       }).catch(() => null);
     }
     return NextResponse.json({ ok: true, closed: true });
   }
   await db`
-    INSERT INTO position_monitors (symbol, side, qty, avg_entry, target_price, stop_price, trailing_stop, status)
-    VALUES (${symbol}, ${side}, ${qty}, ${entry}, ${target}, ${stop}, ${num(b.trailing_stop)}, 'open')
+    INSERT INTO position_monitors (symbol, side, qty, avg_entry, target_price, stop_price, trailing_stop, status,
+      instrument_type, underlying, strategy_name, legs, net_debit_credit, net_type, live_pnl, dte)
+    VALUES (${symbol}, ${side}, ${qty}, ${entry}, ${target}, ${stop}, ${num(b.trailing_stop)}, 'open',
+      ${opt.instrument_type}, ${opt.underlying}, ${opt.strategy_name}, ${JSON.stringify(opt.legs)}::jsonb,
+      ${opt.net_debit_credit}, ${opt.net_type}, ${opt.live_pnl}, ${opt.dte})
     ON CONFLICT (symbol, side) WHERE status = 'open' DO UPDATE SET qty = EXCLUDED.qty, avg_entry = EXCLUDED.avg_entry,
       target_price = EXCLUDED.target_price, stop_price = EXCLUDED.stop_price,
-      trailing_stop = EXCLUDED.trailing_stop, updated_at = now()`;
+      trailing_stop = EXCLUDED.trailing_stop, instrument_type = EXCLUDED.instrument_type,
+      underlying = EXCLUDED.underlying, strategy_name = EXCLUDED.strategy_name, legs = EXCLUDED.legs,
+      net_debit_credit = EXCLUDED.net_debit_credit, net_type = EXCLUDED.net_type, live_pnl = EXCLUDED.live_pnl,
+      dte = EXCLUDED.dte, updated_at = now()`;
   return NextResponse.json({ ok: true });
 }
 
@@ -58,10 +68,10 @@ export async function PATCH(req: Request) {
 export async function GET(req: Request) {
   const denied = guardRead(req);
   if (denied) return denied;
+  await ensurePositionsSchema();
   const status = new URL(req.url).searchParams.get("status") ?? "open";
-  if (status === "all")
-    return NextResponse.json({ positions: await sql()`SELECT * FROM position_monitors ORDER BY symbol` });
-  return NextResponse.json({
-    positions: await sql()`SELECT * FROM position_monitors WHERE status = ${status} ORDER BY symbol`,
-  });
+  const rows = (status === "all"
+    ? await sql()`SELECT * FROM position_monitors ORDER BY symbol`
+    : await sql()`SELECT * FROM position_monitors WHERE status = ${status} ORDER BY symbol`) as Record<string, unknown>[];
+  return NextResponse.json({ positions: (rows ?? []).map(normalizePositionRow) });
 }

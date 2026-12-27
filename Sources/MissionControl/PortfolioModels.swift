@@ -197,10 +197,13 @@ public struct PortfolioHub: Codable, Sendable, Equatable {
     public var strategies: [PortfolioStrategy]
     public var realVsShadow: RealVsShadowComparison?
     public var predictionScorecard: [PredictionScoreItem]
+    /// Open positions (equity, single-leg and multi-leg options). Empty for older servers.
+    public var openPositions: [PortfolioOpenPosition] = []
 
     public init(synced: Bool, account: PortfolioAccount? = nil, risk: PortfolioRiskMeters? = nil, trades: [PortfolioTrade] = [],
                 strategies: [PortfolioStrategy] = [], realVsShadow: RealVsShadowComparison? = nil,
-                predictionScorecard: [PredictionScoreItem] = []) {
+                predictionScorecard: [PredictionScoreItem] = [], openPositions: [PortfolioOpenPosition] = []) {
+        self.openPositions = openPositions
         self.synced = synced; self.account = account; self.risk = risk; self.trades = trades; self.strategies = strategies
         self.realVsShadow = realVsShadow; self.predictionScorecard = predictionScorecard
     }

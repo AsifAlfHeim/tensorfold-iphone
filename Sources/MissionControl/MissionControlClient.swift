@@ -74,11 +74,20 @@ public protocol MissionControlService: Sendable {
     /// GET /api/focus. Services without a focus feed report an empty board.
     func focus() async throws -> FocusFeed
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult
+    /// GET /api/watchlist. Optional: older servers without it are tolerated by the store.
+    func watchlist() async throws -> WatchlistResponse
+    /// POST /api/watchlist { "symbol": ... }
+    func addWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse
+    /// DELETE /api/watchlist?symbol=...
+    func removeWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse
 }
 
 public extension MissionControlService {
     func portfolio() async throws -> PortfolioHub { .unsynced }
     func focus() async throws -> FocusFeed { .empty }
+    func watchlist() async throws -> WatchlistResponse { throw MissionControlError.http(404) }
+    func addWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse { throw MissionControlError.http(404) }
+    func removeWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse { throw MissionControlError.http(404) }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -157,10 +166,11 @@ public struct MissionControlClient: MissionControlService {
 
     static func isTransient(status: Int) -> Bool { status == 408 || status == 429 || (500...599).contains(status) }
 
-    public func request(path: String, method: String = "GET") -> URLRequest {
+    public func request(path: String, method: String = "GET", query: [URLQueryItem]? = nil) -> URLRequest {
         var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         let base = comps.path.hasSuffix("/") ? String(comps.path.dropLast()) : comps.path
         comps.path = base + path
+        if let query { comps.queryItems = query }
         var req = URLRequest(url: comps.url!, timeoutInterval: 15)
         req.httpMethod = method
         req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -197,8 +207,7 @@ public struct MissionControlClient: MissionControlService {
     private func sendOnce(_ req: URLRequest) async throws -> Data {
         let data: Data, response: URLResponse
         do { (data, response) = try await session.data(for: req) }
-        catch is CancellationError { throw CancellationError() }
-        catch let e as URLError where e.code == .cancelled { throw CancellationError() }
+        catch where isCancellationError(error) { throw CancellationError() }
         catch { throw MissionControlError.transport((error as NSError).localizedDescription) }
         guard let http = response as? HTTPURLResponse else { throw MissionControlError.transport("No HTTP response.") }
         switch http.statusCode {
@@ -297,6 +306,28 @@ public struct MissionControlClient: MissionControlService {
         if let r = try? MissionControlCoding.decoder().decode(AlertTestResult.self, from: data) { return r }
         // A 2xx with an unrecognised body still means the server accepted the request.
         return AlertTestResult(delivered: true, message: "Server accepted the test alert.", sentAt: Date())
+    }
+
+    // MARK: Watchlist
+
+    public func watchlist() async throws -> WatchlistResponse {
+        try Self.decodeWatchlist(try await send(request(path: "/api/watchlist")))
+    }
+
+    public func addWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse {
+        var req = request(path: "/api/watchlist", method: "POST")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["symbol": symbol.uppercased()])
+        return try Self.decodeWatchlist(try await send(req))
+    }
+
+    public func removeWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse {
+        let req = request(path: "/api/watchlist", method: "DELETE", query: [URLQueryItem(name: "symbol", value: symbol.uppercased())])
+        return try Self.decodeWatchlist(try await send(req))
+    }
+
+    static func decodeWatchlist(_ data: Data) throws -> WatchlistResponse {
+        do { return try MissionControlCoding.decoder().decode(WatchlistResponse.self, from: data) }
+        catch { throw MissionControlError.decoding(describe(error)) }
     }
 
     /// POSTs `/api/devices` to upsert this device's APNs token on Mission Control.

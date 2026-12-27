@@ -193,6 +193,16 @@ public struct MarketIndicators: Codable, Sendable, Identifiable, Equatable {
     public var atr: Double
     public var regime: MarketRegime
     public var asOf: Date
+    // Richer, optional indicators from GET /api/market. nil means "not reported" (shown as —, never 0).
+    public var dayChange: Double? = nil
+    public var dayChangePct: Double? = nil
+    public var dayHigh: Double? = nil
+    public var dayLow: Double? = nil
+    public var volume: Int64? = nil
+    public var rsi14: Double? = nil
+    public var macd: MACDIndicator? = nil
+    public var trendStrength: Double? = nil
+    public var keyLevels: KeyLevels? = nil
     public var id: String { symbol }
 
     public init(symbol: String, price: Double, vwap: Double, orbHigh: Double, orbLow: Double, ema9: Double,
@@ -253,6 +263,19 @@ public struct PositionMonitor: Codable, Sendable, Identifiable, Equatable {
     public var stop: Double
     /// False when the server row had no last price (live position_monitors has none); filled from the market snapshot.
     public var lastIsLive: Bool = true
+    /// Option / multi-leg strategy fields; all default to empty for legacy equity rows.
+    public var options: OptionDetails = OptionDetails()
+    public var instrumentType: String? { get { options.instrumentType } set { options.instrumentType = newValue } }
+    public var underlying: String? { get { options.underlying } set { options.underlying = newValue } }
+    public var strategyName: String? { get { options.strategyName } set { options.strategyName = newValue } }
+    public var legs: [OptionLeg] { get { options.legs } set { options.legs = newValue } }
+    public var netDebitCredit: Double? { get { options.netDebitCredit } set { options.netDebitCredit = newValue } }
+    public var netType: String? { get { options.netType } set { options.netType = newValue } }
+    public var targetPrice: Double? { get { options.targetPrice } set { options.targetPrice = newValue } }
+    public var stopLoss: Double? { get { options.stopLoss } set { options.stopLoss = newValue } }
+    public var livePnL: Double? { get { options.livePnL } set { options.livePnL = newValue } }
+    public var dte: Int? { get { options.dte } set { options.dte = newValue } }
+    public var isOption: Bool { options.isOption }
 
     public init(id: String, symbol: String, side: PositionSide, quantity: Double, entry: Double, last: Double,
                 target: Double, stop: Double) {

@@ -4,7 +4,10 @@ import { sql } from "@/lib/db";
 import { LABEL, computeFailover } from "@/lib/failover";
 import { orderFocus, toFocusItem } from "@/lib/focus";
 import { leaderboardQuery, orderQuotes } from "@/lib/queries";
-import { ensureFocusSchema, ensurePortfolioSchema, ensureShadowClean, ensureTelemetrySchema } from "@/lib/migrate";
+import { ensureFocusSchema, ensureMarketSchema, ensurePortfolioSchema, ensurePositionsSchema, ensureShadowClean, ensureTelemetrySchema } from "@/lib/migrate";
+import { normalizePositionRow } from "@/lib/options";
+import { watchlistSymbols } from "@/lib/watchlist";
+import { loadWatchlist } from "@/lib/watchlistData";
 import { loadPortfolio } from "@/lib/portfolioData";
 import { CopyButtons } from "@/components/CopyButtons";
 import { FleetCards } from "@/components/FleetCards";
@@ -34,16 +37,19 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const jar = await cookies();
   if (!verifySession(jar.get(SESSION_COOKIE)?.value)) return <Login err={!!(await searchParams).err} />;
 
-  await Promise.all([ensureTelemetrySchema(), ensurePortfolioSchema(), ensureFocusSchema(), ensureShadowClean()]);
+  await Promise.all([ensureTelemetrySchema(), ensurePortfolioSchema(), ensureFocusSchema(), ensureShadowClean(),
+    ensureMarketSchema(), ensurePositionsSchema()]);
   const db = sql();
   const pf = await loadPortfolio();
-  const [beats, market, positions, board, packets, catalysts, focus] = (await Promise.all([
+  const watchlist = watchlistSymbols(await loadWatchlist());
+  const [beats, market, rawPositions, board, packets, catalysts, focus] = (await Promise.all([
     db`SELECT * FROM machine_heartbeats`, db`SELECT * FROM market_snapshots ORDER BY symbol`,
     db`SELECT * FROM position_monitors WHERE status = 'open' ORDER BY symbol`, leaderboardQuery(),
     db`SELECT id, title, symbol, packet_json, packet_md, created_at FROM event_packets ORDER BY created_at DESC LIMIT 10`,
     db`SELECT * FROM news_catalysts ORDER BY published_at DESC LIMIT 8`,
     db`SELECT * FROM focus_items ORDER BY updated_at DESC LIMIT 100`,
   ])) as Row[][];
+  const positions = rawPositions.map(normalizePositionRow);
   const fo = computeFailover(beats as never[]);
   const focusItems = orderFocus(focus.map(toFocusItem));
 
@@ -55,10 +61,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
         ["market", "Market"], ["shadow", "Shadow Lab"], ["news", "News"]].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}</nav>
       <FleetCards beats={plain(beats)} states={fo.states as Record<string, string>} />
       <FocusSection items={focusItems} />
-      <PositionsRisk initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} />
+      <PositionsRisk initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} />
       <TradeFeed trades={plain(pf.trades)} />
       <SessionRecap pf={plain(pf)} openCount={positions.length} />
-      <MarketView rows={plain(orderQuotes(market))} />
+      <MarketView rows={plain(orderQuotes(market))} watchlist={watchlist} positions={plain(positions)} openPositions={plain(pf.open_positions)} />
       <ShadowLab board={plain(board.filter((r) => !isVix(r)))} />
       <section className="card" id="news"><h2>News &amp; catalysts</h2>
         {catalysts.map((c) => (<div className="pk" key={c.id}><span>{c.symbol ?? "MKT"} · {c.headline}

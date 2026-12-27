@@ -13,7 +13,17 @@ struct PortfolioView: View {
         let positions = store.snapshot.positions
         TabScroll(tab: .portfolio) {
             // Live positions come from /api/positions and show even before the MCP account syncs.
-            liveRiskBar(positions: positions, hub: hub).id("live")
+            liveRiskBar(positions: positions.filter { !$0.isOption }, hub: hub).id("live")
+            let options = OptionStrategyView.merge(positions: positions, open: hub.openPositions)
+            if !options.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionTitle(text: "Options & strategies", trailing: "\(options.count) active")
+                    AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
+                        ForEach(options) { OptionStrategyCard(strategy: $0) }
+                    }
+                }
+                .accessibilityIdentifier("alena.portfolio.options").id("options")
+            }
             if hub.isLive, let account = hub.account {
                 AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
                     accountCard(account)

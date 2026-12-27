@@ -26,6 +26,27 @@ CREATE TABLE IF NOT EXISTS market_snapshots (
   regime      TEXT,                                   -- trend_up | trend_down | chop | ...
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Rich daily-bar indicators (watcher computes from real bars; null when history is insufficient).
+ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS day_change NUMERIC(14,4);
+ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS day_change_pct REAL;
+ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS day_high NUMERIC(14,4);
+ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS day_low NUMERIC(14,4);
+ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS volume BIGINT;
+ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS rsi_14 REAL;
+ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS macd JSONB;            -- { line, signal, histogram }
+ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS trend_strength REAL;   -- 0..100 (ADX)
+ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS key_levels JSONB;      -- { support: [], resistance: [] }
+
+-- Persistent ticker watchlist; SPY/QQQ/VIX are core and non-removable.
+CREATE TABLE IF NOT EXISTS watchlist_symbols (
+  symbol   TEXT PRIMARY KEY,
+  core     BOOLEAN NOT NULL DEFAULT FALSE,
+  added_by TEXT NOT NULL DEFAULT 'user',
+  notes    TEXT,
+  added_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO watchlist_symbols (symbol, core, added_by) VALUES ('SPY', TRUE, 'system'), ('QQQ', TRUE, 'system'), ('VIX', TRUE, 'system')
+  ON CONFLICT (symbol) DO UPDATE SET core = TRUE;
 
 -- Read-only tracking of positions held elsewhere; Mission Control never places orders.
 CREATE TABLE IF NOT EXISTS position_monitors (
@@ -42,6 +63,15 @@ CREATE TABLE IF NOT EXISTS position_monitors (
   opened_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Options & multi-leg option strategies
+ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS instrument_type TEXT NOT NULL DEFAULT 'equity';  -- equity | option | multi_leg_option
+ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS underlying TEXT;
+ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS strategy_name TEXT;
+ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS legs JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS net_debit_credit NUMERIC(14,4);
+ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS net_type TEXT;                                  -- debit | credit
+ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS live_pnl NUMERIC(14,4);
+ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS dte INTEGER;
 CREATE UNIQUE INDEX IF NOT EXISTS position_monitors_open_uq ON position_monitors(symbol, side) WHERE status = 'open';
 
 -- Layer 2: What-If paper strategy tracker

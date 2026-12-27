@@ -36,6 +36,11 @@ public final class MissionControlStore: ObservableObject {
     @Published public private(set) var deviceToken: String?
     /// When the last successful refresh landed (nil until one succeeds in the current mode).
     @Published public private(set) var lastSuccessAt: Date?
+    /// Server watchlist (core first). Empty until /api/watchlist answers; older servers simply leave it empty.
+    @Published public private(set) var watchlist: [String] = []
+    /// Non-removable symbols.
+    @Published public private(set) var coreSymbols: Set<String> = Set(WatchlistResponse.defaultCore)
+    @Published public private(set) var watchlistBusy = false
     @Published public var settings: MissionControlSettings {
         didSet {
             persistSettings()
@@ -108,6 +113,7 @@ public final class MissionControlStore: ObservableObject {
         // Errors belong to the old mode; never carry a live failure into demo or vice versa.
         lastError = nil; alertStatus = nil; lastSuccessAt = nil
         portfolio = .unsynced
+        watchlist = []; coreSymbols = Set(WatchlistResponse.defaultCore)
     }
 
     /// Coalesces: a refresh while one is in flight for the same mode awaits it instead of starting another.
@@ -125,16 +131,19 @@ public final class MissionControlStore: ObservableObject {
         do {
             let svc = try makeService(settings, apiKey)
             async let hub = Self.loadPortfolio(svc)
+            async let wl = try? svc.watchlist()
             let snap = try await svc.snapshot(now: clock())
             let p = await hub
+            let w = await wl
             guard gen == generation, !Task.isCancelled else { return }
             snapshot = snap
             portfolio = p
+            if let w { applyWatchlist(w) }
             lastError = nil
             lastSuccessAt = clock()
-        } catch is CancellationError {
-            return
         } catch {
+            // Pull-to-refresh cancels its task when the gesture ends; that is not an error. Keep data, no banner.
+            if isCancellationError(error) || Task.isCancelled { return }
             guard gen == generation else { return }
             // Keep the last good data on screen and say what went wrong.
             lastError = error.localizedDescription
@@ -145,6 +154,46 @@ public final class MissionControlStore: ObservableObject {
     nonisolated static func loadPortfolio(_ svc: MissionControlService) async -> PortfolioHub {
         guard let hub = try? await svc.portfolio(), hub.isLive else { return .unsynced }
         return hub
+    }
+
+    // MARK: Watchlist
+
+    private func applyWatchlist(_ w: WatchlistResponse) {
+        let core = w.coreSymbols.isEmpty ? WatchlistResponse.defaultCore : w.coreSymbols
+        coreSymbols = Set(core.map { $0.uppercased() })
+        var seen = Set<String>(); var list: [String] = []
+        for s in core + w.symbols { let u = s.uppercased(); if seen.insert(u).inserted { list.append(u) } }
+        watchlist = list
+    }
+
+    public func isCoreSymbol(_ symbol: String) -> Bool { coreSymbols.contains(symbol.uppercased()) }
+
+    public func addWatchlistSymbol(_ symbol: String) async {
+        guard let sym = WatchlistSymbol.normalize(symbol) else { lastError = "Enter a valid ticker symbol."; return }
+        guard !watchlist.contains(sym) else { return }
+        await mutateWatchlist { try await $0.addWatchlistSymbol(sym) }
+    }
+
+    public func removeWatchlistSymbol(_ symbol: String) async {
+        let sym = symbol.uppercased()
+        guard !isCoreSymbol(sym) else { return }   // SPY / QQQ / VIX are never removable.
+        await mutateWatchlist { try await $0.removeWatchlistSymbol(sym) }
+    }
+
+    private func mutateWatchlist(_ op: (MissionControlService) async throws -> WatchlistResponse) async {
+        let gen = generation
+        watchlistBusy = true
+        defer { watchlistBusy = false }
+        do {
+            let w = try await op(try makeService(settings, apiKey))
+            guard gen == generation else { return }
+            applyWatchlist(w)
+            lastError = nil
+        } catch {
+            if isCancellationError(error) || Task.isCancelled { return }
+            guard gen == generation else { return }
+            lastError = error.localizedDescription
+        }
     }
 
     public func startPolling() {
@@ -237,7 +286,7 @@ public final class MissionControlStore: ObservableObject {
             } else {
                 pushState = .failed("Server did not confirm registration")
             }
-        } catch is CancellationError {
+        } catch where isCancellationError(error) {
             return
         } catch {
             pushState = .failed(error.localizedDescription)

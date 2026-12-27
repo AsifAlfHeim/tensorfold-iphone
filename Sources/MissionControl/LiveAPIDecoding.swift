@@ -199,6 +199,15 @@ extension MarketIndicators {
         atr = c.flexDouble("atr") ?? 0
         regime = MarketRegime.parse(c.flexString("regime", "volatility_regime"))
         asOf = c.flexDate("asOf", "updated_at", "updatedAt", "as_of") ?? Date()
+        dayChange = c.flexDouble("day_change", "dayChange")
+        dayChangePct = c.flexDouble("day_change_pct", "dayChangePct")
+        dayHigh = c.flexDouble("day_high", "dayHigh")
+        dayLow = c.flexDouble("day_low", "dayLow")
+        volume = c.flexInt64("volume")
+        rsi14 = c.flexDouble("rsi_14", "rsi14")
+        trendStrength = c.flexDouble("trend_strength", "trendStrength")
+        macd = c.flexNested("macd").flatMap { _ in try? c.decode(MACDIndicator.self, forKey: FlexKey("macd")) }
+        keyLevels = (try? c.decode(KeyLevels.self, forKey: FlexKey("key_levels"))) ?? (try? c.decode(KeyLevels.self, forKey: FlexKey("keyLevels")))
     }
 }
 
@@ -207,7 +216,7 @@ extension MarketIndicators {
 extension PositionMonitor {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: FlexKey.self)
-        guard let sym = c.flexString("symbol") else { throw c.missing("symbol", String.self) }
+        guard let sym = c.flexString("symbol", "underlying") else { throw c.missing("symbol", String.self) }
         let sideRaw = (c.flexString("side") ?? "long").lowercased()
         symbol = sym
         side = sideRaw == "short" ? .short : .long
@@ -215,10 +224,12 @@ extension PositionMonitor {
         quantity = c.flexDouble("quantity", "qty") ?? 0
         entry = c.flexDouble("entry", "avg_entry", "avgEntry", "entry_price") ?? 0
         // The live table stores no last price; fall back to entry until the market snapshot fills it in.
-        if let l = c.flexDouble("last", "last_price", "current_price", "price") { last = l; lastIsLive = true }
+        if let l = c.flexDouble("last", "last_price", "current_price", "price", "mark_price") { last = l; lastIsLive = true }
         else { last = entry; lastIsLive = false }
-        target = c.flexDouble("target", "target_price", "targetPrice") ?? entry
-        stop = c.flexDouble("stop", "stop_price", "stopPrice", "trailing_stop") ?? entry
+        target = c.flexDouble("target", "target_price", "targetPrice", "profit_target") ?? entry
+        stop = c.flexDouble("stop", "stop_price", "stopPrice", "trailing_stop", "stop_loss") ?? entry
+        options = OptionDetails(c)
+        if let u = options.underlying, c.flexString("symbol") == nil { symbol = u }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -227,6 +238,7 @@ extension PositionMonitor {
         try c.encode(side, forKey: FlexKey("side")); try c.encode(quantity, forKey: FlexKey("quantity"))
         try c.encode(entry, forKey: FlexKey("entry")); try c.encode(last, forKey: FlexKey("last"))
         try c.encode(target, forKey: FlexKey("target")); try c.encode(stop, forKey: FlexKey("stop"))
+        try options.encode(into: &c)
     }
 }
 
@@ -561,6 +573,7 @@ extension PortfolioHub {
         risk = synced ? opt(PortfolioRiskMeters.self, "risk") : nil
         trades = c.flexArray(PortfolioTrade.self, "trades") ?? []
         strategies = c.flexArray(PortfolioStrategy.self, "strategies") ?? []
+        openPositions = c.flexArray(PortfolioOpenPosition.self, "openPositions", "open_positions", "positions") ?? []
         realVsShadow = opt(RealVsShadowComparison.self, "realVsShadow", "real_vs_shadow")
         // Live shape is { rows, summary }; a bare array is accepted too.
         if let rows = c.flexArray(PredictionScoreItem.self, "predictionScorecard", "prediction_scorecard") {

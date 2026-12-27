@@ -1,13 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
 import { closeoutCountdown, positionRisk } from "@/lib/hub";
+import { activeOptionStrategies, isOptionPosition } from "@/lib/options";
+import { OptionStrategies } from "./OptionStrategies";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
 /** Live Open Positions & Risk Bar, polling /api/positions + /api/portfolio + /api/market (session cookie auth). */
-export function PositionsRisk({ initialPositions, initialMarket, initialRisk }: { initialPositions: Row[]; initialMarket: Row[]; initialRisk: Row | null }) {
+export function PositionsRisk({ initialPositions, initialMarket, initialRisk, initialOpenPositions = [] }: { initialPositions: Row[]; initialMarket: Row[]; initialRisk: Row | null; initialOpenPositions?: Row[] }) {
   const [positions, setPositions] = useState(initialPositions);
   const [market, setMarket] = useState(initialMarket);
   const [risk, setRisk] = useState(initialRisk);
+  const [openPositions, setOpenPositions] = useState(initialOpenPositions);
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
@@ -17,6 +20,7 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk }: 
         const [p, pf, m] = await Promise.all(["/api/positions", "/api/portfolio", "/api/market"].map((u) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))));
         if (p?.positions) setPositions(p.positions);
         if (pf && "risk" in pf) setRisk(pf.risk);
+        if (Array.isArray(pf?.open_positions)) setOpenPositions(pf.open_positions);
         if (m?.snapshots) setMarket(m.snapshots);
       } catch { /* keep last good data */ }
     };
@@ -25,6 +29,8 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk }: 
   }, []);
   const px = new Map(market.map((m) => [m.symbol, m.price === null ? null : Number(m.price)]));
   const cd = now ? closeoutCountdown(now) : null;
+  const equities = positions.filter((p) => !isOptionPosition(p));
+  const options = activeOptionStrategies(positions, openPositions);
   return (
     <section className="card" id="positions"><h2>Live Open Positions &amp; Risk</h2>
       <div className={`countdown ${cd?.state ?? ""}`}>{cd ? cd.label : "—"}</div>
@@ -33,8 +39,8 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk }: 
         <div><small className="dim">Daily loss cap used</small><b className={risk.daily_loss_cap.breached ? "down" : ""}>{usd(risk.daily_loss_cap.drawdown_usd)} / {usd(risk.daily_loss_cap.cap_usd)}</b></div>
         <div><small className="dim">Trades today</small><b className={risk.daily_trades.exhausted ? "down" : ""}>{risk.daily_trades.count}/{risk.daily_trades.limit}</b></div>
       </div>)}
-      {!positions.length ? <div className="banner">No open positions. Flat.</div> : (
-        <div className="pos">{positions.map((p) => {
+      {!equities.length && !options.length ? <div className="banner">No open positions. Flat.</div> : (
+        <div className="pos">{equities.map((p) => {
           const r = positionRisk(p, px.get(p.symbol) ?? null);
           return (<div className="pc" key={p.id ?? `${p.symbol}:${p.side}`}>
             <div className="row"><b className="sym">{p.symbol}</b><span className="chip">{p.side} · {n(p.qty, 0)}</span></div>
@@ -47,6 +53,7 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk }: 
               {r.house_money === "armed" && <span className="chip">House-money scale-out armed{p.scale_out_price ? ` @ ${n(p.scale_out_price)}` : ""}</span>}</div>
           </div>);
         })}</div>)}
+      {options.length > 0 && (<><h3>Options &amp; multi-leg strategies</h3><OptionStrategies items={options} /></>)}
     </section>
   );
 }

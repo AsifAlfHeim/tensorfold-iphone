@@ -173,3 +173,110 @@ class Packet:
         if self.direction not in ('up','down','neutral') or not 0 <= self.confidence <= 1:
             raise ValueError('Invalid prediction')
         return {'packet': asdict(self), 'markdown': f'# {self.headline}\n\n{self.direction} ({self.confidence:.0%}) — {self.impact}\n\nSource: {self.source_url}\n\nModel: {self.model}; speculative, not a guarantee.'}
+
+
+# ---------------------------------------------------------------- rich daily-bar indicators
+# Computed only from real OHLCV bars. Any indicator lacking enough history is None (never faked as 0).
+
+def _ema_series(values, period):
+    if len(values) < period:
+        return []
+    k = 2 / (period + 1)
+    out = [sum(values[:period]) / period]
+    for v in values[period:]:
+        out.append(out[-1] + k * (v - out[-1]))
+    return out  # out[i] aligns with values[period - 1 + i]
+
+
+def rsi_wilder(closes, period=14):
+    """Wilder-smoothed RSI. Needs period+1 closes."""
+    if len(closes) < period + 1:
+        return None
+    deltas = [b - a for a, b in zip(closes, closes[1:])]
+    gain = sum(max(d, 0) for d in deltas[:period]) / period
+    loss = sum(max(-d, 0) for d in deltas[:period]) / period
+    for d in deltas[period:]:
+        gain = (gain * (period - 1) + max(d, 0)) / period
+        loss = (loss * (period - 1) + max(-d, 0)) / period
+    if loss == 0:
+        return 100.0 if gain > 0 else 50.0
+    return round(100 - 100 / (1 + gain / loss), 2)
+
+
+def macd(closes, fast=12, slow=26, signal=9):
+    """{line, signal, histogram} for 12/26/9 MACD. Needs slow+signal-1 closes."""
+    ef, es = _ema_series(closes, fast), _ema_series(closes, slow)
+    if not es:
+        return None
+    line = [f - s for f, s in zip(ef[slow - fast:], es)]
+    sig = _ema_series(line, signal)
+    if not sig:
+        return None
+    return {'line': round(line[-1], 4), 'signal': round(sig[-1], 4), 'histogram': round(line[-1] - sig[-1], 4)}
+
+
+def trend_strength(highs, lows, closes, period=14):
+    """Wilder ADX (0..100) from daily bars. Needs 2*period+1 bars."""
+    n = len(closes)
+    if n < 2 * period + 1 or len(highs) != n or len(lows) != n:
+        return None
+    trs, pdm, ndm = [], [], []
+    for i in range(1, n):
+        up, dn = highs[i] - highs[i - 1], lows[i - 1] - lows[i]
+        pdm.append(up if up > dn and up > 0 else 0.0)
+        ndm.append(dn if dn > up and dn > 0 else 0.0)
+        trs.append(max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])))
+    atr, p, m = sum(trs[:period]), sum(pdm[:period]), sum(ndm[:period])
+    dxs = []
+    for i in range(period, len(trs) + 1):
+        if i > period:
+            atr = atr - atr / period + trs[i - 1]
+            p = p - p / period + pdm[i - 1]
+            m = m - m / period + ndm[i - 1]
+        pdi = 100 * p / atr if atr else 0.0
+        ndi = 100 * m / atr if atr else 0.0
+        dxs.append(100 * abs(pdi - ndi) / (pdi + ndi) if pdi + ndi else 0.0)
+    adx = sum(dxs[:period]) / period
+    for dx in dxs[period:]:
+        adx = (adx * (period - 1) + dx) / period
+    return round(max(0.0, min(100.0, adx)), 2)
+
+
+def key_levels(highs, lows, price, window=2, max_levels=3):
+    """Swing-pivot support (below price) and resistance (above price), nearest first."""
+    if price is None or len(highs) < 2 * window + 1:
+        return None
+    sup, res = set(), set()
+    for i in range(window, len(highs) - window):
+        if highs[i] == max(highs[i - window:i + window + 1]) and highs[i] > price:
+            res.add(round(highs[i], 2))
+        if lows[i] == min(lows[i - window:i + window + 1]) and lows[i] < price:
+            sup.add(round(lows[i], 2))
+    return {'support': sorted(sup, reverse=True)[:max_levels], 'resistance': sorted(res)[:max_levels]}
+
+
+def rich_indicators(bars, price=None):
+    """Rich /api/market fields from daily OHLCV bars (oldest first; last = latest/last regular session).
+    `price` overrides the last close for live day_change. Fields without enough history are None."""
+    bars = [b for b in bars or [] if b and b.get('close') is not None and b.get('high') is not None and b.get('low') is not None]
+    if not bars:
+        return {}
+    closes = [float(b['close']) for b in bars]
+    highs = [float(b['high']) for b in bars]
+    lows = [float(b['low']) for b in bars]
+    last = bars[-1]
+    px = float(price) if price is not None else closes[-1]
+    prev = closes[-2] if len(closes) >= 2 else None
+    calc = closes[:-1] + [px]
+    chg = round(px - prev, 4) if prev else None
+    return {
+        'day_change': chg,
+        'day_change_pct': round(chg / prev * 100, 3) if prev else None,
+        'day_high': round(max(highs[-1], px), 4),
+        'day_low': round(min(lows[-1], px), 4),
+        'volume': int(last['volume']) if last.get('volume') is not None else None,
+        'rsi_14': rsi_wilder(calc),
+        'macd': macd(calc),
+        'trend_strength': trend_strength(highs, lows, calc),
+        'key_levels': key_levels(highs[:-1], lows[:-1], px),
+    }

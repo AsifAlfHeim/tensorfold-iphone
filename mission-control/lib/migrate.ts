@@ -46,6 +46,37 @@ export const SHADOW_CLEANUP_DDL = [
   "DELETE FROM shadow_strategies WHERE LOWER(id) LIKE '%:vix'",
 ];
 
+export const MARKET_DDL = [
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS day_change NUMERIC(14,4)",
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS day_change_pct REAL",
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS day_high NUMERIC(14,4)",
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS day_low NUMERIC(14,4)",
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS volume BIGINT",
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS rsi_14 REAL",
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS macd JSONB",
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS trend_strength REAL",
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS key_levels JSONB",
+];
+
+export const WATCHLIST_DDL = [
+  `CREATE TABLE IF NOT EXISTS watchlist_symbols (
+    symbol TEXT PRIMARY KEY, core BOOLEAN NOT NULL DEFAULT FALSE, added_by TEXT NOT NULL DEFAULT 'user',
+    notes TEXT, added_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  `INSERT INTO watchlist_symbols (symbol, core, added_by) VALUES ('SPY', TRUE, 'system'), ('QQQ', TRUE, 'system'), ('VIX', TRUE, 'system')
+    ON CONFLICT (symbol) DO UPDATE SET core = TRUE`,
+];
+
+export const POSITIONS_DDL = [
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS instrument_type TEXT NOT NULL DEFAULT 'equity'",
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS underlying TEXT",
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS strategy_name TEXT",
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS legs JSONB NOT NULL DEFAULT '[]'::jsonb",
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS net_debit_credit NUMERIC(14,4)",
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS net_type TEXT",
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS live_pnl NUMERIC(14,4)",
+  "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS dte INTEGER",
+];
+
 const memo = new Map<string, Promise<boolean>>();
 
 function run(key: string, ddl: string[]): Promise<boolean> {
@@ -70,4 +101,7 @@ export const ensureTelemetrySchema = () => run("telemetry", TELEMETRY_DDL);
 export const ensurePortfolioSchema = () => run("portfolio", PORTFOLIO_DDL);
 export const ensureFocusSchema = () => run("focus", FOCUS_DDL);
 export const ensureShadowClean = () => run("shadow-vix", SHADOW_CLEANUP_DDL);
+export const ensureMarketSchema = () => run("market", MARKET_DDL);
+export const ensureWatchlistSchema = () => run("watchlist", WATCHLIST_DDL);
+export const ensurePositionsSchema = () => run("positions", POSITIONS_DDL);
 export const _resetMigrations = () => memo.clear();

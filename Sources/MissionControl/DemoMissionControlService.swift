@@ -3,7 +3,12 @@ import Foundation
 /// Realistic offline data so every screen works before a server URL exists. Values drift slowly with the clock.
 public struct DemoMissionControlService: MissionControlService {
     private let clock: @Sendable () -> Date
+    private let watch = DemoWatchlistBox()
     public init(clock: @escaping @Sendable () -> Date = { Date() }) { self.clock = clock }
+
+    public func watchlist() async throws -> WatchlistResponse { watch.response() }
+    public func addWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse { watch.add(symbol) }
+    public func removeWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse { watch.remove(symbol) }
 
     private func wave(_ period: Double, _ amp: Double, phase: Double = 0) -> Double {
         sin(clock().timeIntervalSinceReferenceDate / period + phase) * amp
@@ -35,10 +40,19 @@ public struct DemoMissionControlService: MissionControlService {
         let now = clock()
         return Self.bases.enumerated().map { i, b in
             let price = b.1 + wave(40, b.3 * 0.35, phase: Double(i))
-            return MarketIndicators(
+            var m = MarketIndicators(
                 symbol: b.0, price: price, vwap: b.1 - b.3 * 0.1, orbHigh: b.1 + b.3 * 0.25, orbLow: b.1 - b.3 * 0.45,
                 ema9: price - b.3 * 0.06 * (b.2 == .trendDown ? -1 : 1), ema20: b.1 - b.3 * 0.12,
                 rvol: max(0.4, 1.35 + Double(i) * 0.3 + wave(50, 0.15, phase: Double(i))), atr: b.3, regime: b.2, asOf: now)
+            let prev = b.1 - b.3 * 0.3
+            m.dayChange = price - prev; m.dayChangePct = (price - prev) / prev * 100
+            m.dayHigh = max(price, b.1 + b.3 * 0.4); m.dayLow = min(price, b.1 - b.3 * 0.6)
+            m.volume = Int64(12_000_000 + i * 3_500_000)
+            m.rsi14 = 52 + wave(60, 9, phase: Double(i))
+            m.macd = MACDIndicator(line: 0.42, signal: 0.31, histogram: 0.11)
+            m.trendStrength = b.2 == .range ? 18 : 31
+            m.keyLevels = KeyLevels(support: [b.1 - b.3 * 0.5, b.1 - b.3], resistance: [b.1 + b.3 * 0.5, b.1 + b.3])
+            return m
         }
     }
 
@@ -50,6 +64,15 @@ public struct DemoMissionControlService: MissionControlService {
                             target: 616.00, stop: 609.40),
             PositionMonitor(id: "pos-nvda", symbol: "NVDA", side: .short, quantity: 60, entry: 188.90, last: nvda,
                             target: 183.50, stop: 191.20),
+            {
+                var p = PositionMonitor(id: "pos-spy-vert", symbol: "SPY", side: .long, quantity: 1, entry: 2.15, last: 2.60,
+                                        target: 3.50, stop: 1.10)
+                p.options = OptionDetails(instrumentType: "multi_leg_option", underlying: "SPY", strategyName: "Bull Call Spread",
+                    legs: [OptionLeg(strike: 610, expiry: "2027-01-15", optionType: "call", side: "buy", qty: 1, entryPrice: 6.40, markPrice: 7.10),
+                           OptionLeg(strike: 615, expiry: "2027-01-15", optionType: "call", side: "sell", qty: 1, entryPrice: 4.25, markPrice: 4.50)],
+                    netDebitCredit: 2.15, netType: "debit", targetPrice: 3.50, stopLoss: 1.10, livePnL: 45, dte: 20)
+                return p
+            }(),
         ]
     }
 
@@ -172,5 +195,27 @@ public struct DemoMissionControlService: MissionControlService {
                       levels: FocusLevels(vwap: 187.60), playbookStrategy: "VWAP Reclaim", source: .watcher,
                       notes: "Watch only; no shadow strategy on single names.", updatedAt: now.addingTimeInterval(-900)),
         ], updatedAt: now)
+    }
+}
+
+/// Demo-only in-memory watchlist so add/remove works offline.
+final class DemoWatchlistBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var custom: [String] = ["NVDA", "TSLA"]
+    func response() -> WatchlistResponse {
+        lock.lock(); defer { lock.unlock() }
+        let core = WatchlistResponse.defaultCore
+        return WatchlistResponse(symbols: core + custom, coreSymbols: core,
+                                 items: core.map { WatchlistItem(symbol: $0, core: true) } + custom.map { WatchlistItem(symbol: $0, addedBy: "demo") })
+    }
+    func add(_ s: String) -> WatchlistResponse {
+        let u = s.uppercased()
+        lock.lock(); if !custom.contains(u) && !WatchlistResponse.defaultCore.contains(u) { custom.append(u) }; lock.unlock()
+        return response()
+    }
+    func remove(_ s: String) -> WatchlistResponse {
+        let u = s.uppercased()
+        lock.lock(); custom.removeAll { $0 == u }; lock.unlock()
+        return response()
     }
 }

@@ -15,6 +15,32 @@ def normalize(provider, raw):
         elif provider == 'tradier' and r.get('type') == 'trade':
             yield Tick(r['symbol'], float(r['price']), float(r['size']), datetime.fromtimestamp(float(r['date'])/1000, timezone.utc))
 
+CORE_WATCHLIST = ('SPY', 'QQQ', 'VIX')
+
+
+def parse_watchlist(data):
+    """Symbols from a GET /api/watchlist body; core symbols always included, SPY/QQQ/VIX first."""
+    raw = data.get('symbols') if isinstance(data, dict) else data if isinstance(data, list) else None
+    if not isinstance(raw, list):
+        raise ValueError('watchlist payload missing symbols')
+    out = list(CORE_WATCHLIST)
+    for x in raw:
+        s = str(x.get('symbol') if isinstance(x, dict) else x).strip().upper()
+        if s and s not in out:
+            out.append(s)
+    return out
+
+
+async def fetch_watchlist(client, base, token, fallback=CORE_WATCHLIST):
+    """GET {base}/api/watchlist; falls back to `fallback` (core SPY/QQQ/VIX) when unreachable or malformed."""
+    try:
+        r = await client.get(base.rstrip('/') + '/api/watchlist', headers={'Authorization': 'Bearer ' + token})
+        r.raise_for_status()
+        return parse_watchlist(r.json())
+    except Exception:
+        return list(fallback)
+
+
 def resolve_symbols(symbols):
     """Return the current symbol list from a static list or a zero-arg callable."""
     current = symbols() if callable(symbols) else symbols
