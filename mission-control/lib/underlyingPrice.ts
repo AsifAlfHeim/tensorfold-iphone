@@ -89,7 +89,7 @@ export async function withUnderlyingPrices<T extends Row>(positions: T[], opts: 
 
 /** Positions with underlying prices plus the `underlying_quotes` map for the response. */
 export async function withUnderlyingQuotes<T extends Row>(positions: T[], opts: { fetcher?: typeof fetch; now?: number; extra?: Row[] } = {}) {
-  const quotes = positions.length ? await underlyingQuotes(positions, opts) : {};
+  const quotes = positions.length || opts.extra?.length ? await underlyingQuotes(positions, opts) : {};
   const rows = positions.map((p) => {
     const q = quotes[underlyingSymbol(p)];
     if (!q) return isOptionPosition(p as Record<string, any>) ? { ...p, underlying_price: null, underlying_price_source: null, underlying_price_at: null } : p;
