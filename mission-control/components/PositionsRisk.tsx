@@ -9,7 +9,9 @@ import { activeUiOptions as activeOptionStrategies, completeLegs } from "./posit
 import { mergePositions,isOptionPosition, underlyingOf } from "@/lib/options";
 import { OptionStrategies } from "./OptionStrategies";
 import { GreeksMeter } from "./GreeksMeter";
-import { analyzeStrategy,legIssues,defaultIv, flatCloseoutCountdown } from "@/lib/optionsPayoff";
+import { analyzeStrategy,legIssues,defaultIv, flatCloseoutCountdown, computePositionGreeks } from "@/lib/optionsPayoff";
+import { PreFlightBadge } from "./PreFlightBadge";
+import { WhatIfSlider } from "./WhatIfSlider";
 import { HouseMoneyTracker, houseMoneyEligible } from "./HouseMoneyTracker";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
@@ -20,6 +22,7 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
   const [risk, setRisk] = useState(initialRisk);
   const [openPositions, setOpenPositions] = useState(initialOpenPositions);
   const [delayed,setDelayed]=useState(false);
+  const [account,setAccount]=useState<Row|null>(null);
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
@@ -30,6 +33,7 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
         setDelayed(!p||!pf||!m);
         if (p?.positions) setPositions(p.positions);
         if (pf && "risk" in pf) setRisk(pf.risk);
+        if (pf?.account) setAccount(pf.account);
         if (Array.isArray(pf?.open_positions)) setOpenPositions(pf.open_positions);
         if (m?.snapshots) setMarket(m.snapshots);
       } catch { /* keep last good data */ }
@@ -55,6 +59,7 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
           const r = positionRisk(p, px.get(String(p.symbol).toUpperCase()) ?? null);
           return (<div className="pc" key={p.id ?? `${p.symbol}:${formatLabel(p.side)}`}>
             <div className="row"><b className="sym"><TickerLink symbol={p.symbol}/></b><span className="chip">{p.side} · {n(p.qty, 0)}</span></div>
+            <PreFlightBadge item={p} account={account} />
             <div className="kv"><span>Entry</span><b>{usd(p.avg_entry)}</b><span>Current</span><b>{usd(r.price)}</b>
               <span>Unrealized</span><b className={pnlCls(r.pnl_usd)}>{usd(r.pnl_usd)} ({pct(r.pnl_pct)})</b></div>
             <div className="sbar"><span className="down">{usd(p.trailing_stop ?? p.stop_price)}</span>
@@ -73,6 +78,9 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
           const loss=legs.length?analyzeStrategy(legs,{spot:px.get(u)??lastClose[u]?.price,net:p.net_debit_credit,netType:p.net_type,dte:p.dte,steps:8}):null;
           const over=!!loss?.valid && (loss.maxLoss===null || (risk?.available!==false&&risk?.max_risk_per_trade&&Math.abs(loss.maxLoss)>risk.max_risk_per_trade.usd));
           return (<div className="pc" key={`gk:${p.symbol}:${i}`}><div className="row"><b className="sym">{formatLabel(p.strategy_name ?? p.symbol)}<InfoPopover topicId={strategyTopic(p.strategy_name)}/></b><span className="chip">{u}</span></div>
+            <PreFlightBadge item={{...p,max_loss:loss?.valid&&loss.maxLoss!=null?Math.abs(loss.maxLoss):p.max_loss,instrument_type:p.instrument_type??"option"}} account={account} />
+            {(()=>{const spot=px.get(u)??lastClose[u]?.price??null;const g=spot&&legs.length?computePositionGreeks(legs,spot,legs.find((l)=>l.iv)?.iv??(Number(p.iv)>.01?Number(p.iv):defaultIv(px.get("VIX")))):null;
+              return <WhatIfSlider input={{spot,delta:g?.delta??null,gamma:g?.gamma??null,multiplier:1,qty:1,cost:p.net_debit_credit!=null?Math.abs(Number(p.net_debit_credit))*100*Math.abs(Number(p.qty??1)):null,marketValue:p.market_value!=null?Number(p.market_value):null,equity:account?.total_equity??null}}/>})()}
             {loss?.valid&&<small className={over?"down":"dim"}>Max loss {loss.maxLoss==null?"Unlimited":usd(Math.abs(loss.maxLoss))}{over?" · Risk Guardrail exceeded":""}<InfoPopover topicId="risk"/></small>}
             {!legs.length&&<small className="amber">{p.expired?"Contract expired":legIssues(p).join(" · ")||"Check contract expiry and quantity"}</small>}
             {px.get(u)&&snapshot?.updated_at&&<small className="dim">Quote · {new Date(snapshot.updated_at).toLocaleString("en-US",{timeZone:"America/New_York"})} ET</small>}

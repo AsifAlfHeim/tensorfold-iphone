@@ -9,6 +9,8 @@ import { underlyingOf } from "@/lib/options";
 import { analyzeStrategy, defaultIv, flatCloseoutCountdown, timeDecayHeatmap, whatIfPresets, type PayoffLeg, type WhatIfPreset } from "@/lib/optionsPayoff";
 import { HouseMoneyTracker } from "./HouseMoneyTracker";
 import { GreeksMeter } from "./GreeksMeter";
+import { WhatIfSlider } from "./WhatIfSlider";
+import { computePositionGreeks } from "@/lib/optionsPayoff";
 import { PREVIEW_EVENT, type PayoffPreviewDetail } from "./OptionsChainSandbox";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
@@ -159,6 +161,7 @@ export function OptionsPayoffVisualizer({ initialEquity, initialPositions = [], 
           <div><small>{a.netCost < 0 ? "Net credit" : "Net debit"}</small><b>{usd(Math.abs(a.netCost))}</b></div>
         </div>
         <GreeksMeter breach={breach} legs={scenario} underlying={spot} valuationDate={valuationDate} iv={iv} dte={days} />
+        {spot ? (()=>{const g=computePositionGreeks(scenario,spot,iv,days,undefined,valuationDate);return <WhatIfSlider label="What-if underlying move" input={{spot,delta:g.delta,gamma:g.gamma,multiplier:1,qty:1,marketValue:a?.valid&&a.maxLoss!=null?Math.abs(a.maxLoss):null,equity:equity??null}}/>})() : null}
         <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label="Options payoff diagram"
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
           onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)}>

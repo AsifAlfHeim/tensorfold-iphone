@@ -98,6 +98,12 @@ public final class MissionControlStore: ObservableObject {
     @Published public var syncCooldownRemaining: Int = 0
     @Published public var activeReauth: AiReauthSession?
     @Published public var aiFleetError: String?
+    // Round 9
+    @Published public private(set) var cashflows: CashflowsResponse = .empty
+    @Published public private(set) var blotter: BlotterResponse = .empty
+    @Published public var blotterCategory: BlotterCategory = .all
+    @Published public private(set) var weeklyScorecard: WeeklyScorecard = .empty
+    @Published public private(set) var cashflowError: String?
     /// Optional Lock Screen / Dynamic Island Live Activity. Strictly OFF by default.
     @Published public var liveActivityEnabled: Bool = false {
         didSet { defaults.set(liveActivityEnabled, forKey: LiveActivityPreference.key) }
@@ -186,6 +192,7 @@ public final class MissionControlStore: ObservableObject {
         analyticsBreakdown = .empty; newsAccuracy = .empty; feedback = []; feedbackUnreadCount = 0; feedbackError = nil; optionsChains = [:]; latestExpiry = [:]
         sparklines = [:]; chimeEngine = TradeChimeEngine(); lastTradeTransitions = []
         aiFleet = nil; healthSummary = nil; syncCooldownRemaining = 0; activeReauth = nil; aiFleetError = nil
+        cashflows = .empty; blotter = .empty; blotterCategory = .all; weeklyScorecard = .empty; cashflowError = nil
     }
 
     /// Runs a Round 1 fetch; ignores CancellationError / URLError.cancelled and stale generations.
@@ -264,6 +271,7 @@ public final class MissionControlStore: ObservableObject {
             await refreshRound4()
             await refreshRound5()
             await refreshRound8()
+            await refreshRound9()
         } catch {
             // Pull-to-refresh cancels its task when the gesture ends; that is not an error. Keep data, no banner.
             if isCancellationError(error) || Task.isCancelled { return }
@@ -291,6 +299,90 @@ public final class MissionControlStore: ObservableObject {
         if ok { aiFleetError = nil }
         let server = await fetchQuiet({ try await $0.healthSummary() }) { self.healthSummary = $0 }
         if !server { healthSummary = localHealth() }
+    }
+
+    // MARK: Round 9: cashflows, blotter, weekly scorecard
+
+    /// Soft-fail like Round 8: older servers 404 these and the cards fall back to local math / empty states.
+    public func refreshRound9() async {
+        _ = await fetchQuiet({ try await $0.fetchCashflows() }) { self.cashflows = $0 }
+        _ = await loadBlotter(category: blotterCategory)
+        _ = await loadWeeklyScorecard(week: weeklyScorecard.isEmpty ? nil : weeklyScorecard.weekStart)
+    }
+
+    /// Daily 1σ expected move for SPY/QQQ: ATM straddle → ATM IV (loaded chain) → VIX → realized vol of loaded closes.
+    public func expectedMove(for symbol: String, reference: Double? = nil) -> ExpectedMove? {
+        let sym = symbol.uppercased()
+        guard ExpectedMoveEngine.supported.contains(sym) else { return nil }
+        let bars = (marketBars[Self.barsKey(sym, .oneMonth)] ?? marketBars[Self.barsKey(sym, .oneDay)])?.bars ?? []
+        guard let ref = reference ?? livePrice(sym) ?? bars.last?.close, ref > 0 else { return nil }
+        var iv: Double?, straddle: Double?
+        if let chain = optionsChain(sym) {
+            let atmCall = chain.calls.min { abs($0.strike - ref) < abs($1.strike - ref) }
+            let atmPut = chain.puts.min { abs($0.strike - ref) < abs($1.strike - ref) }
+            iv = atmCall?.iv ?? atmPut?.iv
+            if chain.expiry == R9Format.day(clock()), let c = atmCall?.mid, let p = atmPut?.mid, c > 0, p > 0 { straddle = c + p }
+        }
+        let vix = snapshot.indicators.first { $0.symbol.uppercased() == "VIX" }?.price
+        return ExpectedMoveEngine.compute(symbol: sym, reference: ref, atmIV: iv, straddle: straddle, vix: vix, closes: bars.map(\.close))
+    }
+
+    /// Cashflow-adjusted trading P&L / TWR / HWM over the loaded equity history window.
+    public var cashflowAdjusted: CashflowAdjustedSummary {
+        CashflowMath.summary(points: portfolioHistory.points, cashflows: cashflows.cashflows)
+    }
+    public var tradingSeries: [TradingReturnPoint] {
+        CashflowMath.tradingSeries(points: portfolioHistory.points, cashflows: cashflows.cashflows)
+    }
+
+    @discardableResult
+    public func loadCashflows() async -> Bool { await fetchQuiet({ try await $0.fetchCashflows() }) { self.cashflows = $0 } }
+
+    @discardableResult
+    public func addCashflow(amount: Double, type: CashflowType, occurredAt: Date? = nil, note: String = "") async -> Bool {
+        guard amount > 0, amount.isFinite else { cashflowError = "Enter an amount above $0"; return false }
+        let gen = generation
+        do {
+            let r = try await makeService(settings, apiKey).createCashflow(CashflowCreateRequest(amount: amount, flowType: type, occurredAt: occurredAt, note: note))
+            guard gen == generation else { return false }
+            var list = cashflows.cashflows
+            if let cf = r.cashflow { list.append(cf) }
+            cashflows = CashflowsResponse(cashflows: list, summary: r.summary); cashflowError = nil
+            return true
+        } catch {
+            if isCancellationError(error) { return false }
+            cashflowError = error.localizedDescription; return false
+        }
+    }
+
+    @discardableResult
+    public func deleteCashflow(id: String) async -> Bool {
+        let gen = generation
+        do {
+            let r = try await makeService(settings, apiKey).deleteCashflow(id: id)
+            guard gen == generation else { return false }
+            cashflows = CashflowsResponse(cashflows: cashflows.cashflows.filter { $0.id != id }, summary: r.summary); cashflowError = nil
+            return true
+        } catch {
+            if isCancellationError(error) { return false }
+            cashflowError = error.localizedDescription; return false
+        }
+    }
+
+    @discardableResult
+    public func loadBlotter(category: BlotterCategory, limit: Int = 60) async -> Bool {
+        blotterCategory = category
+        return await fetchQuiet({ try await $0.fetchBlotter(category: category, limit: limit) }) { self.blotter = $0 }
+    }
+
+    @discardableResult
+    public func loadWeeklyScorecard(week: String? = nil) async -> Bool {
+        await fetchQuiet({ try await $0.fetchWeeklyScorecard(week: week) }) { self.weeklyScorecard = $0 }
+    }
+
+    @discardableResult
+    public func generateWeeklyScorecard(week: String? = nil) async -> Bool {
+        await fetchQuiet({ try await $0.generateWeeklyScorecard(week: week) }) { self.weeklyScorecard = $0 }
     }
 
     public func localHealth() -> SystemHealthSummary {

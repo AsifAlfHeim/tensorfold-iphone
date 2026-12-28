@@ -8,6 +8,7 @@ public struct DemoMissionControlService: MissionControlService {
     let feedbackBox = DemoFeedbackBox()
     let historyBox = DemoHistoryBox()
     let aiFleetBox = DemoAiFleetBox()
+    let cashflowBox = DemoCashflowBox()
     public init(clock: @escaping @Sendable () -> Date = { Date() }) { self.clock = clock }
     var demoNow: Date { clock() }
 

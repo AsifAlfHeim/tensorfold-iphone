@@ -35,6 +35,19 @@ struct PortfolioView: View {
         case .liveRisk:
             // Live positions & risk bar: includes ALL open positions (options, spreads, and equities).
             liveRiskBar(equities: equities, options: options, hub: hub).id("live")
+            // Round 9: per-position 5-point pre-flight badge + expandable what-if move slider.
+            if !store.snapshot.positions.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionTitle(text: "Pre-flight & what-if", trailing: "\(store.snapshot.positions.count) open")
+                    ForEach(store.snapshot.positions) { p in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(p.symbol).font(.subheadline.weight(.bold)).foregroundStyle(Alena.text)
+                            PositionWhatIfDisclosure(position: p)
+                        }
+                    }
+                }
+                .alenaCard().id("whatIf")
+            }
         case .options:
             if !options.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
@@ -69,6 +82,15 @@ struct PortfolioView: View {
                     if let risk = hub.risk { riskCard(risk) }
                 }.id("overview")
                 EquityCurveView(compact: layout.posture == .tabletop || layout.posture == .compact).id("equity")
+                // Round 9: milestones/HWM, Sunday scorecard, shareable recap and the desk blotter.
+                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
+                    GrowthMilestoneView()
+                    WeeklyScorecardView()
+                }.id("round9Growth")
+                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
+                    TradeRecapCardView()
+                    DeskBlotterView(limit: layout.posture == .compact ? 6 : 10)
+                }.id("round9Recap")
                 sessionRecap(hub: hub, hasExposure: hasExposure).id("recap")
                 tradeFeed(hub.trades).id("trades")
                 DecisionLogView().id("decisions")

@@ -36,6 +36,7 @@ struct FocusView: View {
     var body: some View {
         let feed = store.focus
         TabScroll(tab: .focus) {
+            SessionPhaseBarView(compact: layout.posture == .compact).id("sessionPhase")
             MarketInternalsStripView(compact: layout.posture == .compact).id("internals")
             // Round 3: daily control + briefs sit above the board so the day's plan is one glance away.
             DailyControlPanelView().id("dailyControl")

@@ -6,6 +6,7 @@ import { formatLabel, n, pct, pnlCls, type Row } from "./format";
 import { PriceAlertsPanel, usePriceAlerts } from "./PriceAlertsPanel";
 import { etDate, type TradeMarker } from "./tradeMarkers";
 import { FlashValue, useSession } from "./LiveBits";
+import { formatExpectedMove, type ExpectedMove } from "@/lib/expectedMove";
 
 type Bar = { ts: string; open: number; high: number; low: number; close: number; volume: number; vwap: number | null; ema9: number | null; ema20: number | null; rsi14: number | null; session?: "pre" | "regular" | "post" | "overnight" };
 type Payload = { symbol: string; range: string; timeframe: string; source: string; bars: Bar[]; stats: Row; overlays: Row; currentSession?: string; extendedHours?: Row };
@@ -46,7 +47,7 @@ const tsFmt = (iso: string, daily: boolean) => new Date(iso).toLocaleString("en-
 /** Brokerage-style interactive price chart with indicator overlays and hover/touch scrubbing. */
 const MK = { entry: { color: "#34d399", label: "Entry" }, trim: { color: "#22d3ee", label: "House-Money Trim" }, exit: { color: "#fbbf24", label: "Exit" } } as const;
 
-export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest }: {onLatest?:(bar:Bar|null)=>void; symbol: string; tradeMarkers?: TradeMarker[]; replayDate?: string }) {
+export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest, expectedMove }: {expectedMove?: ExpectedMove | null; onLatest?:(bar:Bar|null)=>void; symbol: string; tradeMarkers?: TradeMarker[]; replayDate?: string }) {
   const [W,setW]=useState(720);
   const frame=useRef<HTMLDivElement>(null);
   useEffect(()=>{
@@ -147,6 +148,7 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest }:
     setHover(Math.max(0, Math.min(bars.length - 1, i)));
   };
 
+  const em = !replayDate && range === "1d" ? expectedMove ?? null : null;
   const maxVol = Math.max(1, ...bars.map((b) => b.volume));
   const st:Row = replayDate?{price:last?.close,day_change:delta,day_change_pct:deltaPct,day_high:bars.length?Math.max(...bars.map(b=>b.high)):null,day_low:bars.length?Math.min(...bars.map(b=>b.low)):null,vwap:last?.vwap,rsi14:last?.rsi14}:data?.stats ?? {};
   const hLine = (v: number | null | undefined, color: string, label: string, dash = "4 4") => {
@@ -183,6 +185,7 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest }:
             {data?.extendedHours?.extendedChangePct != null && !replayDate && <span className={`chgpill mc-ext ${pnlCls(data.extendedHours.extendedChangePct) || "flat"}`}>{data.currentSession === "overnight" ? "OVN" : data.currentSession === "pre" ? "PRE" : "AH"} {pct(data.extendedHours.extendedChangePct)}</span>}
             <span className="dim"> {hb ? tsFmt(hb.ts, daily) + (daily ? "" : " ET") : replayDate?replayDate:range === "1d" ? "Today" : range === "5d" ? "Past 5 days" : "Past month"}</span></div>
         </div>
+        {em && <span className="chip em-chip" title={`Daily 1σ expected move · source ${em.source}`}>EM {formatExpectedMove(em)} · {em.source}</span>}
         {replayDate ? <span className="chip acc">Trade Replay · {replayDate} · 5m</span> : <div className="seg compact">{RANGES.map(([k, l]) => <button key={k} className={k === range ? "on" : ""} onClick={() => setRange(k)}>{l}</button>)}</div>}
       </div>
       <div className="pills">{OVERLAYS.map(([k, l]) => {
@@ -215,6 +218,9 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest }:
             <text x={W - PAD.r + 4} y={geo.y(t) + 3} fill="#9999a4" fontSize={10}>{n(t)}</text></g>)}
           {on.orb && ov.orb_high != null && ov.orb_low != null && (
             <rect x={PAD.l} width={geo.iw} y={geo.y(Math.min(geo.hi, ov.orb_high))} height={Math.max(0, geo.y(Math.max(geo.lo, ov.orb_low)) - geo.y(Math.min(geo.hi, ov.orb_high)))} fill="#60a5fa" opacity={0.08} />)}
+          {em && geo && (() => { const yu = geo.y(Math.min(em.upper, geo.hi)), yl = geo.y(Math.max(em.lower, geo.lo)); return <g pointerEvents="none"><rect x={PAD.l} width={W - PAD.l - PAD.r} y={yu} height={Math.max(0, yl - yu)} fill="#a78bfa" opacity={0.06} /></g>; })()}
+          {em && hLine(em.upper, "#c4b5fd", "+1σ", "3 3")}
+          {em && hLine(em.lower, "#c4b5fd", "-1σ", "3 3")}
           {on.orb && hLine(ov.orb_high, "#60a5fa", "ORB H", "2 3")}
           {on.orb && hLine(ov.orb_low, "#60a5fa", "ORB L", "2 3")}
           {on.sr && (ov.support ?? []).map((v: number, i: number) => hLine(v, COL.up, `S${i + 1}`, "1 3"))}

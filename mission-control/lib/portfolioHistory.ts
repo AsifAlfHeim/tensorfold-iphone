@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { annotatePoints, cashflowPerformance, loadCashflows, type Cashflow } from "./cashflows";
 import { etInstant, latestSession } from "./marketCalendar";
 
 export const HISTORY_RANGES = ["1d", "1w", "1m", "all"] as const;
@@ -68,5 +69,13 @@ export async function loadHistory(range: HistoryRange) {
   }
   const rows = rows2;
   const mask = rows.length ? String(rows[rows.length - 1].account_mask ?? "") || null : null;
-  return summarize(range, rows.map(toPoint), mask);
+  const base = summarize(range, rows.map(toPoint), mask);
+  return withCashflows(base, await loadCashflows().catch(() => [] as Cashflow[]));
+}
+
+/** Round 9 additive enrichment: preserves every existing field. */
+export function withCashflows<T extends ReturnType<typeof summarize>>(base: T, flows: Cashflow[]) {
+  const t0 = base.points.length ? Date.parse(base.points[0].recorded_at ?? "") : NaN;
+  const inRange = flows.filter((c) => !Number.isFinite(t0) || Date.parse(c.occurred_at) >= t0);
+  return { ...base, points: annotatePoints(base.points, flows), cashflows: inRange, cashflow_summary: cashflowPerformance(base.points, flows) };
 }

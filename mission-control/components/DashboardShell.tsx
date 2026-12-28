@@ -6,6 +6,7 @@ import { PlaybookGuideModal, InfoPopover } from "./PlaybookGuide";
 import { usd, pnlCls, type Row } from "./format";
 import { ThemeSelector } from "./ThemeSelector";
 import { SessionPill } from "./LiveBits";
+import { SessionPhaseBar } from "./SessionPhaseBar";
 import { CommandSearch, MARKET_SYMBOL_EVENT, WATCHLIST_EVENT } from "./CommandSearch";
 import { AmbientMode } from "./AmbientMode";
 import { SystemHealthDot, HEALTH_JUMP_EVENT } from "./SystemHealthDot";
@@ -19,9 +20,9 @@ export const AMBIENT_EVENT = "alena:ambient";
 const tabs = {
   Trade:["positions","briefs","control","focus"],
   Watchlist:["watchlist","history"],
-  Market:["market","chain","news"],
-  Portfolio:["portfolio","analytics","ladder","feed","decisions","recap"],
-  Lab:["payoff","scorecard","shadow"],
+  Market:["market","split","chain","news"],
+  Portfolio:["portfolio","milestones","blotter","analytics","ladder","feed","decisions","recap"],
+  Lab:["payoff","weekly","scorecard","shadow"],
   Fleet:["fleet"]
 };
 type Tab = keyof typeof tabs;
@@ -54,6 +55,7 @@ function Glance({account,risk,tools}:{account:Row|null;risk:Row|null;tools?:Reac
       <div className={unavailable?"amber":critical?"down":Number(used)>=70?"amber":""}><small>Daily risk remaining <InfoPopover topicId="daily"/></small><b>{usd(unavailable?null:remaining)} <em>{used==null||unavailable?"":Math.max(0,100-used).toFixed(0)+"%"}</em></b><small>{unavailable?"Risk unavailable":`${cap?.pct??24}% cap · ${slots??"—"} ${slots===1?"trade":"trades"} left`}</small></div>
       <div><small>Hard flat <InfoPopover topicId="flat"/></small><b className={time==="Be flat"?"down":""}>{time}</b><small>{session?.cutoff??"3:20 PM ET"}</small></div>
     </div>
+    <SessionPhaseBar/>
     {!unavailable&&critical&&<div role="alert" className="risk-alert">{cap.breached?"Daily cap breached · No new entries":"Critical · "+used.toFixed(0)+"% of daily loss cap used"}</div>}
   </>;
 }

@@ -7,6 +7,7 @@ struct MarketView: View {
     /// refreshes and posture swaps never reset it.
     @EnvironmentObject private var ui: UIState
     @State private var route: TickerRoute?
+    @State private var showSplit = false
 
     /// Core (SPY, QQQ, VIX) first, then watchlist customs, then anything else the market feed returned.
     private var symbols: [String] {
@@ -28,10 +29,27 @@ struct MarketView: View {
         OptionStrategyView.merge(positions: store.snapshot.positions, open: store.portfolio.openPositions)
     }
 
+    /// Round 9: opens the 2 / 4-up synced split chart grid (single-pane toggle back).
+    private var splitToggle: some View {
+        HStack {
+            Button { withAnimation(.easeInOut(duration: 0.2)) { showSplit.toggle() } } label: {
+                Label(showSplit ? "Single chart" : "Split view", systemImage: showSplit ? "rectangle" : "rectangle.split.2x2")
+                    .font(.caption.weight(.bold)).foregroundStyle(showSplit ? Color.black : Alena.cyan)
+                    .padding(.horizontal, 12).frame(minHeight: 34)
+                    .background(Capsule().fill(showSplit ? Alena.cyan : Alena.cardRaised))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("alena.market.splitViewToggle")
+            Spacer(minLength: 0)
+        }
+    }
+
     var body: some View {
         TabScroll(tab: .market) {
             MarketInternalsStripView(compact: layout.posture == .compact).id("internals")
             tickerBar.id("picker")
+            splitToggle.id("splitToggle")
+            if showSplit { MultiChartSplitView().id("splitView") }
             if let i = selected {
                 headerCard(i).id("header")
                 HStack(spacing: 8) { OptionsChainLauncher(symbol: i.symbol); Spacer(minLength: 0); AmbientOpenButton() }.id("optionsChain")

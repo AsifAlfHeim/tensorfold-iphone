@@ -43,6 +43,10 @@ struct MarketChartView: View {
     }
 
     private var data: MarketBarsResponse? { store.bars(for: symbol, range: range) }
+    /// Round 9: daily 1σ cone (SPY/QQQ only) anchored on the session open of the 1D tape.
+    private var expectedMove: ExpectedMove? {
+        store.expectedMove(for: symbol, reference: store.bars(for: symbol, range: .oneDay)?.bars.first?.open)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -52,6 +56,7 @@ struct MarketChartView: View {
             }
             // Keep replay chips above the plot so they stay on screen in the folded Duo viewport.
             if range == .oneDay { TradeMarkerStrip(markers: markers, show: $showMarkers, selected: $selectedMarker) }
+            if let em = expectedMove { ExpectedMoveTag(move: em) }
             chartArea
             rangePills
             overlayChips
@@ -246,6 +251,9 @@ struct MarketChartView: View {
         for a in chartAlerts(d) where isUnderlyingScale(a.targetPrice, barLo: barLo, barHi: barHi) {
             lo = min(lo, a.targetPrice); hi = max(hi, a.targetPrice)
         }
+        if range == .oneDay, let em = expectedMove, em.lower > barLo * 0.95, em.upper < barHi * 1.05 {
+            lo = min(lo, em.lower); hi = max(hi, em.upper)
+        }
         let pad = max((hi - lo) * 0.06, 0.01)
         return (lo - pad)...(hi + pad)
     }
@@ -283,6 +291,12 @@ struct MarketChartView: View {
                     .annotation(position: .top, alignment: .trailing) { tag("ORB H \(Fmt.price(h))", Alena.cyan) }
                 RuleMark(y: .value("ORB Low", l)).foregroundStyle(Alena.cyan.opacity(0.45)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     .annotation(position: .bottom, alignment: .trailing) { tag("ORB L \(Fmt.price(l))", Alena.cyan) }
+            }
+            if range == .oneDay, let em = expectedMove, em.upper <= dom.upperBound + (dom.upperBound - dom.lowerBound), em.lower >= dom.lowerBound - (dom.upperBound - dom.lowerBound) {
+                RuleMark(y: .value("1σ high", em.upper)).foregroundStyle(Alena.violet.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                    .annotation(position: .top, alignment: .leading) { tag("+1σ \(Fmt.price(em.upper))", Alena.violet) }
+                RuleMark(y: .value("1σ low", em.lower)).foregroundStyle(Alena.violet.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                    .annotation(position: .bottom, alignment: .leading) { tag("-1σ \(Fmt.price(em.lower))", Alena.violet) }
             }
             ForEach(d.bars) { b in
                 AreaMark(x: .value("Time", b.ts), yStart: .value("Base", dom.lowerBound), yEnd: .value("Close", b.close))

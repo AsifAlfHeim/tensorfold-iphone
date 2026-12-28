@@ -132,6 +132,18 @@ public protocol MissionControlService: Sendable {
     func startAiFleetReauth(accountId: String) async throws -> AiFleetReauthResult
     /// GET /api/health-summary (Round 8). Older servers 404; the store computes it locally.
     func healthSummary() async throws -> SystemHealthSummary
+    /// GET /api/portfolio/cashflows (Round 9)
+    func fetchCashflows() async throws -> CashflowsResponse
+    /// POST /api/portfolio/cashflows (Round 9)
+    func createCashflow(_ request: CashflowCreateRequest) async throws -> CashflowMutationResult
+    /// DELETE /api/portfolio/cashflows?id= (Round 9)
+    func deleteCashflow(id: String) async throws -> CashflowMutationResult
+    /// GET /api/blotter?category=&limit= (Round 9)
+    func fetchBlotter(category: BlotterCategory, limit: Int) async throws -> BlotterResponse
+    /// GET /api/scorecard/weekly?week= (Round 9)
+    func fetchWeeklyScorecard(week: String?) async throws -> WeeklyScorecard
+    /// POST /api/scorecard/weekly { week } (Round 9)
+    func generateWeeklyScorecard(week: String?) async throws -> WeeklyScorecard
 }
 
 public extension MissionControlService {
@@ -166,6 +178,12 @@ public extension MissionControlService {
     func triggerAiFleetSync() async throws -> AiFleetSyncResult { throw MissionControlError.http(404) }
     func startAiFleetReauth(accountId: String) async throws -> AiFleetReauthResult { throw MissionControlError.http(404) }
     func healthSummary() async throws -> SystemHealthSummary { throw MissionControlError.http(404) }
+    func fetchCashflows() async throws -> CashflowsResponse { throw MissionControlError.http(404) }
+    func createCashflow(_ request: CashflowCreateRequest) async throws -> CashflowMutationResult { throw MissionControlError.http(404) }
+    func deleteCashflow(id: String) async throws -> CashflowMutationResult { throw MissionControlError.http(404) }
+    func fetchBlotter(category: BlotterCategory, limit: Int) async throws -> BlotterResponse { throw MissionControlError.http(404) }
+    func fetchWeeklyScorecard(week: String?) async throws -> WeeklyScorecard { throw MissionControlError.http(404) }
+    func generateWeeklyScorecard(week: String?) async throws -> WeeklyScorecard { throw MissionControlError.http(404) }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -610,6 +628,46 @@ public struct MissionControlClient: MissionControlService {
 
     public func healthSummary() async throws -> SystemHealthSummary {
         try Self.decode(SystemHealthSummary.self, try await send(request(path: "/api/health-summary")))
+    }
+
+    // MARK: Round 9: cashflows, blotter, weekly scorecard
+
+    public func fetchCashflows() async throws -> CashflowsResponse {
+        try Self.decode(CashflowsResponse.self, try await send(request(path: "/api/portfolio/cashflows")))
+    }
+
+    public func createCashflow(_ r: CashflowCreateRequest) async throws -> CashflowMutationResult {
+        var req = request(path: "/api/portfolio/cashflows", method: "POST")
+        req.httpBody = try MissionControlCoding.encoder().encode(r)
+        let res = try Self.decode(CashflowMutationResult.self, try await send(req))
+        guard res.ok else { throw MissionControlError.http(400) }
+        return res
+    }
+
+    public func deleteCashflow(id: String) async throws -> CashflowMutationResult {
+        var req = request(path: "/api/portfolio/cashflows", method: "DELETE", query: [URLQueryItem(name: "id", value: id)])
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["id": id], options: [.sortedKeys])
+        let res = try Self.decode(CashflowMutationResult.self, try await send(req))
+        guard res.ok else { throw MissionControlError.http(400) }
+        return res
+    }
+
+    public func fetchBlotter(category: BlotterCategory = .all, limit: Int = 60) async throws -> BlotterResponse {
+        let q = [URLQueryItem(name: "category", value: category.rawValue), URLQueryItem(name: "limit", value: String(limit))]
+        return try Self.decode(BlotterResponse.self, try await send(request(path: "/api/blotter", query: q)))
+    }
+
+    public func fetchWeeklyScorecard(week: String? = nil) async throws -> WeeklyScorecard {
+        let q = week.flatMap { $0.isEmpty ? nil : [URLQueryItem(name: "week", value: $0)] }
+        return try Self.decode(WeeklyScorecard.self, try await send(request(path: "/api/scorecard/weekly", query: q)))
+    }
+
+    public func generateWeeklyScorecard(week: String? = nil) async throws -> WeeklyScorecard {
+        var req = request(path: "/api/scorecard/weekly", method: "POST")
+        req.httpBody = try JSONSerialization.data(withJSONObject: week.map { ["week": $0] } ?? [:], options: [.sortedKeys])
+        let data = try await send(req)
+        if let wrapped = try? MissionControlCoding.decoder().decode(WeeklyScorecardEnvelope.self, from: data), let s = wrapped.scorecard { return s }
+        return try Self.decode(WeeklyScorecard.self, data)
     }
 
     /// POSTs `/api/devices` to upsert this device's APNs token on Mission Control.

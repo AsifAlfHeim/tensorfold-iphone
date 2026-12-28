@@ -253,3 +253,22 @@ export const AI_FLEET_DDL = [
     alert_key TEXT PRIMARY KEY, last_status TEXT NOT NULL, last_alerted_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 ];
 export const ensureAiFleetSchema = () => run("ai-fleet", AI_FLEET_DDL);
+
+/** Round 9: cashflows (deposits/withdrawals) — additive only. */
+export const CASHFLOWS_DDL = [
+  `CREATE TABLE IF NOT EXISTS portfolio_cashflows (
+    id BIGSERIAL PRIMARY KEY, occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(), amount DOUBLE PRECISION NOT NULL,
+    flow_type TEXT NOT NULL CHECK (flow_type IN ('deposit', 'withdrawal')), note TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  "CREATE INDEX IF NOT EXISTS idx_portfolio_cashflows_occurred ON portfolio_cashflows (occurred_at DESC)",
+  "ALTER TABLE portfolio_snapshots ADD COLUMN IF NOT EXISTS cash_flow DOUBLE PRECISION",
+];
+export const ensureCashflowsSchema = () => run("cashflows", CASHFLOWS_DDL);
+
+/** Round 9: weekly Sunday-night scorecards — additive only. */
+export const WEEKLY_SCORECARD_DDL = [
+  `CREATE TABLE IF NOT EXISTS weekly_scorecards (
+    week_start DATE PRIMARY KEY, payload JSONB NOT NULL DEFAULT '{}'::jsonb, summary_note TEXT NOT NULL DEFAULT '',
+    generated_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+];
+export const ensureWeeklyScorecardSchema = () => run("weekly-scorecard", WEEKLY_SCORECARD_DDL);

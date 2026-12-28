@@ -54,16 +54,20 @@ struct MarketInternalsStripView: View {
         let c: Color = i.isFavorable.map { $0 ? Alena.green : Alena.red } ?? Alena.textMuted
         return HStack(spacing: 5) {
             Text(i.label).font(.system(size: 11, weight: .semibold)).foregroundStyle(Alena.textMuted)
+                .accessibilityHidden(true)
             if !compact, let p = i.price {
                 Text(Fmt.price(p)).font(.system(size: 11, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
+                    .accessibilityHidden(true)
             }
             Text(Fmt.signedPct(i.changePct)).font(.system(size: 11, weight: .bold, design: .monospaced).monospacedDigit()).foregroundStyle(c)
+                .accessibilityHidden(true)
         }
         .lineLimit(1)
         .padding(.horizontal, 9).frame(minHeight: compact ? 30 : 34)
         .background(Capsule().fill(Alena.cardRaised))
         .overlay(Capsule().stroke(c.opacity(0.35), lineWidth: 1))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(i.label), \(Fmt.signedPct(i.changePct))")
         .accessibilityIdentifier("market-internals-\(i.label)")
     }
 }

@@ -9,6 +9,7 @@ import { CORE_SYMBOLS, isCoreSymbol, normalizeTicker, watchlistSymbols } from "@
 import { OptionStrategies } from "./OptionStrategies";
 import { TickerLink } from "./TickerLink";
 import { MarketChart } from "./MarketChart";
+import { MultiChartSplitView, expectedMoveFor } from "./MultiChartSplitView";
 import { MarketInternalsStrip } from "./MarketInternalsStrip";
 import { CatalystCalendar } from "./CatalystCalendar";
 import { ConfluenceBadge } from "./ConfluenceBadge";
@@ -82,7 +83,7 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
       <div className="row small"><TickerLink symbol={sel}><b className="sym">{sel}</b></TickerLink>
         <span className="btns"><button type="button" className="hdr-btn" onClick={() => window.dispatchEvent(new CustomEvent("alena:ambient", { detail: { symbol: sel } }))}>Ambient</button>
         <TickerLink symbol={sel} className="tlink dim">Open {sel} info page →</TickerLink></span></div>
-      <MarketChart key={sel} symbol={sel} tradeMarkers={markers} />
+      <MarketChart key={sel} symbol={sel} tradeMarkers={markers} expectedMove={expectedMoveFor(sel, rows, vix)} />
       {!m ? <div className="dim small">No {sel} snapshot yet. Live indicators appear after the watcher&apos;s next quote.</div> : (
         <div className="statstrip sub">
           <div><small>VIX <InfoPopover topicId="vix"/></small><b>{metric(vix)}</b></div>

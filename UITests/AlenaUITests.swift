@@ -774,7 +774,11 @@ final class AlenaUITests: XCTestCase {
                 let partiallyLeft = f.minX < win.minX - 0.5 && f.maxX > win.minX + 0.5
                 let partiallyRight = f.maxX > win.maxX + 0.5 && f.minX < win.maxX - 0.5
                 let inTopHScroll = f.minY < 145 && partiallyRight && !partiallyLeft
-                if (partiallyLeft || (partiallyRight && !inTopHScroll)) && !e.identifier.contains(".chip.") && !e.identifier.contains("history.filter") && !e.identifier.hasPrefix("market-internals-") {
+                // Internals pills are a horizontal scroller. Their identified parents are already excluded,
+                // but SwiftUI still exposes the inner label (e.g. "XLK") with an empty identifier, and that
+                // child can straddle the window edge while the pill itself is scrolled off and clipped by the strip.
+                let internalsChild = e.identifier.isEmpty && ["VIX", "10Y", "DXY", "XLK", "SMH", "XLF", "XLE"].contains(e.label)
+                if (partiallyLeft || (partiallyRight && !inTopHScroll)) && !e.identifier.contains(".chip.") && !e.identifier.contains("history.filter") && !e.identifier.hasPrefix("market-internals-") && !internalsChild {
                     offenders.append("\(e.identifier.isEmpty ? e.label : e.identifier) \(f)")
                 }
             }
@@ -1014,6 +1018,103 @@ final class AlenaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copied"].firstMatch.waitForExistence(timeout: 2), "Copy did not confirm")
         find("alena.aifleet.reauth.done", timeout: 2).tap()
         XCTAssertFalse(find("alena.aifleet.reauthSheet", timeout: 2).exists, "Done should dismiss the re-auth card")
+        assertAlive()
+    }
+
+    // MARK: Round 9
+
+    func testRound9MarketSplitViewAndExpectedMove() throws {
+        openTab("alena.tab.market", "Market")
+        let toggle = scrollIntoView("alena.market.splitViewToggle")
+        XCTAssertTrue(toggle.exists, "Split view toggle missing")
+        assertInsideWindow(toggle, "Split view toggle")
+        toggle.tap()
+        let split = scrollTo("alena.market.splitView")
+        XCTAssertTrue(split.exists, "Split view grid missing")
+        XCTAssertTrue(find("alena.market.splitView.pane.SPY", timeout: 5).exists, "SPY pane missing")
+        XCTAssertTrue(find("alena.chart.expectedMove", timeout: 8).exists, "Expected move 1σ tag missing on SPY/QQQ")
+        snapshot("round9-split-expected-move")
+        assertInsideWindow(split, "Split view")
+        let back = scrollIntoView("alena.market.splitViewToggle")
+        if back.isHittable { back.tap() }
+        assertAlive()
+    }
+
+    func testRound9SessionPhaseBarOnFocus() throws {
+        openTab("alena.tab.focus", "Focus")
+        let bar = find("alena.sessionPhase.bar", timeout: 6)
+        XCTAssertTrue(bar.exists, "Session phase bar missing")
+        snapshot("round9-session-phase")
+        assertInsideWindow(bar, "Session phase bar")
+        assertAlive()
+    }
+
+    func testRound9PortfolioCashflowToggleAndSheet() throws {
+        openTab("alena.tab.portfolio", "Portfolio")
+        let mode = scrollIntoView("alena.equity.modeToggle")
+        XCTAssertTrue(mode.exists, "Raw/Trading toggle missing")
+        let trading = mode.buttons["Trading Return %"].firstMatch
+        if trading.exists && trading.isHittable { trading.tap(); assertAlive() }
+        snapshot("round9-equity-trading-return")
+        let raw = mode.buttons["Raw Equity"].firstMatch
+        if raw.exists && raw.isHittable { raw.tap() }
+        let add = find("alena.equity.addCashflow", timeout: 3)
+        XCTAssertTrue(add.exists, "Add cashflow button missing")
+        add.tap()
+        let amount = find("alena.cashflow.amount", timeout: 4)
+        XCTAssertTrue(amount.exists, "Cashflow sheet did not open")
+        snapshot("round9-cashflow-sheet")
+        amount.tap(); amount.typeText("50")
+        let save = find("alena.cashflow.save", timeout: 2)
+        XCTAssertTrue(save.exists)
+        save.tap()
+        XCTAssertFalse(find("alena.cashflow.amount", timeout: 2).isHittable, "Sheet should dismiss after save")
+        assertAlive()
+    }
+
+    func testRound9MilestonesScorecardRecapBlotter() throws {
+        openTab("alena.tab.portfolio", "Portfolio")
+        let ms = scrollIntoView("alena.milestones.card", maxSwipes: 20)
+        XCTAssertTrue(ms.exists, "Milestone card missing")
+        snapshot("round9-milestones")
+        assertInsideWindow(ms, "Milestone card")
+        let wk = scrollIntoView("alena.weeklyScorecard.card", maxSwipes: 20)
+        XCTAssertTrue(wk.exists, "Weekly scorecard missing")
+        XCTAssertTrue(find("alena.weeklyScorecard.aiSpend", timeout: 4).exists, "AI spend row missing")
+        snapshot("round9-weekly-scorecard")
+        let recap = scrollIntoView("alena.recap.card", maxSwipes: 20)
+        XCTAssertTrue(recap.exists, "Recap card missing")
+        let mask = find("alena.recap.maskToggle", timeout: 4)
+        XCTAssertTrue(mask.exists, "Mask toggle missing")
+        snapshot("round9-recap-masked")
+        XCTAssertTrue(app.staticTexts["$•••"].firstMatch.waitForExistence(timeout: 2), "Recap should be masked by default")
+        if mask.isHittable { mask.tap() }
+        let blotter = scrollIntoView("alena.blotter.view", maxSwipes: 20)
+        XCTAssertTrue(blotter.exists, "Blotter missing")
+        snapshot("round9-blotter")
+        for c in ["all", "trades", "signals", "alerts", "system"] {
+            let pill = find("alena.blotter.filter.\(c)", timeout: 2)
+            XCTAssertTrue(pill.exists, "Blotter filter \(c) missing")
+            if pill.isHittable { pill.tap(); assertAlive() }
+        }
+        assertAlive()
+    }
+
+    func testRound9PreFlightAndWhatIf() throws {
+        openTab("alena.tab.portfolio", "Portfolio")
+        let badge = scrollIntoView("alena.preflight.badge", maxSwipes: 20)
+        XCTAssertTrue(badge.exists, "Pre-flight badge missing")
+        badge.tap()
+        XCTAssertTrue(find("alena.preflight.details", timeout: 3).exists, "Pre-flight checks did not expand")
+        snapshot("round9-preflight")
+        let expand = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "alena.whatif.expand.")).firstMatch
+        if expand.waitForExistence(timeout: 3) && expand.isHittable { expand.tap() }
+        let slider = scrollIntoView("alena.whatif.slider", maxSwipes: 20)
+        XCTAssertTrue(slider.exists, "What-if slider missing")
+        let preset = find("alena.whatif.preset.+1.0", timeout: 3)
+        if preset.isHittable { preset.tap() }
+        XCTAssertTrue(find("alena.whatif.pnl", timeout: 2).exists)
+        snapshot("round9-whatif")
         assertAlive()
     }
 }

@@ -35,6 +35,11 @@ import { DailyBriefs } from "@/components/DailyBriefs";
 import { DailyControlPanel } from "@/components/DailyControlPanel";
 import { AnalyticsBreakdown } from "@/components/AnalyticsBreakdown";
 import { NewsAccuracyPanel } from "@/components/NewsAccuracyPanel";
+import { MultiChartSplitView } from "@/components/MultiChartSplitView";
+import { DeskBlotter } from "@/components/DeskBlotter";
+import { GrowthMilestoneTracker } from "@/components/GrowthMilestoneTracker";
+import { TradeRecapCard } from "@/components/TradeRecapCard";
+import { WeeklyScorecard } from "@/components/WeeklyScorecard";
 import { ago, isVix, type Row } from "@/components/format";
 
 export const dynamic = "force-dynamic";
@@ -95,22 +100,22 @@ async function Sections() {
       <div data-section="focus"><FocusSection items={focusItems} market={plain(market)} catalysts={plain(catalysts)} /></div>
       </div>
       <div data-space="Portfolio">
-      <div data-section="portfolio"><section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /><AnalyticsBreakdown /></section></div>
+      <div data-section="portfolio"><section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /><AnalyticsBreakdown /></section><GrowthMilestoneTracker equity={pf.account?.total_equity ?? null} /><DeskBlotter /></div>
       <div data-section="ladder"><RiskPreservationLadder initialAccount={plain(pf.account)} /></div>
       <div data-section="feed"><TradeFeed trades={plain(pf.trades)} /></div>
       <div data-section="decisions"><DecisionLog initial={plain(pf.decisions ?? [])} /></div>
-      <div data-section="recap"><SessionRecap pf={plain(pf)} openCount={mergePositions(positions,pf.open_positions??[]).length} /></div>
+      <div data-section="recap"><SessionRecap pf={plain(pf)} openCount={mergePositions(positions,pf.open_positions??[]).length} /><TradeRecapCard trades={plain(pf.trades ?? [])} /></div>
       </div>
       <div data-space="Lab">
       <div data-section="payoff"><OptionsPayoffVisualizer initialEquity={pf.account?.total_equity} initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} /></div>
-      <div data-section="scorecard"><StrategyScorecard initial={plain(scorecard)} /></div>
+      <div data-section="scorecard"><WeeklyScorecard /><StrategyScorecard initial={plain(scorecard)} /></div>
       <div data-section="shadow"><ShadowLab history={plain(history as Row[]|null)} board={plain(board.filter((r) => !isVix(r)))} /></div>
       </div>
       <div data-space="Watchlist">
       <div data-section="watchlist"><WatchlistTab rows={plain(orderQuotes(market))} watchlist={watchlist} /></div>
       </div>
       <div data-space="Market">
-      <div data-section="market"><MarketView rows={plain(orderQuotes(market))} watchlist={watchlist} positions={plain(positions)} openPositions={plain(pf.open_positions)} /></div>
+      <div data-section="market"><MarketView rows={plain(orderQuotes(market))} watchlist={watchlist} positions={plain(positions)} openPositions={plain(pf.open_positions)} /><MultiChartSplitView rows={plain(orderQuotes(market))} watchlist={watchlist} vix={(()=>{const v=market.find((r)=>isVix(r));return v?.price!=null?Number(v.price):null})()} /></div>
       <div data-section="news"><section className="card" id="news"><h2>News &amp; catalysts</h2>
         <NewsAccuracyPanel initial={plain(catalysts)} />
         <h3>Event packets</h3>

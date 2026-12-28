@@ -224,3 +224,16 @@ html[data-density="spacious"] .card{padding:16px}
 .tag.ai-ok{color:#22c55e}.tag.ai-low,.tag.ai-stale{color:#f59e0b}.tag.ai-needs_reauth{color:#ef4444}
 .ai-reauth{display:grid;gap:8px;padding:12px;border-radius:10px;border:1px solid rgba(99,102,241,.5)}
 .ai-code{font-size:18px;letter-spacing:2px}
+/* Round 9 */
+.preflight{display:grid;gap:4px}.pf-badge{display:inline-flex;gap:4px;align-items:center;cursor:pointer;background:transparent;padding:2px 8px}.pf-badge i{font-style:normal;font-size:10px}
+.pf-list{list-style:none;margin:0;padding:6px 8px;border:1px solid var(--line);border-radius:8px;display:grid;gap:4px}.pf-list li{display:grid}.amber{color:var(--warn)}
+.whatif{display:grid;gap:4px;border-top:1px solid var(--line);padding-top:6px}.whatif input[type=range]{width:100%;padding:0;accent-color:var(--acc)}
+.phasebar{display:grid;gap:3px;margin:6px 0}.phase-track{display:flex;gap:3px}.phase{position:relative;flex:1;min-width:0;border:1px solid var(--line);border-radius:6px;padding:2px 4px;overflow:hidden;text-align:center}
+.phase small{position:relative;font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.phase.done{opacity:.55}.phase.on{border-color:var(--acc)}.phase.on small{color:var(--fg)}
+.phase u{position:absolute;left:0;top:0;bottom:0;background:var(--acc);opacity:.22;text-decoration:none}
+.split-grid{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}.split-pane{border:1px solid var(--line);border-radius:10px;padding:8px;display:grid;gap:4px}
+.split-tabs{display:none}.em-chip{border-color:#a78bfa;color:#c4b5fd}
+@media (max-width:640px){.split-grid{grid-template-columns:1fr}.split-grid>div:not(.focus){display:none}.split-tabs{display:flex}.phase small{font-size:9px}}
+.rung.next{border-color:var(--acc)}.recap-card{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:4px;max-width:360px;margin:8px 0;background:var(--bg)}
+.cf-drawer{border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;gap:8px;margin:8px 0}.cf-form{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.blotter .ev.sev-success{border-color:var(--ok)}.blotter .ev.sev-warn{border-color:var(--warn)}.blotter .ev.sev-critical{border-color:var(--bad)}

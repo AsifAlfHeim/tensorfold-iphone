@@ -81,6 +81,10 @@ struct OptionsPayoffView: View {
                     HeatmapGrid(map: a.heatmap, spot: s.spot)
                 }
                 GreeksMeterView(title: s.name, underlying: s.underlying, legs: s.legs, dteDays: s.dte, embedded: true)
+                // Round 9: instant what-if underlying move, repriced through the payoff engine.
+                WhatIfSliderView(symbol: s.underlying, underlying: s.spot, quantity: s.contracts, multiplier: 100,
+                                 positionValue: abs(s.netPremium * 100 * s.contracts), accountEquity: equity,
+                                 pnlAtPrice: { s.currentPnL(at: $0) })
                 if isWhatIf { controls(s) }
                 if let hm = houseMoney(s) { HouseMoneyCardView(symbol: s.underlying, base: hm, title: isWhatIf ? "What-If scale-out" : "House-Money Scale-Out") }
             } else {

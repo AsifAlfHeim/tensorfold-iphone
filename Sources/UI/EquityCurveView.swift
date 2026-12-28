@@ -11,6 +11,8 @@ struct EquityCurveView: View {
     @State private var range: EquityRange = .all
     @State private var showMilestones = true
     @State private var scrubbed: PortfolioHistoryPoint?
+    @State private var mode: EquityDisplayMode = .rawEquity
+    @State private var showCashflowSheet = false
 
     var body: some View {
         let h = store.portfolioHistory
@@ -32,7 +34,8 @@ struct EquityCurveView: View {
                 Text(scrubbed.map { $0.recordedAt.formatted(date: .abbreviated, time: .shortened) } ?? range.label)
                     .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
             }
-            chart(h, color)
+            cashflowRow
+            if mode == .tradingReturn { tradingChart() } else { chart(h, color) }
             HStack(spacing: 6) {
                 ForEach(EquityRange.allCases) { r in
                     Button { range = r; scrubbed = nil } label: {
@@ -55,7 +58,70 @@ struct EquityCurveView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.equity")
         .task(id: "\(range.rawValue)|\(store.isDemo)") { await store.loadPortfolioHistory(range: range) }
+        .sheet(isPresented: $showCashflowSheet) { CashflowSheetView().environmentObject(store) }
     }
+
+    /// Round 9: Raw Equity vs Trading Return % toggle, cashflow-adjusted trading P&L and the log-a-cashflow button.
+    private var cashflowRow: some View {
+        let adj = store.cashflowAdjusted
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Picker("Equity mode", selection: $mode) {
+                    ForEach(EquityDisplayMode.allCases) { m in Text(m.label).tag(m) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("alena.equity.modeToggle")
+                Button { showCashflowSheet = true } label: {
+                    Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Alena.cyan).frame(minWidth: 36, minHeight: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Log deposit or withdrawal")
+                .accessibilityIdentifier("alena.equity.addCashflow")
+            }
+            Text("Trading \(alenaMoney(adj.tradingPnlUsd)) (\(Fmt.signedPct(adj.tradingReturnPct))) · net cash \(alenaMoney(adj.netCashflowUsd))")
+                .font(.caption.monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.7)
+                .accessibilityIdentifier("alena.equity.tradingPnl")
+        }
+    }
+
+    @ViewBuilder private func tradingChart() -> some View {
+        let series = store.tradingSeries
+        if series.count < 2 {
+            Text("Trading return needs at least two snapshots.").font(.footnote).foregroundStyle(Alena.textDim).frame(maxWidth: .infinity, minHeight: 80)
+        } else {
+            #if canImport(Charts)
+            let c = pnlColor(series.last?.tradingReturnPct ?? 0)
+            Chart {
+                RuleMark(y: .value("Zero", 0)).foregroundStyle(Alena.hairline)
+                ForEach(series) { p in
+                    LineMark(x: .value("Time", p.at), y: .value("Trading %", p.tradingReturnPct))
+                        .foregroundStyle(c).lineStyle(StrokeStyle(lineWidth: 2)).interpolationMethod(.monotone)
+                }
+                cashflowMarks(series.first?.at, series.last?.at)
+            }
+            .chartXAxis(.hidden)
+            .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) }
+            .frame(height: compact ? 140 : 190)
+            .accessibilityIdentifier("alena.portfolio.equity.tradingChart")
+            #endif
+        }
+    }
+
+    #if canImport(Charts)
+    /// Deposit (green ↑) / withdrawal (amber ↓) separators on the curve.
+    @ChartContentBuilder private func cashflowMarks(_ from: Date?, _ to: Date?) -> some ChartContent {
+        ForEach(store.cashflows.cashflows.filter { f in (from.map { f.occurredAt >= $0 } ?? true) && (to.map { f.occurredAt <= $0 } ?? true) }) { f in
+            RuleMark(x: .value("Cashflow", f.occurredAt))
+                .foregroundStyle((f.flowType == .deposit ? Alena.green : Alena.amber).opacity(0.75))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                .annotation(position: .top, alignment: .center, spacing: 0) {
+                    Text(f.flowType == .deposit ? "↑\(Fmt.currency(f.amount, signed: false, cents: false))" : "↓\(Fmt.currency(f.amount, signed: false, cents: false))")
+                        .font(.system(size: 9, weight: .bold).monospacedDigit())
+                        .foregroundStyle(f.flowType == .deposit ? Alena.green : Alena.amber)
+                }
+        }
+    }
+    #endif
 
     @ViewBuilder private func chart(_ h: PortfolioHistoryResponse, _ color: Color) -> some View {
         if h.points.count < 2 {
@@ -81,6 +147,7 @@ struct EquityCurveView: View {
                             Text(AlenaUIFormat.humanize(m.label)).font(.caption2.weight(.semibold)).foregroundStyle(Alena.amber)
                         }
                 }
+                cashflowMarks(h.points.first?.recordedAt, h.points.last?.recordedAt)
                 if let s = scrubbed {
                     RuleMark(x: .value("Scrub", s.recordedAt)).foregroundStyle(Alena.textMuted)
                     PointMark(x: .value("Scrub", s.recordedAt), y: .value("Equity", s.totalEquity)).foregroundStyle(color)
@@ -108,6 +175,67 @@ struct EquityCurveView: View {
             .accessibilityIdentifier("alena.portfolio.equity.chart")
             #endif
         }
+    }
+}
+
+/// Log a deposit / withdrawal (POST /api/portfolio/cashflows) and review or delete recent ones.
+struct CashflowSheetView: View {
+    @EnvironmentObject private var store: MissionControlStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var type: CashflowType = .deposit
+    @State private var amountText = ""
+    @State private var date = Date()
+    @State private var note = ""
+    @State private var saving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Type", selection: $type) { ForEach(CashflowType.allCases) { Text($0.label).tag($0) } }
+                        .pickerStyle(.segmented).accessibilityIdentifier("alena.cashflow.type")
+                    TextField("Amount (USD)", text: $amountText).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("alena.cashflow.amount")
+                    DatePicker("When", selection: $date).accessibilityIdentifier("alena.cashflow.date")
+                    TextField("Note", text: $note).accessibilityIdentifier("alena.cashflow.note")
+                    if let e = store.cashflowError { Text(e).font(.footnote).foregroundStyle(Alena.red) }
+                }
+                Section("Recent") {
+                    if store.cashflows.cashflows.isEmpty { Text("No cashflows logged").foregroundStyle(Alena.textDim) }
+                    ForEach(store.cashflows.cashflows) { f in
+                        HStack {
+                            Text(f.flowType.label).foregroundStyle(f.flowType == .deposit ? Alena.green : Alena.amber)
+                            Text(f.occurredAt.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(Alena.textDim)
+                            Spacer()
+                            Text(alenaMoney(f.signedAmount)).monospacedDigit()
+                        }
+                        .accessibilityIdentifier("alena.cashflow.row.\(f.id)")
+                    }
+                    .onDelete { idx in
+                        let ids = idx.map { store.cashflows.cashflows[$0].id }
+                        Task { for id in ids { await store.deleteCashflow(id: id) } }
+                    }
+                }
+            }
+            .navigationTitle("Deposit / Withdrawal")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.accessibilityIdentifier("alena.cashflow.close") }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        saving = true
+                        Task {
+                            let ok = await store.addCashflow(amount: Double(amountText.replacingOccurrences(of: ",", with: "")) ?? 0,
+                                                             type: type, occurredAt: date, note: note)
+                            saving = false
+                            if ok { dismiss() }
+                        }
+                    }
+                    .disabled(saving || (Double(amountText) ?? 0) <= 0)
+                    .accessibilityIdentifier("alena.cashflow.save")
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }
 #endif
