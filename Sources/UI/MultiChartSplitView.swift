@@ -10,7 +10,7 @@ struct ExpectedMoveTag: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.up.and.down").font(.caption2.weight(.bold))
-            Text("1σ \(move.label)").font(.caption.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text("Expected move · To close · \(move.label) · 1σ").font(.caption.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
             Text(move.source.tag).font(.system(size: 9, weight: .heavy)).padding(.horizontal, 5).padding(.vertical, 2)
                 .background(Capsule().fill(Alena.violet.opacity(0.2))).fixedSize()
         }
@@ -25,7 +25,9 @@ struct ExpectedMoveTag: View {
 struct MultiChartSplitView: View {
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var layout: LayoutCoordinator
-    @State private var count: SplitChartCount = .two
+    /// Round 10: driven by MarketView's single chart-mode control.
+    var count: SplitChartCount = .two
+    @State private var selected: String?
     @State private var symbols: [String] = SplitChartLayout.defaultSymbols
     @State private var crosshair: Date?
 
@@ -34,16 +36,12 @@ struct MultiChartSplitView: View {
         let shown = Array(symbols.prefix(grid.columns * grid.rows))
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                SectionTitle(text: "Split view", trailing: crosshair.map { "⌖ \($0.formatted(date: .omitted, time: .shortened))" })
-                Picker("Panes", selection: $count) {
-                    ForEach(SplitChartCount.allCases) { c in Text(c.label).tag(c) }
-                }
-                .pickerStyle(.segmented).fixedSize()
-                .accessibilityIdentifier("alena.market.splitView.count")
+                SectionTitle(text: "Split view · 1D · 5m", trailing: crosshair.map { "⌖ \($0.formatted(date: .omitted, time: .shortened))" })
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: grid.columns), spacing: 8) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { i, s in
-                    SplitChartPane(symbol: s, crosshair: $crosshair, height: paneHeight(grid)) { new in symbols[i] = new }
+                    SplitChartPane(symbol: s, crosshair: $crosshair, height: paneHeight(grid), isActive: selected == s) { new in symbols[i] = new }
+                        .simultaneousGesture(TapGesture().onEnded { selected = s })
                 }
             }
         }
@@ -62,6 +60,7 @@ struct SplitChartPane: View {
     let symbol: String
     @Binding var crosshair: Date?
     let height: CGFloat
+    var isActive: Bool = false
     let onPick: (String) -> Void
 
     var body: some View {
@@ -76,6 +75,11 @@ struct SplitChartPane: View {
                     Text(symbol).font(.caption.weight(.heavy)).foregroundStyle(Alena.cyan).frame(minHeight: 28)
                 }
                 .accessibilityIdentifier("alena.market.splitView.pick.\(symbol)")
+                if let pct = MarketCopy.sessionPct(open: bars.first?.open, last: bars.last?.close) {
+                    Text(pct).font(.caption2.monospacedDigit().weight(.bold))
+                        .foregroundStyle((bars.last?.close ?? 0) >= (bars.first?.open ?? 0) ? Alena.green : Alena.red).lineLimit(1)
+                        .accessibilityIdentifier("alena.market.splitView.pct.\(symbol)")
+                }
                 Spacer(minLength: 2)
                 Text(bar.map { Fmt.price($0.close) } ?? "—").font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(Alena.text)
                     .lineLimit(1).accessibilityIdentifier("alena.market.splitView.readout.\(symbol)")
@@ -123,6 +127,8 @@ struct SplitChartPane: View {
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Alena.cardRaised.opacity(0.5)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isActive ? Alena.cyan : Color.clear, lineWidth: 1.5))
+        .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.market.splitView.pane.\(symbol)")
         .task(id: "\(symbol)|\(store.isDemo)") { _ = await store.loadMarketBars(symbol: symbol, range: .oneDay) }

@@ -75,10 +75,12 @@ export function AiFleetPanel({ focusAccount }: { focusAccount?: string | null })
         <b>{data?.best_lane ? data.best_lane.display_name : data ? "No healthy lane" : "Loading…"}</b>
         {data?.best_lane && <small>{data.best_lane.reason}</small>}
       </div>
-      <div className="ai-spend" aria-label="Monthly AI Spend vs. Trading P&L">
-        <div><small>Paid API Burn</small><b>{money(sp?.paid_api_month_usd)}</b></div>
-        <div><small>Flat Subs</small><b>{money(sp?.flat_subs_month_usd)}</b></div>
-        <div><small>Trading P&amp;L</small><b className={(sp?.trading_pnl_month_usd ?? 0) < 0 ? "down" : "up"}>{money(sp?.trading_pnl_month_usd)}</b></div>
+      <div className="ai-spend" aria-label="AI Spend vs. Trading P&L · 30d">
+        <small className="dim" style={{ gridColumn: "1/-1" }}>Reporting period · 30d (shared)</small>
+        <div><small>AI Spend · Paid API · 30d</small><b>{money(sp?.paid_api_month_usd)}</b></div>
+        <div><small>AI Spend · Flat subs · 30d</small><b>{money(sp?.flat_subs_month_usd)}</b></div>
+        <div><small>Trading P&amp;L · 30d</small><b className={(sp?.trading_pnl_month_usd ?? 0) < 0 ? "down" : "up"}>{money(sp?.trading_pnl_month_usd)}</b></div>
+        <div><small>Net After AI · 30d</small><b>{money(sp?.trading_pnl_month_usd == null ? null : Number(sp.trading_pnl_month_usd) - Number(sp?.paid_api_month_usd ?? 0) - Number(sp?.flat_subs_month_usd ?? 0))}</b></div>
         <div><small>DeepSeek Balance</small><b>{money(sp?.deepseek_balance_usd)}</b></div>
       </div>
       <div className="row ai-toolbar">

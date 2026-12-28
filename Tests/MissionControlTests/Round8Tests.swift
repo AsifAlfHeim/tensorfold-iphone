@@ -131,16 +131,22 @@ final class Round8Tests: XCTestCase {
     func testComputeLocalHealthRedPrefersAiThenPortfolio() {
         let h = AiFleetLogic.computeLocalHealth(heartbeats: beats([5, 5, 5]), portfolioSyncedAt: nil,
                                                 aiFleet: DemoRound8.aiFleet(now: now), now: now)
+        // Round 10: Robinhood never synced is trading-critical (red, jumps to Portfolio); AI re-auth is only amber.
         XCTAssertEqual(h.status, .red)
-        XCTAssertEqual(h.jumpTarget?.fleetSegment, .aiFleet)
-        XCTAssertEqual(h.jumpTarget?.accountId, "codex_biz1")
+        XCTAssertEqual(h.jumpTarget?.missionControlTab, .portfolio)
+        XCTAssertEqual(h.pillars[2].status, .amber)
+        let aiOnly = AiFleetLogic.computeLocalHealth(heartbeats: beats([5, 5, 5]), portfolioSyncedAt: now,
+                                                     aiFleet: DemoRound8.aiFleet(now: now), now: now)
+        XCTAssertEqual(aiOnly.status, .amber)
+        XCTAssertEqual(aiOnly.jumpTarget?.fleetSegment, .aiFleet)
+        XCTAssertEqual(aiOnly.jumpTarget?.accountId, "codex_biz1")
         let rh = AiFleetLogic.computeLocalHealth(heartbeats: beats([5, 5, 5]), portfolioSyncedAt: now.addingTimeInterval(-5 * 3600),
                                                  aiFleet: AiFleetResponse(accounts: [acct("claude", pct: 80)]), now: now)
         XCTAssertEqual(rh.status, .red)
         XCTAssertEqual(rh.jumpTarget?.missionControlTab, .portfolio)
         let ds = AiFleetLogic.computeLocalHealth(heartbeats: beats([5, 5, 5]), portfolioSyncedAt: now,
                                                  aiFleet: AiFleetResponse(accounts: [acct("deepseek", bal: 2)]), now: now)
-        XCTAssertEqual(ds.pillars[2].status, .red)
+        XCTAssertEqual(ds.pillars[2].status, .amber)
         XCTAssertEqual(AiFleetLogic.computeLocalHealth(heartbeats: [], portfolioSyncedAt: now, aiFleet: nil, now: now).pillars[0].status, .red)
     }
 
@@ -176,7 +182,7 @@ final class Round8Tests: XCTestCase {
         let after = try await demo.aiFleet()
         XCTAssertEqual(after.account("codex_biz1")?.reauth?.id, r.session?.id)
         let health = try await demo.healthSummary()
-        XCTAssertEqual(health.status, .red)
+        XCTAssertEqual(health.status, .amber)
     }
 
     @MainActor
@@ -186,7 +192,7 @@ final class Round8Tests: XCTestCase {
                                         clock: { self.now }, makeService: { _, _ in demo })
         await store.refresh()
         XCTAssertEqual(store.aiFleet?.accounts.count, 8)
-        XCTAssertEqual(store.healthSummary?.status, .red)
+        XCTAssertEqual(store.healthSummary?.status, .amber)
         XCTAssertEqual(store.fleetSegment, .aiFleet)
         await store.triggerAiFleetSync()
         XCTAssertEqual(store.syncCooldownRemaining, 60)

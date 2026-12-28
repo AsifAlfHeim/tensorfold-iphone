@@ -83,6 +83,11 @@ struct HouseMoneyCardView: View {
                 SectionTitle(text: title, trailing: "\(symbol) · \(quantity) \(unitPlural)")
                 InfoPopoverButton(topicID: "risk_house_money")
             }
+            // Round 10: supporting subtitle so the card's job is clear at a glance.
+            Text(isVerifiedRiskFreeRunner ? "Cost-basis recovery · remaining capital at risk: $0"
+                 : "Cost-basis recovery · remaining capital at risk \(Fmt.money(max(0, totalCostBasis * (1 - progressPct))))")
+                .font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("house-money-subtitle")
             if isVerifiedRiskFreeRunner || isPartialTrim {
                 HStack(spacing: 6) {
                     if isVerifiedRiskFreeRunner { riskFreeBadge }
@@ -93,7 +98,8 @@ struct HouseMoneyCardView: View {
             if let c = calc, quantity >= 2 {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Trim \(c.trimQty) @").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                        Text((contractsTrimmed ?? 0) > 0 ? "Proposed next trim \(c.trimQty) @" : "Proposed trim \(c.trimQty) @")
+                            .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
                         Text(Fmt.price(c.trimTargetPrice))
                             .font(.system(size: 26, weight: .semibold, design: .monospaced).monospacedDigit())
                             .foregroundStyle(c.targetReached ? Alena.green : Alena.text).lineLimit(1).minimumScaleFactor(0.6)
@@ -136,7 +142,7 @@ struct HouseMoneyCardView: View {
                 stat("Entry", Fmt.price(abs(avgEntry)), Alena.text)
                 stat("Mark", Fmt.price(markPrice), markPrice.map { pnlColor($0 - abs(avgEntry)) } ?? Alena.textDim)
                 stat("Runners", "\(calc?.remainingRunners ?? quantity)", Alena.violet)
-                if let t = contractsTrimmed, t > 0 { stat("Trimmed", "\(t)", Alena.amber) }
+                if let t = contractsTrimmed, t > 0 { stat("Executed trim", "\(t)", Alena.amber) }
             }
         }
         .alenaCard(tint: isVerifiedRiskFreeRunner ? Alena.green : (isPartialTrim ? Alena.amber : nil))

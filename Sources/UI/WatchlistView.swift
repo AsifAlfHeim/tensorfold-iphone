@@ -9,7 +9,8 @@ struct AddTickerToggle: View {
     var compactLabel = false
     var body: some View {
         Button { isOpen.toggle() } label: {
-            Label(compactLabel ? "Add" : "Add Ticker", systemImage: isOpen ? "xmark" : "plus")
+            // Round 10: expanded state reads "Cancel" (never "× Add").
+            Label(isOpen ? "Cancel" : (compactLabel ? "Add" : "Add Ticker"), systemImage: isOpen ? "xmark" : "plus")
                 .font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
                 .padding(.horizontal, 12).frame(minHeight: 44)
                 .background(Capsule().stroke(Alena.cyan.opacity(0.6), lineWidth: 1))
@@ -45,7 +46,7 @@ struct AddTickerBar: View {
         if isOpen {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    TextField("Ticker (e.g. NVDA)", text: $text)
+                    TextField("", text: $text, prompt: Text("Ticker (e.g. NVDA)").foregroundColor(Alena.textMuted))
                         #if os(iOS)
                         .textInputAutocapitalization(.characters)
                         .keyboardType(.asciiCapable)
@@ -62,7 +63,7 @@ struct AddTickerBar: View {
                         Text("Add").font(.subheadline.weight(.bold)).foregroundStyle(.black)
                             .padding(.horizontal, 16).frame(minHeight: 44)
                             .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(WatchlistSymbol.normalize(text) == nil ? Alena.cyan.opacity(0.35) : Alena.cyan))
+                                .fill(WatchlistSymbol.normalize(text) == nil ? Alena.cyan.opacity(0.55) : Alena.cyan))
                     }
                     .buttonStyle(.plain)
                     .disabled(WatchlistSymbol.normalize(text) == nil || store.watchlistBusy)
@@ -121,7 +122,13 @@ struct WatchlistView: View {
     var body: some View {
         TabScroll(tab: .watchlist) {
             HStack(spacing: 8) {
-                SectionTitle(text: "Watchlist", trailing: "\(symbols.count) symbols")
+                SectionTitle(text: "Watchlist", trailing: "\(symbols.count) symbols · 1D")
+                Button { withAnimation { ui.watchlistEditing.toggle() } } label: {
+                    Text(ui.watchlistEditing ? "Done" : "Edit").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.cyan)
+                        .padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).fixedSize()
+                .accessibilityIdentifier("alena.watchlist.edit")
                 AddTickerToggle(isOpen: $ui.watchlistAdding, idPrefix: "alena.watchlist", compactLabel: true)
             }.id("title")
             AddTickerBar(isOpen: $ui.watchlistAdding, text: $ui.watchlistNewTicker, idPrefix: "alena.watchlist").id("add")
@@ -131,7 +138,7 @@ struct WatchlistView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(symbols.enumerated()), id: \.element) { idx, sym in
                         if idx > 0 { Rectangle().fill(Alena.hairline).frame(height: 1) }
-                        WatchlistRow(symbol: sym, onOpen: { open(sym) }, onDetail: { route = TickerRoute(sym) })
+                        WatchlistRow(symbol: sym, editing: ui.watchlistEditing, onOpen: { open(sym) }, onDetail: { route = TickerRoute(sym) })
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 2)
@@ -160,9 +167,12 @@ struct WatchlistView: View {
 struct WatchlistRow: View {
     @EnvironmentObject private var store: MissionControlStore
     let symbol: String
+    /// Round 10: remove controls appear only in Edit mode (leading), so price + % pills align on one column.
+    var editing: Bool = false
     let onOpen: () -> Void
     let onDetail: () -> Void
     @State private var showDollar = false
+    @State private var swipe: CGFloat = 0
 
     var body: some View {
         let ind = store.snapshot.indicators.first { $0.symbol.uppercased() == symbol }
@@ -171,6 +181,14 @@ struct WatchlistRow: View {
         let session = MarketSession.at(Date())
         let removable = !store.isCoreSymbol(symbol) && store.watchlist.contains(symbol)
         HStack(spacing: 10) {
+            if editing && removable {
+                Button { Task { await store.removeWatchlistSymbol(symbol) } } label: {
+                    Image(systemName: "minus.circle.fill").foregroundStyle(Alena.red).frame(width: 28, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(symbol)")
+                .accessibilityIdentifier("alena.watchlist.remove.\(symbol)")
+            }
             Button(action: onOpen) {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -200,17 +218,23 @@ struct WatchlistRow: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("alena.watchlist.row.\(symbol)")
             changePill(ind)
-            if removable {
-                Button { Task { await store.removeWatchlistSymbol(symbol) } } label: {
-                    Image(systemName: "minus.circle.fill").foregroundStyle(Alena.textDim).frame(width: 28, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Remove \(symbol)")
-                .accessibilityIdentifier("alena.watchlist.remove.\(symbol)")
-            }
         }
         .frame(minHeight: 52)
-        .contextMenu { Button(action: onDetail) { Label("Open \(symbol) details", systemImage: "info.circle") } }
+        .offset(x: swipe)
+        // Swipe left past 80pt to remove a non-core symbol (rows live in a card VStack, not a List).
+        .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { v in
+            guard removable, abs(v.translation.width) > abs(v.translation.height) else { return }
+            swipe = min(0, max(-100, v.translation.width))
+        }.onEnded { v in
+            if removable && v.translation.width < -80 { Task { await store.removeWatchlistSymbol(symbol) } }
+            withAnimation(.easeOut(duration: 0.2)) { swipe = 0 }
+        })
+        .contextMenu {
+            Button(action: onDetail) { Label("Open \(symbol) details", systemImage: "info.circle") }
+            if removable {
+                Button(role: .destructive) { Task { await store.removeWatchlistSymbol(symbol) } } label: { Label("Remove \(symbol)", systemImage: "trash") }
+            }
+        }
     }
 
     private func changePill(_ ind: MarketIndicators?) -> some View {
@@ -326,7 +350,9 @@ struct HistoryRow: View {
                     .frame(width: 44, height: 18)
                     .accessibilityIdentifier("alena.history.sparkline.\(e.id)")
                 if let p = e.price {
-                    Text(e.assetClass == .crypto ? Fmt.currency(p, signed: false) : Fmt.price(p))
+                    Text(RecentPriceCopy.label(isOptionStrategy: !e.legs.isEmpty, netPrice: p))
+                        .font(.caption2.weight(.semibold)).foregroundStyle(Alena.textDim)
+                    Text(e.assetClass == .crypto ? Fmt.currency(p, signed: false) : Fmt.price(abs(p)))
                         .font(.system(.subheadline, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }

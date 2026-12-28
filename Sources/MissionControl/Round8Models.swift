@@ -679,9 +679,10 @@ public enum AiFleetLogic {
         let eff = accounts.map { ($0, effectiveStatus($0, now: now, thresholds: th)) }
         let ai: HealthPillar
         if let r = eff.first(where: { $0.1 == .needsReauth }) {
-            ai = HealthPillar(id: "ai", name: "AI Accounts", status: .red, detail: "\(r.0.displayName) needs re-auth", tab: "fleet", subtab: "ai-fleet", accountId: r.0.accountId)
+            // Round 10: AI accounts are not trading-critical, so re-auth / low balance is amber, never red.
+            ai = HealthPillar(id: "ai", name: "AI Accounts", status: .amber, detail: "\(r.0.displayName) needs re-auth", tab: "fleet", subtab: "ai-fleet", accountId: r.0.accountId)
         } else if let ds = accounts.first(where: { $0.isDeepseek && ($0.balanceUsd ?? .infinity) < th.deepseekMinUsd }) {
-            ai = HealthPillar(id: "ai", name: "AI Accounts", status: .red, detail: "DeepSeek \(AiFleetFormatting.usd(ds.balanceUsd ?? 0)) left", tab: "fleet", subtab: "ai-fleet", accountId: ds.accountId)
+            ai = HealthPillar(id: "ai", name: "AI Accounts", status: .amber, detail: "DeepSeek \(AiFleetFormatting.usd(ds.balanceUsd ?? 0)) left", tab: "fleet", subtab: "ai-fleet", accountId: ds.accountId)
         } else if let a = eff.first(where: { $0.1 == .low || $0.1 == .stale }) {
             ai = HealthPillar(id: "ai", name: "AI Accounts", status: .amber, detail: "\(a.0.displayName) \(a.1.displayLabel.lowercased())", tab: "fleet", subtab: "ai-fleet", accountId: a.0.accountId)
         } else if accounts.isEmpty {

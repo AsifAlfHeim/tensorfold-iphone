@@ -1,4 +1,5 @@
 "use client";
+import { equityDomain, milestoneStrip } from "@/lib/round10";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { pct, pnlCls, usd, type Row } from "./format";
 
@@ -40,9 +41,8 @@ export function EquityCurve() {
     const tr = view === "trading";
     const val = (p: Row) => Number(tr ? p.trading_return_pct ?? 0 : p.total_equity);
     const vals = pts.map(val);
-    if (!tr) for (const m of milestones) if (miles[m.value]) vals.push(Number(m.value));
-    let lo = Math.min(...vals), hi = Math.max(...vals);
-    const pad = (hi - lo) * 0.08 || Math.max(1, hi * 0.02); lo -= pad; hi += pad;
+    // Auto-scale to observed equity only; milestones render as an off-scale strip instead of flattening the line.
+    const [lo, hi] = equityDomain(vals) ?? [0, 1];
     const iw = W - PAD.l - PAD.r, ih = H - PAD.t - PAD.b;
     const dates=pts.map(p=>Date.parse(p.recorded_at));
     const span=dates[dates.length-1]-dates[0];
@@ -50,7 +50,8 @@ export function EquityCurve() {
     const y = (v: number) => PAD.t + (1 - (v - lo) / (hi - lo)) * ih;
     const d = pts.length === 1 ? `M${PAD.l},${y(vals[0])}L${W - PAD.r},${y(vals[0])}` : pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(val(p)).toFixed(1)}`).join("");
     const at = (iso: string) => { const t = Date.parse(iso), t0 = dates[0], t1 = dates[dates.length - 1]; if (!(t >= t0 && t <= t1) || pts.length < 2) return null; return PAD.l + iw * (span > 0 ? (t - t0) / span : 0.5); };
-    return { x, y, d, iw, val, at };
+    Object.assign(y, { lo, hi });
+    return { x, y: y as typeof y & { lo: number; hi: number }, d, iw, val, at };
   }, [pts, milestones, miles, view]);
   const flows: Row[] = data?.cashflows ?? [];
   const cs: Row | null = data?.cashflow_summary ?? null;
@@ -88,12 +89,13 @@ export function EquityCurve() {
       <CashflowDrawer open={logOpen} onClose={() => setLogOpen(false)} flows={flows} onChange={() => setTick((t) => t + 1)} />
       <div className="pills">{milestones.map((m) => (
         <button key={m.value} className={`pill ${miles[m.value] ? "on" : ""}`} onClick={() => setMiles((s) => ({ ...s, [m.value]: !s[m.value] }))} title={m.risk_label}>{m.label}</button>))}</div>
+      {(()=>{const ms=milestoneStrip(data?.end_equity==null?null:Number(data.end_equity),milestones.map((m)=>Number(m.value)));return ms.next?<div className="chip dim" data-testid="milestone-strip">Next milestone {usd(ms.next).replace(".00","")} · {ms.pct?.toFixed(0)}% there (off-scale)</div>:null})()}
       {err && !pts.length ? <div className="banner">{err}</div> : !pts.length || !geo ? <div className="banner">No equity history yet. It appears after the first Brokerage Manager sync.</div> : (
         <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label="Equity curve"
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
           onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)}>
           <defs><linearGradient id="eqfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity={0.2} /><stop offset="100%" stopColor={color} stopOpacity={0} /></linearGradient></defs>
-          {milestones.filter((m) => miles[m.value]).map((m) => (<g key={m.value}>
+          {milestones.filter((m) => miles[m.value] && view === "raw" && m.value >= geo.y.lo && m.value <= geo.y.hi).map((m) => (<g key={m.value}>
             <line x1={PAD.l} x2={W - PAD.r} y1={geo.y(m.value)} y2={geo.y(m.value)} stroke="#fbbf24" strokeDasharray="5 4" opacity={0.8} />
             <text x={W - PAD.r + 4} y={geo.y(m.value) + 3} fill="#fbbf24" fontSize={10}>{usd(m.value).replace(".00", "")}</text></g>))}
           {flows.map((c) => { const xx = geo.at(c.occurred_at); if (xx == null) return null; const w = c.flow_type === "withdrawal";

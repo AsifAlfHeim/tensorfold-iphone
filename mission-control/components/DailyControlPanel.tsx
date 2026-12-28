@@ -1,4 +1,5 @@
 "use client";
+import { RISK_PREF_NOTE } from "@/lib/round10";
 import { useState } from "react";
 import type { Control, RiskPref } from "@/lib/control";
 
@@ -35,6 +36,7 @@ export function DailyControlPanel({ initial }: { initial: Control | null }) {
             onClick={() => void send({ paused_new_entries: !paused })}><i /></button>
         </div>
         <div className="ctl-row"><span><b>Daily Risk Preference</b><small>Sizing bias for today&apos;s plan</small></span>
+          <small className="dim" data-testid="risk-pref-note">{RISK_PREF_NOTE}</small>
           <div className="dial" role="radiogroup" aria-label="Daily risk preference">{PREFS.map(([k, l]) => (
             <button key={k} role="radio" aria-checked={pref === k} className={`${k} ${pref === k ? "on" : ""}`} disabled={busy}
               onClick={() => pref !== k && void send({ risk_preference: k })}>{l}</button>))}</div>

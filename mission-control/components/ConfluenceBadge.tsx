@@ -1,4 +1,5 @@
 "use client";
+import { confidenceLabel, CONFIDENCE_DEFINITION } from "@/lib/round10";
 import { formatLabel } from "./format";
 import { InfoPopover } from "./PlaybookGuide";
 import { indicatorId } from "./playbookData";
@@ -26,9 +27,9 @@ export function ConfluenceBadge({ input, align = "left" }: { input: ConfluenceIn
   const col = gradeColor(r.grade);
   return (
     <span ref={ref} style={{ position: "relative", display: "inline-flex" }}>
-      <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen((v) => !v); }} aria-expanded={open} title="Setup confluence score"
+      <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen((v) => !v); }} aria-expanded={open} title={CONFIDENCE_DEFINITION}
         style={{ ...pillStyle(col), cursor: "pointer", fontVariantNumeric: "tabular-nums" }}>
-        <b>{r.grade}</b> {Math.round(r.score)}<span style={{ color: stCol(r.bias), fontSize: 10 }}>{r.bias === "bullish" ? "▲" : r.bias === "bearish" ? "▼" : "•"}</span></button>
+        <b>{confidenceLabel(r.score)}</b><span style={{ color: C.dim }}>&nbsp;· {r.grade}&nbsp;</span><span style={{ color: stCol(r.bias), fontSize: 10 }}>{r.bias === "bullish" ? "▲" : r.bias === "bearish" ? "▼" : "•"}</span></button>
       <InfoPopover topicId="confluence"/>{open && (<div role="dialog" aria-label="Confluence breakdown" style={{ position: "fixed", top: "50%", left:"50%", transform:"translate(-50%,-50%)", maxHeight:"80dvh",overflowY:"auto",zIndex: 40, width:"min(340px,92vw)", padding: 10, borderRadius: 10,
         background: C.card, border: `1px solid ${C.line}`, boxShadow: "0 10px 30px rgba(0,0,0,.5)", display: "grid", gap: 6, textAlign: "left" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>

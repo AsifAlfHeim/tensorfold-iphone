@@ -1,4 +1,5 @@
 "use client";
+import { priceLabels, expectedMoveLabel } from "@/lib/round10";
 import { metric } from "./format";
 import { InfoPopover } from "./PlaybookGuide";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -11,7 +12,7 @@ import { formatExpectedMove, type ExpectedMove } from "@/lib/expectedMove";
 type Bar = { ts: string; open: number; high: number; low: number; close: number; volume: number; vwap: number | null; ema9: number | null; ema20: number | null; rsi14: number | null; session?: "pre" | "regular" | "post" | "overnight" };
 type Payload = { symbol: string; range: string; timeframe: string; source: string; bars: Bar[]; stats: Row; overlays: Row; currentSession?: string; extendedHours?: Row };
 const RANGES = [["1d", "1D"], ["5d", "5D"], ["1m", "1M"]] as const;
-const OVERLAYS = [["vwap", "VWAP"], ["ema9", "EMA 9"], ["ema20", "EMA 20"], ["orb", "ORB Band"], ["sr", "S/R Levels"], ["pos", "Position"], ["lower", "Volume / RSI"]] as const;
+const OVERLAYS = [["vwap", "VWAP"], ["ema9", "EMA 9"], ["ema20", "EMA 20"], ["orb", "ORB Band"], ["sr", "S/R Levels"], ["em", "Expected Move"], ["alerts", "Alerts"], ["pos", "Position"], ["lower", "Volume / RSI"]] as const;
 type OKey = (typeof OVERLAYS)[number][0];
 const COL = { vwap: "#a78bfa", ema9: "#fbbf24", ema20: "#60a5fa", up: "#34d399", down: "#f87171" };
 const H = 260, LH = 90, PAD = { l: 8, r: 92, t: 10, b: 18 };
@@ -60,7 +61,7 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest, e
   const [payload, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
-  const [on, setOn] = useState<Record<OKey, boolean>>({ vwap: true, ema9: true, ema20: false, orb: true, sr: true, pos: true, lower: true });
+  const [on, setOn] = useState<Record<OKey, boolean>>({ vwap: true, ema9: false, ema20: false, orb: false, sr: false, em: false, alerts: false, pos: true, lower: true });
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const alertsApi = usePriceAlerts(symbol,!replayDate);
@@ -185,10 +186,11 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest, e
             {data?.extendedHours?.extendedChangePct != null && !replayDate && <span className={`chgpill mc-ext ${pnlCls(data.extendedHours.extendedChangePct) || "flat"}`}>{data.currentSession === "overnight" ? "OVN" : data.currentSession === "pre" ? "PRE" : "AH"} {pct(data.extendedHours.extendedChangePct)}</span>}
             <span className="dim"> {hb ? tsFmt(hb.ts, daily) + (daily ? "" : " ET") : replayDate?replayDate:range === "1d" ? "Today" : range === "5d" ? "Past 5 days" : "Past month"}</span></div>
         </div>
-        {em && <span className="chip em-chip" title={`Daily 1σ expected move · source ${em.source}`}>EM {formatExpectedMove(em)} · {em.source}</span>}
+        {priceLabels(st.price, last?.close).length > 1 && <span className="chip dim">{priceLabels(st.price, last?.close).map((p) => `${p.label} ${n(p.value)}`).join(" · ")}</span>}
+        {em && <span className="chip em-chip" title={`1σ expected move to close · ${formatExpectedMove(em)}`}>{expectedMoveLabel(em)}</span>}
         {replayDate ? <span className="chip acc">Trade Replay · {replayDate} · 5m</span> : <div className="seg compact">{RANGES.map(([k, l]) => <button key={k} className={k === range ? "on" : ""} onClick={() => setRange(k)}>{l}</button>)}</div>}
       </div>
-      <div className="pills">{OVERLAYS.map(([k, l]) => {
+      <div className="pills" aria-label="Layers"><span className="dim small">Layers</span>{OVERLAYS.map(([k, l]) => {
         const disabled = k === "pos" && !ov.position;
         return <span key={k} style={{display:"inline-flex",alignItems:"center"}}><button className={`pill ${on[k] && !disabled ? "on" : ""}`} disabled={disabled} title={disabled ? "No open position on this symbol" : l}
           onClick={() => setOn((s) => ({ ...s, [k]: !s[k] }))}>
@@ -218,9 +220,9 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest, e
             <text x={W - PAD.r + 4} y={geo.y(t) + 3} fill="#9999a4" fontSize={10}>{n(t)}</text></g>)}
           {on.orb && ov.orb_high != null && ov.orb_low != null && (
             <rect x={PAD.l} width={geo.iw} y={geo.y(Math.min(geo.hi, ov.orb_high))} height={Math.max(0, geo.y(Math.max(geo.lo, ov.orb_low)) - geo.y(Math.min(geo.hi, ov.orb_high)))} fill="#60a5fa" opacity={0.08} />)}
-          {em && geo && (() => { const yu = geo.y(Math.min(em.upper, geo.hi)), yl = geo.y(Math.max(em.lower, geo.lo)); return <g pointerEvents="none"><rect x={PAD.l} width={W - PAD.l - PAD.r} y={yu} height={Math.max(0, yl - yu)} fill="#a78bfa" opacity={0.06} /></g>; })()}
-          {em && hLine(em.upper, "#c4b5fd", "+1σ", "3 3")}
-          {em && hLine(em.lower, "#c4b5fd", "-1σ", "3 3")}
+          {em && on.em && geo && (() => { const yu = geo.y(Math.min(em.upper, geo.hi)), yl = geo.y(Math.max(em.lower, geo.lo)); return <g pointerEvents="none"><rect x={PAD.l} width={W - PAD.l - PAD.r} y={yu} height={Math.max(0, yl - yu)} fill="#a78bfa" opacity={0.06} /></g>; })()}
+          {em && on.em && hLine(em.upper, "#c4b5fd", "+1σ", "3 3")}
+          {em && on.em && hLine(em.lower, "#c4b5fd", "-1σ", "3 3")}
           {on.orb && hLine(ov.orb_high, "#60a5fa", "ORB H", "2 3")}
           {on.orb && hLine(ov.orb_low, "#60a5fa", "ORB L", "2 3")}
           {on.sr && (ov.support ?? []).map((v: number, i: number) => hLine(v, COL.up, `S${i + 1}`, "1 3"))}
@@ -233,7 +235,7 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest, e
           {on.vwap && <path d={geo.line((b) => b.vwap)} fill="none" stroke={COL.vwap} strokeWidth={1.2} />}
           {on.ema9 && <path d={geo.line((b) => b.ema9)} fill="none" stroke={COL.ema9} strokeWidth={1.1} />}
           {on.ema20 && <path d={geo.line((b) => b.ema20)} fill="none" stroke={COL.ema20} strokeWidth={1.1} />}
-          {activeAlerts.map((a) => alertLine(Number(a.target_price), a.id, "🔔"))}
+          {on.alerts && activeAlerts.map((a) => alertLine(Number(a.target_price), a.id, "🔔"))}
           {pending != null && alertLine(pending, "pending", "+", 0.6)}
           {marksOn && marks.map((m) => {
             const c = MK[m.kind].color, cx = geo.x(m.i), cy = geo.y(m.price), act = m.id === mSel;

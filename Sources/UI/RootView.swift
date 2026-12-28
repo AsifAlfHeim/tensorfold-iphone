@@ -153,6 +153,7 @@ struct RootView: View {
                     SettingsGearButton()
                 }
                 .padding(.bottom, 6)
+                DataIdentityPill(isDemo: store.isDemo, lastUpdate: store.lastQuoteAt).padding(.bottom, 6)
                 HStack(spacing: 6) {
                     RefreshButton(showsLabel: true)
                     GuideHeaderButton()
@@ -255,15 +256,17 @@ struct HeaderBar: View {
         let roomy = layout.windowWidth >= 600
         HStack(spacing: roomy ? 8 : 6) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(AlenaBrand.name).font(.system(size: narrow ? 10 : 11, weight: .semibold)).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
+                Text(AlenaBrand.name).font(.system(size: narrow ? 10 : 11, weight: .semibold)).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.55)
                     .accessibilityIdentifier("alena.brand")
                 Text(tab.title).font(.system(size: narrow ? 24 : 26, weight: .semibold, design: .rounded)).foregroundStyle(Alena.text)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .layoutPriority(2)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(3)
                     .accessibilityIdentifier("alena.header.title")
             }
             .layoutPriority(2)
-            SessionPill(isDemo: store.isDemo, lastUpdate: store.lastQuoteAt, compact: !roomy).layoutPriority(1)
+            DataIdentityPill(isDemo: store.isDemo, lastUpdate: store.lastQuoteAt, compact: narrow, concise: !roomy).layoutPriority(1)
+            if roomy { SessionPill(isDemo: store.isDemo, lastUpdate: store.lastQuoteAt, compact: true) }
             Spacer(minLength: 2)
             SystemHealthDotView(store: store) { target in
                 layout.select(target.missionControlTab)
@@ -308,7 +311,7 @@ struct TelemetryStrip: View {
             item("Open P&L", pnl.map(Fmt.money) ?? "—", pnl.map(pnlColor) ?? Alena.textDim)
             item("Updated", store.snapshot.fetchedAt == .distantPast ? "—" : store.snapshot.fetchedAt.shortClock, Alena.textMuted)
             Spacer(minLength: 0)
-            Badge(text: store.isDemo ? "Demo" : "Live", color: store.isDemo ? Alena.amber : Alena.green)
+            DataIdentityPill(isDemo: store.isDemo, lastUpdate: store.lastQuoteAt)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .background(Alena.card)
@@ -330,7 +333,7 @@ struct LeaderChip: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Leader").font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim)
             Text(leader?.displayName ?? "None").font(.subheadline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(leader == nil ? Alena.red : Alena.green)
-            Text(store.isDemo ? "Demo data" : "Live").font(.caption2).foregroundStyle(Alena.textMuted)
+            DataIdentityPill(isDemo: store.isDemo, lastUpdate: store.lastQuoteAt, compact: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

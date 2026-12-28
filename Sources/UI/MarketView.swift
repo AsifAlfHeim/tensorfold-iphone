@@ -7,7 +7,8 @@ struct MarketView: View {
     /// refreshes and posture swaps never reset it.
     @EnvironmentObject private var ui: UIState
     @State private var route: TickerRoute?
-    @State private var showSplit = false
+    /// Round 10: ONE chart-mode control (1-up | 2-up | 4-up); 1-up = the single interactive chart.
+    @State private var splitCount: SplitChartCount = .one
 
     /// Core (SPY, QQQ, VIX) first, then watchlist customs, then anything else the market feed returned.
     private var symbols: [String] {
@@ -29,18 +30,16 @@ struct MarketView: View {
         OptionStrategyView.merge(positions: store.snapshot.positions, open: store.portfolio.openPositions)
     }
 
-    /// Round 9: opens the 2 / 4-up synced split chart grid (single-pane toggle back).
+    /// Round 10: unified chart-mode segmented control (no competing "Single chart" button).
     private var splitToggle: some View {
-        HStack {
-            Button { withAnimation(.easeInOut(duration: 0.2)) { showSplit.toggle() } } label: {
-                Label(showSplit ? "Single chart" : "Split view", systemImage: showSplit ? "rectangle" : "rectangle.split.2x2")
-                    .font(.caption.weight(.bold)).foregroundStyle(showSplit ? Color.black : Alena.cyan)
-                    .padding(.horizontal, 12).frame(minHeight: 34)
-                    .background(Capsule().fill(showSplit ? Alena.cyan : Alena.cardRaised))
+        HStack(spacing: 8) {
+            Picker("Chart mode", selection: $splitCount.animation(.easeInOut(duration: 0.2))) {
+                ForEach(SplitChartCount.allCases) { c in Text(c.label).tag(c) }
             }
-            .buttonStyle(.plain)
+            .pickerStyle(.segmented).fixedSize()
             .accessibilityIdentifier("alena.market.splitViewToggle")
             Spacer(minLength: 0)
+            DemoTag(isDemo: store.isDemo)
         }
     }
 
@@ -49,15 +48,17 @@ struct MarketView: View {
             MarketInternalsStripView(compact: layout.posture == .compact).id("internals")
             tickerBar.id("picker")
             splitToggle.id("splitToggle")
-            if showSplit { MultiChartSplitView().id("splitView") }
+            if splitCount != .one { MultiChartSplitView(count: splitCount).id("splitView") }
             if let i = selected {
                 headerCard(i).id("header")
                 HStack(spacing: 8) { OptionsChainLauncher(symbol: i.symbol); Spacer(minLength: 0); AmbientOpenButton() }.id("optionsChain")
                 MarketChartView(symbol: i.symbol, compact: layout.posture == .tabletop || layout.posture == .compact).id("chart-\(i.symbol)")
                 AdaptiveGrid {
                     vwap(i); orb(i); ema(i); rvol(i); atr(i)
-                    dayRange(i); volume(i); rsi(i); macd(i); trend(i); levels(i)
+                    dayRange(i); volume(i); rsi(i); macd(i); trend(i)
                 }.id("indicators")
+                // Round 10: standalone Key Levels card spans the full width instead of a lone half-width cell.
+                levels(i).id("keyLevels")
             } else if let s = selectedSymbol {
                 // Round 7: any custom ticker still gets a live price, its own chart and its options chain; the
                 // watcher's indicator grid simply joins once it publishes this symbol.
@@ -70,14 +71,13 @@ struct MarketView: View {
             }
             CatalystCalendarView(limit: layout.posture == .compact ? 4 : 6).id("catalystCalendar")
             optionsSection.id("options")
-            SectionTitle(text: "Positions", trailing: "read-only").id("positions-title")
+            SectionTitle(text: MarketCopy.allPositionsHeading, trailing: "read-only").id("positions-title")
             let equities = store.snapshot.positions.filter { !$0.isOption }
             if equities.isEmpty {
                 EmptyState(icon: "eye", title: "No open positions").id("positions-empty")
             } else {
-                AdaptiveGrid(columns: layout.posture == .landscape ? 2 : nil) {
-                    ForEach(equities) { PositionCard(position: $0) }
-                }.id("positions")
+                AdaptivePairGrid(items: equities, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { PositionCard(position: $0) }
+                    .id("positions")
             }
         }
         .tickerDetailSheet($route)
@@ -289,10 +289,8 @@ struct MarketView: View {
         let forSel = all.filter { $0.underlying.uppercased() == sel }
         let shown = forSel.isEmpty ? all : forSel
         if !all.isEmpty {
-            SectionTitle(text: forSel.isEmpty ? "Active options" : "\(sel ?? "") options", trailing: "\(shown.count) active")
-            AdaptiveGrid(columns: layout.posture == .landscape ? 2 : nil) {
-                ForEach(shown) { OptionStrategyCard(strategy: $0) }
-            }
+            SectionTitle(text: forSel.isEmpty ? "All open options" : MarketCopy.optionsHeading(symbol: sel ?? ""), trailing: "\(shown.count) active")
+            AdaptivePairGrid(items: shown, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { OptionStrategyCard(strategy: $0) }
         }
     }
 }

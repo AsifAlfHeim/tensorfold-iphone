@@ -17,21 +17,58 @@ struct PortfolioView: View {
         let scaleOuts = positions.filter { p in
             p.side == .long && (p.houseMoney() != nil || p.scaledOut == true || p.initialCostRecovered == true)
         }
-        TabScroll(tab: .portfolio) {
-            // Round 7: user-ordered, user-hideable sections (Settings > Dashboard Sections).
-            ForEach(store.displayPreferences.visibleSections) { sec in
-                section(sec, hub: hub, equities: equities, options: options, hasExposure: hasExposure, scaleOuts: scaleOuts)
+        let pane = layout.nav.portfolioPane
+        VStack(spacing: 0) {
+            // Round 10: Live | Analytics | Journal pinned above scroll so switching never requires scrolling back up.
+            // Selection lives in LayoutCoordinator.nav (persisted, above posture switch) so Duo fold/rotation preserves it.
+            paneSwitcher(pane)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
+                .id("portfolioPanes")
+            TabScroll(tab: .portfolio) {
+                // Round 7: user-ordered, user-hideable sections (Settings > Dashboard Sections), filtered per sub-view.
+                ForEach(store.displayPreferences.visibleSections.filter { $0.portfolioPanes.contains(pane) }) { sec in
+                    section(sec, pane: pane, hub: hub, equities: equities, options: options, hasExposure: hasExposure, scaleOuts: scaleOuts)
+                }
             }
         }
     }
 
+    private func paneSwitcher(_ pane: PortfolioPane) -> some View {
+        HStack(spacing: 6) {
+            ForEach(PortfolioPane.allCases) { p in
+                Button { layout.nav.portfolioPane = p } label: {
+                    Text(p.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        .foregroundStyle(pane == p ? Color.black : Alena.text)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(pane == p ? Alena.cyan : Alena.cardRaised))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(p.title) portfolio view")
+                .accessibilityAddTraits(pane == p ? .isSelected : [])
+                .accessibilityIdentifier(p.accessibilityID)
+            }
+        }
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Alena.card))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("portfolio.subtabs")
+    }
+
     @ViewBuilder
-    private func section(_ sec: DashboardSectionID, hub: PortfolioHub, equities: [PositionMonitor], options: [OptionStrategyView],
+    private func section(_ sec: DashboardSectionID, pane: PortfolioPane, hub: PortfolioHub, equities: [PositionMonitor], options: [OptionStrategyView],
                          hasExposure: Bool, scaleOuts: [PositionMonitor]) -> some View {
         switch sec {
         case .workGlance:
             // 3-Second Work Glance hero: Balance + Open P&L + Daily Risk Remaining + 3:20 PM ET Hard-Flat countdown.
             workGlanceHero(hub: hub, equities: equities, options: options, hasExposure: hasExposure).id("workGlance")
+            // Round 10: ONE authoritative daily risk display (25% floor + 0DTE-only closeout).
+            if let account = hub.account {
+                AuthoritativeRiskView(account: account, options: options, stressLossUSD: hasExposure ? openStressLoss(equities: equities, options: options) : nil)
+                    .id("authoritativeRisk")
+            }
         case .liveRisk:
             // Live positions & risk bar: includes ALL open positions (options, spreads, and equities).
             liveRiskBar(equities: equities, options: options, hub: hub).id("live")
@@ -52,56 +89,28 @@ struct PortfolioView: View {
             if !options.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionTitle(text: "Options & strategies", trailing: "\(options.count) active")
-                    AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
-                        ForEach(options) { OptionStrategyCard(strategy: $0) }
-                    }
+                    AdaptivePairGrid(items: options, columns: min(layout.posture.columns, 2)) { OptionStrategyCard(strategy: $0) }
                 }
                 .accessibilityIdentifier("alena.portfolio.options").id("options")
 
-                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
-                    ForEach(options) { o in GreeksMeterView(title: o.strategyName, underlying: o.underlying, legs: o.legs, dteDays: o.dte.map(Double.init)) }
+                AdaptivePairGrid(items: options, columns: min(layout.posture.columns, 2)) { o in
+                    GreeksMeterView(title: o.strategyName, underlying: o.underlying, legs: o.legs, dteDays: o.dte.map(Double.init))
                 }.id("greeks")
             }
         case .houseMoney:
             if !scaleOuts.isEmpty {
-                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
-                    ForEach(scaleOuts) { p in
-                        if let hm = p.houseMoney() {
-                            HouseMoneyCardView(symbol: p.symbol, base: hm)
-                        } else {
-                            HouseMoneyCardView(symbol: p.symbol, runnerPosition: p)
-                        }
+                AdaptivePairGrid(items: scaleOuts, columns: min(layout.posture.columns, 2)) { p in
+                    if let hm = p.houseMoney() {
+                        HouseMoneyCardView(symbol: p.symbol, base: hm)
+                    } else {
+                        HouseMoneyCardView(symbol: p.symbol, runnerPosition: p)
                     }
                 }.id("houseMoney")
             }
         case .account:
             if hub.isLive, let account = hub.account {
-                if let ladder = store.preservationLadder { RiskPreservationLadderView(state: ladder).id("ladder") }
-                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
-                    accountCard(account)
-                    if let risk = hub.risk { riskCard(risk) }
-                }.id("overview")
-                EquityCurveView(compact: layout.posture == .tabletop || layout.posture == .compact).id("equity")
-                // Round 9: milestones/HWM, Sunday scorecard, shareable recap and the desk blotter.
-                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
-                    GrowthMilestoneView()
-                    WeeklyScorecardView()
-                }.id("round9Growth")
-                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
-                    TradeRecapCardView()
-                    DeskBlotterView(limit: layout.posture == .compact ? 6 : 10)
-                }.id("round9Recap")
-                sessionRecap(hub: hub, hasExposure: hasExposure).id("recap")
-                tradeFeed(hub.trades).id("trades")
-                DecisionLogView().id("decisions")
-                AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
-                    strategyCatalog(hub.strategies)
-                    strategyStats(hub.trades)
-                    if let rvs = hub.realVsShadow { realVsShadowCard(rvs) }
-                }.id("strategies")
-                StrategyScorecardView().id("strategyScorecard")
-                AnalyticsBreakdownView().id("analytics")
-                scorecard(hub.predictionScorecard).id("scorecard")
+                if pane == .analytics { analyticsPane(hub: hub, account: account) }
+                else { journalPane(hub: hub, hasExposure: hasExposure) }
             } else {
                 awaitingSync.id("awaiting")
             }
@@ -110,6 +119,57 @@ struct PortfolioView: View {
         case .dailyControl: DailyControlPanelView().id("dailyControl")
         case .briefs: DailyBriefsView().id("dailyBriefs")
         }
+    }
+
+    // MARK: Analytics & Journal sub-views
+
+    @ViewBuilder
+    private func analyticsPane(hub: PortfolioHub, account: PortfolioAccount) -> some View {
+        let cols = min(layout.posture.columns, 2)
+        EquityCurveView(compact: layout.posture == .tabletop || layout.posture == .compact).id("equity")
+        AdaptiveGrid(columns: cols) {
+            accountCard(account)
+            if let risk = hub.risk { riskCard(risk) }
+        }.id("overview")
+        if let ladder = store.preservationLadder { RiskPreservationLadderView(state: ladder).id("ladder") }
+        Group {
+            if cols > 1 {
+                HStack(alignment: .top, spacing: 12) {
+                    GrowthMilestoneView()
+                    WeeklyScorecardView()
+                }
+            } else {
+                GrowthMilestoneView()
+                WeeklyScorecardView()
+            }
+        }.id("round9Growth")
+        AnalyticsBreakdownView().id("analytics")
+        scorecard(hub.predictionScorecard).id("scorecard")
+    }
+
+    @ViewBuilder
+    private func journalPane(hub: PortfolioHub, hasExposure: Bool) -> some View {
+        // Desk Blotter is always full width (never squeezed beside the recap).
+        DeskBlotterView(limit: layout.posture == .compact ? 6 : 10).id("blotter")
+        TradeRecapCardView().id("round9Recap")
+        sessionRecap(hub: hub, hasExposure: hasExposure).id("recap")
+        // Trade lifecycle & decisions: one row per trade (feed + reasoning + feedback), decisions log beneath.
+        tradeFeed(hub.trades).id("trades")
+        DecisionLogView().id("decisions")
+        StrategyScorecardView().id("strategyScorecard")
+        let rvs = hub.realVsShadow
+        AdaptivePairGrid(items: Array(0..<(rvs == nil ? 2 : 3)), columns: min(layout.posture.columns, 2)) { i in
+            switch i {
+            case 0: strategyStats(hub.trades)
+            case 1: strategyCatalog(hub.strategies)
+            default: if let rvs { realVsShadowCard(rvs) }
+            }
+        }.id("strategies")
+    }
+
+    /// Worst-case open-position stress loss: equity risk to stop + option max loss. Separate from realized daily loss.
+    private func openStressLoss(equities: [PositionMonitor], options: [OptionStrategyView]) -> Double {
+        equities.reduce(0) { $0 + $1.initialRiskUSD } + options.reduce(0) { $0 + AlenaUIFormat.optionMaxRisk($1) }
     }
 
     // MARK: 3-Second Work Glance Hero
@@ -137,8 +197,8 @@ struct PortfolioView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 SectionTitle(text: "Work glance")
-                InfoPopoverButton(topicID: "risk_daily_loss_cap")
-                InfoPopoverButton(topicID: "risk_hard_flat")
+                InfoPopoverButton(topicID: "risk_daily_loss_cap", label: "Risk rules")
+                    .accessibilityLabel("Help: 25% daily loss limit and 0DTE closeout")
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 glanceTile(
@@ -152,46 +212,19 @@ struct PortfolioView: View {
                     label: "Daily Risk Left",
                     value: riskRemaining.map(Self.usd) ?? "—",
                     sub: risk.map { r in
-                        r.lossCapBreached ? "LOSS CAP HIT" : r.tradesBadgeText
+                        r.lossCapBreached ? "LOSS CAP HIT" : TradeCountCopy.text(count: r.dailyTradesCount)
                     } ?? "Syncing limits",
                     color: riskColor
                 )
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    let st = FlatCloseoutClock.status(at: ctx.date)
-                    let urgent: Bool = {
-                        switch st {
-                        case .countingDown(let r): return r < 15 * 60 && hasExposure
-                        case .flatWindow: return hasExposure
-                        case .marketClosed: return false
-                        }
-                    }()
-                    let c: Color = {
-                        switch st {
-                        case .countingDown(let r): return r < 15 * 60 ? (hasExposure ? Alena.red : Alena.amber) : Alena.cyan
-                        case .flatWindow: return hasExposure ? Alena.red : Alena.green
-                        case .marketClosed: return Alena.textMuted
-                        }
-                    }()
-                    let val: String = {
-                        switch st {
-                        case .countingDown(let r): return FlatCloseoutClock.countdown(r)
-                        case .flatWindow: return hasExposure ? "FLAT NOW" : "FLAT ✓"
-                        case .marketClosed: return "Closed"
-                        }
-                    }()
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Time to Flat").font(.caption2.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).lineLimit(1)
-                        Text(val)
-                            .font(.system(size: 20, weight: .bold, design: .monospaced).monospacedDigit())
-                            .foregroundStyle(c).lineLimit(1).minimumScaleFactor(0.6)
-                        Text(urgent ? "Close open positions" : "Hard-flat deadline")
-                            .font(.caption2.monospacedDigit()).foregroundStyle(urgent ? Alena.red : Alena.textMuted).lineLimit(1)
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, minHeight: Self.glanceTileHeight, maxHeight: Self.glanceTileHeight, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(urgent ? Alena.red.opacity(0.16) : Alena.cardRaised))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(urgent ? Alena.red.opacity(0.7) : Color.clear, lineWidth: 1))
-                }
+                // Round 10: the countdown lives only in the authoritative risk display (one clock source).
+                let floor = hub.account.map { a in DailyRiskDisplay(dayStartEquity: a.totalEquity - a.dayRealizedPnL - a.dayUnrealizedPnL,
+                                                                    netPnLUSD: a.dayRealizedPnL + a.dayUnrealizedPnL) }
+                glanceTile(
+                    label: "To Floor",
+                    value: floor.map { DailyRiskDisplay.usd($0.distanceToFloorUSD) } ?? "—",
+                    sub: floor.map { "Floor \(DailyRiskDisplay.usd($0.hardFloorUSD))" } ?? "Syncing limits",
+                    color: floor.map { $0.breached ? Alena.red : ($0.usedFraction >= 0.75 ? Alena.amber : Alena.green) } ?? Alena.textDim
+                )
                 glanceTile(
                     label: "Balance",
                     value: hub.account.map { Self.usd($0.totalEquity) } ?? "—",
@@ -230,9 +263,7 @@ struct PortfolioView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 SectionTitle(text: "Open positions & risk", trailing: hasOpen ? "\(totalCount) open" : nil)
-                InfoPopoverButton(topicID: "risk_max_per_trade")
             }
-            CloseoutBanner(hasOpenPositions: hasOpen)
             if !hasOpen {
                 Text("Flat: no open positions.").font(.footnote).foregroundStyle(Alena.textDim)
                     .accessibilityIdentifier("alena.portfolio.flat")
@@ -247,16 +278,7 @@ struct PortfolioView: View {
                     }
                 }
                 if !equities.isEmpty {
-                    AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
-                        ForEach(equities) { LivePositionRow(position: $0) }
-                    }
-                }
-                if let r = hub.risk, r.maxRiskPerTradeUSD > 0 {
-                    let equityRisk = equities.reduce(0) { $0 + $1.initialRiskUSD }
-                    let optionRisk = options.reduce(0) { $0 + AlenaUIFormat.optionMaxRisk($1) }
-                    let openRisk = equityRisk + optionRisk
-                    meter("Open risk vs \(Self.pct(r.maxRiskPerTradePct)) max", "\(Self.usd(openRisk)) / \(Self.usd(r.maxRiskPerTradeUSD))",
-                          openRisk / r.maxRiskPerTradeUSD, openRisk > r.maxRiskPerTradeUSD ? Alena.red : (openRisk / r.maxRiskPerTradeUSD > 0.8 ? Alena.amber : Alena.green))
+                    AdaptivePairGrid(items: equities, columns: min(layout.posture.columns, 2)) { LivePositionRow(position: $0, overnightEligible: true) }
                 }
             }
         }
@@ -278,10 +300,10 @@ struct PortfolioView: View {
                 AlenaFlowLayout(spacing: 6) {
                     switch status {
                     case .countingDown: Badge(text: flat ? "Flat" : "In trade", color: flat ? Alena.green : Alena.cyan)
-                    case .flatWindow, .marketClosed: Badge(text: flat ? "Flat by 3:20 PM ET ✓" : "Not flat after 3:20 PM ET", color: flat ? Alena.green : Alena.red, filled: !flat)
+                    case .flatWindow, .marketClosed: Badge(text: flat ? "0DTE flat by 3:20 PM ET ✓" : "Open after 3:20 PM ET · check 0DTE", color: flat ? Alena.green : Alena.red, filled: !flat)
                     }
                     if let r = hub.risk {
-                        Badge(text: r.tradesBadgeText, color: r.tradesExhausted ? Alena.amber : Alena.cyan)
+                        Badge(text: r.noDailyTradeCap ? TradeCountCopy.text(count: r.dailyTradesCount) : r.tradesBadgeText, color: r.tradesExhausted ? Alena.amber : Alena.cyan)
                         Badge(text: r.lossCapBreached ? "Loss cap hit" : "Loss cap OK", color: r.lossCapBreached ? Alena.red : Alena.green)
                     }
                 }
@@ -290,9 +312,12 @@ struct PortfolioView: View {
                 meter("Daily loss-cap headroom (\(Self.pct(r.dailyLossCapPct)))",
                       "\(Self.usd(max(0, r.dailyLossCapUSD - r.dailyDrawdownUSD))) left", 1 - r.dailyLossUsedPct / 100,
                       r.lossCapBreached ? Alena.red : (r.dailyLossUsedPct >= 75 ? Alena.amber : Alena.green))
-                meter(r.noDailyTradeCap ? "Trades today" : "Trade-count headroom", r.noDailyTradeCap ? "\(r.dailyTradesCount) · No daily cap" : "\(max(0, r.dailyTradesLimit - r.dailyTradesCount)) left",
-                      r.dailyTradesLimit > 0 ? 1 - Double(r.dailyTradesCount) / Double(r.dailyTradesLimit) : 0,
-                      r.tradesExhausted ? Alena.red : Alena.cyan)
+                if r.noDailyTradeCap {
+                    MetricRow(label: TradeCountCopy.text(count: r.dailyTradesCount), value: "")
+                } else {
+                    meter("Trade-count headroom", "\(max(0, r.dailyTradesLimit - r.dailyTradesCount)) left",
+                          1 - Double(r.dailyTradesCount) / Double(r.dailyTradesLimit), r.tradesExhausted ? Alena.red : Alena.cyan)
+                }
                 let l = r.preservationLadder
                 Text("Preservation ladder: \(Self.usd(l.currentEquity)) → $1,000 → $5,000")
                     .font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
@@ -317,7 +342,7 @@ struct PortfolioView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(AlenaUIFormat.humanize(s.strategy)).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.8)
-                        Text("\(s.closed) closed · \(s.winRatePct.map { "\(Self.pct($0.rounded())) win" } ?? "win rate —")")
+                        Text(StrategySampleCopy.text(closed: s.closed, winRatePct: s.winRatePct))
                             .font(.caption.monospacedDigit()).foregroundStyle(Alena.textMuted)
                     }
                     Spacer(minLength: 8)
@@ -352,7 +377,10 @@ struct PortfolioView: View {
 
     private func accountCard(_ a: PortfolioAccount) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(text: "Account \(a.maskedDisplay)", trailing: a.updatedAt?.shortClock)
+            HStack(spacing: 6) {
+                SectionTitle(text: "Account \(a.maskedDisplay)", trailing: a.updatedAt?.shortClock)
+                DemoTag(isDemo: store.isDemo)
+            }
             Text(Self.usd(a.totalEquity)).font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.6)
             MetricRow(label: "Cash", value: Self.usd(a.cash))
@@ -380,9 +408,12 @@ struct PortfolioView: View {
             meter("Daily loss cap \(Self.pct(r.dailyLossCapPct))",
                   "\(Self.usd(r.dailyDrawdownUSD)) / \(Self.usd(r.dailyLossCapUSD))", r.dailyLossUsedPct / 100,
                   r.lossCapBreached ? Alena.red : (r.dailyLossUsedPct >= 75 ? Alena.amber : Alena.green))
-            meter("Trades today", r.noDailyTradeCap ? "\(r.dailyTradesCount) · No daily cap" : "\(r.dailyTradesCount)/\(r.dailyTradesLimit)",
-                  r.dailyTradesLimit > 0 ? Double(r.dailyTradesCount) / Double(r.dailyTradesLimit) : 1,
-                  r.tradesExhausted ? Alena.red : Alena.cyan)
+            if r.noDailyTradeCap {
+                MetricRow(label: TradeCountCopy.text(count: r.dailyTradesCount), value: "")
+            } else {
+                meter("Trades today", "\(r.dailyTradesCount)/\(r.dailyTradesLimit)", Double(r.dailyTradesCount) / Double(r.dailyTradesLimit),
+                      r.tradesExhausted ? Alena.red : Alena.cyan)
+            }
             Rectangle().fill(Alena.hairline).frame(height: 1)
             HStack {
                 Text("Preservation ladder").font(.caption).foregroundStyle(Alena.textMuted)
@@ -404,9 +435,10 @@ struct PortfolioView: View {
         let filter = TradeFeed.Filter(rawValue: ui.tradeFilter.rawValue) ?? .all
         let strategies = TradeFeed.strategies(all)
         let strategy = ui.tradeStrategy.flatMap { strategies.contains($0) ? $0 : nil }
-        let trades = TradeFeed.filtered(all, filter, strategy: strategy)
+        // Round 10: one lifecycle row per trade id (no duplicate rows for the same trade).
+        let trades = TradeLifecycle.group(trades: TradeFeed.filtered(all, filter, strategy: strategy)).compactMap(\.trade)
         return VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "Brokerage Manager trade & decision feed", trailing: "\(trades.count)")
+            SectionTitle(text: "Trade lifecycle & decisions", trailing: "\(trades.count) trades")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(TradeFeedFilter.allCases) { f in
@@ -638,22 +670,33 @@ struct CloseoutBanner: View {
 /// One live position: entry vs last, unrealized $/%, stop→target progress, house-money scale-out marker.
 struct LivePositionRow: View {
     let position: PositionMonitor
+    /// Round 10: non-0DTE swings may hold past the close.
+    var overnightEligible: Bool = false
     var body: some View {
         let p = position
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+            // Row 1: ticker + dollar P&L + % — never wraps or truncates.
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(p.symbol).font(.headline).foregroundStyle(Alena.text)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: false).layoutPriority(2)
+                Spacer(minLength: 6)
+                Text(p.lastIsLive ? Fmt.money(p.unrealizedPnL) : "—")
+                    .font(.system(.headline, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(p.lastIsLive ? pnlColor(p.unrealizedPnL) : Alena.textDim)
+                    .lineLimit(1).minimumScaleFactor(0.85).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
+                Text(p.unrealizedPct.map { String(format: "%+.2f%%", $0) } ?? "—")
+                    .font(.system(.caption, design: .monospaced).monospacedDigit())
+                    .foregroundStyle(p.unrealizedPct.map(pnlColor) ?? Alena.textDim)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: false)
+            }
+            // Row 2: direction / shares + compact status pills.
+            HStack(spacing: 6) {
                 Badge(text: p.side.rawValue, color: p.side == .long ? Alena.green : Alena.red)
+                Text("\(p.quantity == p.quantity.rounded() ? String(Int(p.quantity)) : String(format: "%.2f", p.quantity)) sh")
+                    .font(.caption.monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1)
                 if p.isHouseMoney { Badge(text: "House money", color: Alena.green, filled: true) }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text(p.lastIsLive ? Fmt.money(p.unrealizedPnL) : "—")
-                        .font(.system(.headline, design: .monospaced).monospacedDigit())
-                        .foregroundStyle(p.lastIsLive ? pnlColor(p.unrealizedPnL) : Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(p.unrealizedPct.map { String(format: "%+.2f%%", $0) } ?? "—")
-                        .font(.system(.caption, design: .monospaced).monospacedDigit())
-                        .foregroundStyle(p.unrealizedPct.map(pnlColor) ?? Alena.textDim)
-                }
+                if overnightEligible { Badge(text: ZeroDTECloseout.overnightEligible, color: Alena.textMuted) }
+                Spacer(minLength: 0)
             }
             HStack {
                 Text("Entry \(Fmt.price(p.entry))")

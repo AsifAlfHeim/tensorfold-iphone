@@ -50,10 +50,10 @@ struct AiFleetView: View {
 
     private func spendStrip(_ s: AiSpendSummary) -> some View {
         HStack(spacing: 8) {
-            cell("AI Spend (mo)", AiFleetFormatting.usd(s.totalAiMonthUsd), Alena.text)
-            cell("Trading P&L", s.tradingPnlMonthUsd.map(AiFleetFormatting.usd) ?? "—",
+            cell("AI Spend · Monthly", AiFleetFormatting.usd(s.totalAiMonthUsd), Alena.text)
+            cell("Trading P&L · Monthly", s.tradingPnlMonthUsd.map(AiFleetFormatting.usd) ?? "—",
                  (s.tradingPnlMonthUsd ?? 0) >= 0 ? Alena.green : Alena.red)
-            cell("Net after AI", s.netAfterAiUsd.map(AiFleetFormatting.usd) ?? "—",
+            cell("Net after AI · Monthly", s.netAfterAiUsd.map(AiFleetFormatting.usd) ?? "—",
                  (s.netAfterAiUsd ?? 0) >= 0 ? Alena.green : Alena.red)
         }
         .alenaCard()

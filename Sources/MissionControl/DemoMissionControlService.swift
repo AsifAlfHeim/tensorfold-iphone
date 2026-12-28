@@ -189,11 +189,11 @@ public struct DemoMissionControlService: MissionControlService {
         let now = clock()
         let account = PortfolioAccount(accountMask: "0642", totalEquity: 742.18, cash: 312.40, buyingPower: 312.40,
                                        dayRealizedPnL: 38.50, dayUnrealizedPnL: -12.25, openPositionsCount: 1,
-                                       dailyTradesCount: 1, dailyTradesLimit: 2, updatedAt: now.addingTimeInterval(-40))
+                                       dailyTradesCount: 1, dailyTradesLimit: 0, updatedAt: now.addingTimeInterval(-40))
         let capUSD = (account.totalEquity * 0.25 * 100).rounded() / 100
         let risk = PortfolioRiskMeters(maxRiskPerTradePct: 25, maxRiskPerTradeUSD: (account.totalEquity * 25).rounded() / 100,
                                        dailyLossCapPct: 25, dailyLossCapUSD: capUSD, dailyDrawdownUSD: 0, dailyLossUsedPct: 0,
-                                       dailyTradesCount: 1, dailyTradesLimit: 2, preservationLadder: .from(equity: account.totalEquity))
+                                       dailyTradesCount: 1, dailyTradesLimit: 0, preservationLadder: .from(equity: account.totalEquity))
         return PortfolioHub(
             synced: true, account: account, risk: risk,
             trades: Self.demoTradesWithThoughts([

@@ -64,9 +64,9 @@ extension DemoMissionControlService {
             DailyBrief(id: "demo-pre-\(d)", date: d, type: .preMarket, title: "Pre-Market Game Plan", regime: regime,
                        summary: "Futures modestly bid after a quiet overnight. VIX \(String(format: "%.1f", vix)) keeps us in standard sizing; favor ORB + VWAP continuation on SPY/QQQ, fade only at key levels.",
                        bullets: ["8:30 AM ET jobless claims: consensus 225K", "NVDA supplier checks strong into the open",
-                                 "Holiday-thin liquidity: expect wider spreads after 2 PM", "Flat by 3:20 PM ET, max 2 trades"],
+                                 "Holiday-thin liquidity: expect wider spreads after 2 PM", "0DTE flat by 3:20 PM ET · 25% daily equity-loss limit"],
                        focusSymbols: ["SPY", "QQQ", "NVDA"],
-                       metrics: ["vix": .number(vix), "es_overnight_pct": .number(0.32), "bias": .string("Bullish"), "max_trades": .number(2)],
+                       metrics: ["vix": .number(vix), "es_overnight_pct": .number(0.32), "bias": .string("Bullish")],
                        source: "demo", createdAt: today, updatedAt: today)
         }
         func post(_ d: String, pnl: Double) -> DailyBrief {

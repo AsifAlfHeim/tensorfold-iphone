@@ -22,11 +22,11 @@ final class PortfolioDec28Tests: XCTestCase {
     func testLimit20UsesCompactBadgeAndIsNotExhausted() {
         let s = PreservationLadderState.compute(equity: 245.04, dailyLossUSD: 8.5, tradesCount: 1, tradesLimit: 20)
         XCTAssertTrue(s.noDailyTradeCap)
-        XCTAssertEqual(s.tradesBadgeText, "1 trade today · No daily cap")
+        XCTAssertEqual(s.tradesBadgeText, "Trades today: 1")
         XCTAssertFalse(s.tradesExhausted)
         let zero = PreservationLadderState.compute(equity: 245, dailyLossUSD: 0, tradesCount: 0, tradesLimit: 0)
         XCTAssertTrue(zero.noDailyTradeCap)
-        XCTAssertEqual(zero.tradesBadgeText, "0 trades today · No daily cap")
+        XCTAssertEqual(zero.tradesBadgeText, "Trades today: 0")
         let small = PreservationLadderState.compute(equity: 245, dailyLossUSD: 0, tradesCount: 2, tradesLimit: 2)
         XCTAssertFalse(small.noDailyTradeCap)
         XCTAssertTrue(small.tradesExhausted)

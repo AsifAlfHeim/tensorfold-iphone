@@ -170,7 +170,7 @@ struct NewsAccuracyPill: View {
         HStack(spacing: 3) {
             Text(w).font(.caption2.weight(.bold)).foregroundStyle(Alena.textDim)
             Text(n > 0 ? v : AlenaFormatting.missing).font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit()).foregroundStyle(n > 0 ? Alena.green : Alena.textDim)
-            if n > 0 { Text("(\(n))").font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim) }
+            Text("hit · n=\(n)").font(.caption2.monospacedDigit()).foregroundStyle(Alena.textMuted)
         }
         .lineLimit(1).fixedSize()
     }
@@ -191,6 +191,7 @@ struct NewsOutcomeBadges: View {
     private func badge(_ w: String, _ o: NewsOutcome?, _ move: Double?) -> some View {
         let o = o ?? .pending
         let c: Color = o == .hit ? Alena.green : (o == .miss ? Alena.red : Alena.textMuted)
-        return Badge(text: "\(w) \(AlenaFormatting.humanizeLabel(o.rawValue))\(move.map { String(format: " %+.2f%%", $0) } ?? "")", color: c)
+        // Round 10: label the % convention explicitly — it is the underlying's move over the window.
+        return Badge(text: "\(AlenaFormatting.humanizeLabel(o.rawValue)) · \(NewsHitCopy.text(windowMinutes: w == "15m" ? 15 : 60, movePct: move, samples: nil))", color: c)
     }
 }

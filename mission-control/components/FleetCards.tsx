@@ -44,7 +44,7 @@ export function MachineCards({ beats, states }: { beats: Row[]; states: Record<s
               </div>
               <div className="chips">
                 {THERMAL.includes(th) && <span className={`chip th-${th}`}>Thermal {th}</span>}
-                {b.gaming_mode && <span className="chip warn">GAMING.flag</span>}
+                {b.gaming_mode && st !== "gaming" && <span className="chip warn">Paused (gaming)</span>}
                 <span className="chip dim">Seen {ago(b.last_seen)}</span>
               </div>
             </>)}

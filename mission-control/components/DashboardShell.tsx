@@ -14,6 +14,7 @@ import { DisplayPrefs, SectionLayoutStyle, useUiPrefs } from "./DisplayPrefs";
 import { diffTradeEvents } from "@/lib/round7";
 import { playChime } from "@/lib/tradeChimes";
 import { CORE_SYMBOLS } from "@/lib/watchlist";
+import { dataModeBadge, dataModeOf, tradesTodayLabel, PORTFOLIO_VIEWS, PORTFOLIO_VIEW_KEY, parsePortfolioView, viewForSection, type PortfolioView } from "@/lib/round10";
 
 export const AMBIENT_EVENT = "alena:ambient";
 
@@ -21,7 +22,7 @@ const tabs = {
   Trade:["positions","briefs","control","focus"],
   Watchlist:["watchlist","history"],
   Market:["market","split","chain","news"],
-  Portfolio:["portfolio","milestones","blotter","analytics","ladder","feed","decisions","recap"],
+  Portfolio:["pf-live","portfolio","milestones","blotter","analytics","ladder","feed","decisions","recap"],
   Lab:["payoff","weekly","scorecard","shadow"],
   Fleet:["fleet"]
 };
@@ -44,16 +45,17 @@ function Glance({account,risk,tools}:{account:Row|null;risk:Row|null;tools?:Reac
   const critical=used!=null&&used>=85;
   const stale=risk?.stale || (now&&session?.phase==="counting"&&account?.updated_at&&now.getTime()-Date.parse(account.updated_at)>300000);
   const unavailable=stale||risk?.available===false||!risk;
-  const slots=unavailable?null:risk?.daily_trades?.remaining;
+  const trades=unavailable?null:risk?.daily_trades?.count;
+  const mode=dataModeBadge(dataModeOf(account),account?.updated_at,now?.getTime()??Date.now());
   const pnl=stale||risk?.missing_fields?.includes("day_unrealized_pnl")?null:account?.day_unrealized_pnl;
   return <>
-    <div className="brand-bar"><span className="brand"><img src="/icon.png" alt="" width={28} height={28}/><strong>Alena</strong></span><SessionPill/><span className="brand-sp"/>{tools}<ThemeSelector/></div>
+    <div className="brand-bar"><span className="brand"><img src="/icon.png" alt="" width={28} height={28}/><strong>Alena</strong></span><span className={`mode-badge ${mode.cls}`} data-testid="data-mode" aria-label={`Data mode ${mode.text}`}>{mode.text}</span><SessionPill/><span className="brand-sp"/>{tools}<ThemeSelector/></div>
     <div className="glance-title"><strong>Work Glance</strong><small>{account?.updated_at?(stale?"Stale · ":"As of ")+new Date(account.updated_at).toLocaleString("en-US",{timeZone:"America/New_York",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" ET":"No sync time"}</small><PlaybookGuideModal label="Playbook ?"/></div>
     <div className="glance">
       <div><small>Account equity</small><b>{usd(account?.total_equity)}</b></div>
       <div><small>Open P&amp;L</small><b className={pnlCls(pnl)}>{usd(pnl)}</b></div>
-      <div className={unavailable?"amber":critical?"down":Number(used)>=70?"amber":""}><small>Daily risk remaining <InfoPopover topicId="daily"/></small><b>{usd(unavailable?null:remaining)} <em>{used==null||unavailable?"":Math.max(0,100-used).toFixed(0)+"%"}</em></b><small>{unavailable?"Risk unavailable":`${cap?.pct??24}% cap · ${slots??"—"} ${slots===1?"trade":"trades"} left`}</small></div>
-      <div><small>Hard flat <InfoPopover topicId="flat"/></small><b className={time==="Be flat"?"down":""}>{time}</b><small>{session?.cutoff??"3:20 PM ET"}</small></div>
+      <div className={unavailable?"amber":critical?"down":Number(used)>=70?"amber":""}><small>Daily risk remaining <InfoPopover topicId="daily"/></small><b>{usd(unavailable?null:remaining)} <em>{used==null||unavailable?"":Math.max(0,100-used).toFixed(0)+"%"}</em></b><small>{unavailable?"Risk unavailable":`${cap?.pct??25}% daily equity cap · ${trades==null?"Trades today: —":tradesTodayLabel(trades)}`}</small></div>
+      <div><small>0DTE Closeout <InfoPopover topicId="flat"/></small><b className={time==="Be flat"?"down":""}>{time}</b><small>0DTE only · {session?.cutoff??"3:20 PM ET"} · swings overnight eligible</small></div>
     </div>
     <SessionPhaseBar/>
     {!unavailable&&critical&&<div role="alert" className="risk-alert">{cap.breached?"Daily cap breached · No new entries":"Critical · "+used.toFixed(0)+"% of daily loss cap used"}</div>}
@@ -92,6 +94,9 @@ export function DashboardShell({account,risk,children}:{account:Row|null;risk:Ro
     return()=>{live=false;clearInterval(id)};
   },[prefs.chimes]);
   const [active,setActive]=useState<Tab>("Trade");
+  const [pfView,setPfViewState]=useState<PortfolioView>("live");
+  const setPfView=(v:PortfolioView)=>{setPfViewState(v);try{localStorage.setItem(PORTFOLIO_VIEW_KEY,v)}catch{}};
+  useEffect(()=>{try{const q=new URLSearchParams(location.search).get("view");setPfViewState(parsePortfolioView(q??localStorage.getItem(PORTFOLIO_VIEW_KEY)))}catch{}},[]);
   const header=useRef<HTMLElement>(null);
   useEffect(()=>{
     const timer=setInterval(()=>{if(!document.hidden)router.refresh()},30000);
@@ -100,6 +105,7 @@ export function DashboardShell({account,risk,children}:{account:Row|null;risk:Ro
     const navigate=()=>{
       const id=location.hash.slice(1);
       setActive(names.find(t=>tabs[t].includes(id))??"Trade");
+      const pv=viewForSection(id);if(pv){setPfViewState(pv);try{localStorage.setItem(PORTFOLIO_VIEW_KEY,pv)}catch{}}
       if(id)requestAnimationFrame(()=>document.getElementById(id)?.scrollIntoView());
     };
     const preview=()=>{location.hash="payoff";navigate()};
@@ -133,6 +139,8 @@ export function DashboardShell({account,risk,children}:{account:Row|null;risk:Ro
     </header>
     <CommandSearch open={searchOpen} onClose={()=>setSearchOpen(false)} watched={watched}/>
     <AmbientMode open={ambient!=null} initial={ambient??"SPY"} onClose={()=>setAmbient(null)} symbols={watched} account={account}/>
-    <div className="workspace-content" data-active={active}>{children}</div>
+    <div className="workspace-content" data-active={active} data-pfview={pfView}>
+      {active==="Portfolio"&&<div className="seg pf-views" role="tablist" aria-label="Portfolio views">{PORTFOLIO_VIEWS.map(v=><button key={v} type="button" role="tab" aria-selected={pfView===v} className={pfView===v?"on":""} onClick={()=>setPfView(v)}>{v[0].toUpperCase()+v.slice(1)}</button>)}</div>}
+      {children}</div>
   </>;
 }

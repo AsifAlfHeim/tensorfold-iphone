@@ -22,7 +22,9 @@ struct MarketChartView: View {
     let symbol: String
     var compact: Bool = false
     @State private var range: ChartRange = .oneDay
-    @State private var overlays: Set<ChartOverlay> = [.vwap, .ema9, .orb, .position]
+    /// Round 10: uncluttered default (Price + VWAP + active position Entry/Stop/Target). ORB / EMAs / S/R sit behind Layers.
+    @State private var overlays: Set<ChartOverlay> = [.vwap, .position]
+    @State private var showLayers = false
     @State private var showSubPane = true
     @State private var scrubbed: MarketBar?
     /// Round 7: true once a load for the current symbol/range has failed (shows Retry instead of an endless spinner).
@@ -58,8 +60,20 @@ struct MarketChartView: View {
             if range == .oneDay { TradeMarkerStrip(markers: markers, show: $showMarkers, selected: $selectedMarker) }
             if let em = expectedMove { ExpectedMoveTag(move: em) }
             chartArea
-            rangePills
-            overlayChips
+            HStack(spacing: 8) {
+                rangePills
+                Button { withAnimation(.easeInOut(duration: 0.15)) { showLayers.toggle() } } label: {
+                    Label("Layers", systemImage: "square.3.layers.3d").font(.caption.weight(.semibold))
+                        .foregroundStyle(showLayers ? Color.black : Alena.text)
+                        .padding(.horizontal, 10).frame(minHeight: 32)
+                        .background(Capsule().fill(showLayers ? Alena.cyan : Alena.cardRaised))
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).fixedSize()
+                .accessibilityLabel("Chart layers, \(overlays.count) on")
+                .accessibilityIdentifier("alena.market.layers")
+            }
+            if showLayers { overlayChips }
             if let d = data { statStrip(d) }
             PriceAlertsSection(symbol: symbol, levels: alertLevels, current: data?.bars.last?.close)
         }
@@ -153,10 +167,19 @@ struct MarketChartView: View {
                 Spacer(minLength: 0)
             }
             if let b = bar {
-                Text(scrubbed == nil ? "Latest · \(AlenaUIFormat.etTime(b.ts))" : AlenaUIFormat.etTime(b.ts))
-                    .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
-                Text("O \(Fmt.price(b.open))  H \(Fmt.price(b.high))  L \(Fmt.price(b.low))  C \(Fmt.price(b.close))")
-                    .font(.system(.caption2, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.6)
+                let quote = d?.stats.price
+                if scrubbed == nil, MarketCopy.needsDualPriceLabels(quote: quote, lastClose: b.close), let q = quote {
+                    Text("Last candle close \(Fmt.price(b.close)) · \(AlenaUIFormat.etTime(b.ts))  ·  Last quote \(Fmt.price(q))")
+                        .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
+                        .accessibilityIdentifier("alena.market.chart.priceLabels")
+                } else {
+                    Text(scrubbed == nil ? "Last candle close · \(AlenaUIFormat.etTime(b.ts))" : AlenaUIFormat.etTime(b.ts))
+                        .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                }
+                if scrubbed != nil {
+                    Text("O \(Fmt.price(b.open))  H \(Fmt.price(b.high))  L \(Fmt.price(b.low))  C \(Fmt.price(b.close))")
+                        .font(.system(.caption2, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.6)
+                }
                 Text("VWAP \(Fmt.price(b.vwap))  EMA9 \(Fmt.price(b.ema9))  EMA20 \(Fmt.price(b.ema20))  RSI \(Fmt.number(b.rsi14))")
                     .font(.system(.caption2, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.6)
                     .accessibilityIdentifier("alena.market.chart.readout")

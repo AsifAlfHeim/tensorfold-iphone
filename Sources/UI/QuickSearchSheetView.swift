@@ -39,7 +39,12 @@ struct QuickSearchSheetView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 10) {
-                TextField("Ticker or contract (NVDA, BTC-USD, SPY250117C600)", text: $ui.quickSearchText)
+                HStack(spacing: 6) {
+                    Text("Ticker or option contract").font(.caption).foregroundStyle(Alena.textMuted)
+                    Spacer(minLength: 0)
+                    DemoTag(isDemo: store.isDemo)
+                }
+                TextField("", text: $ui.quickSearchText, prompt: Text("Search ticker").foregroundColor(Alena.textMuted))
                     #if os(iOS)
                     .textInputAutocapitalization(.characters)
                     .keyboardType(.asciiCapable)
@@ -50,6 +55,8 @@ struct QuickSearchSheetView: View {
                     .onSubmit { if let r = results.first { jump(r) } }
                     .alenaField()
                     .accessibilityIdentifier("alena.quickSearch.field")
+                Text("e.g. NVDA, BTC-USD or SPY250117C600").font(.caption2).foregroundStyle(Alena.textDim)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(results) { r in
@@ -78,31 +85,44 @@ struct QuickSearchSheetView: View {
         .task { await store.loadSparklines(for: results.map(\.base)) }
     }
 
+    /// Round 10: tap the row to open the chart; one concise trailing Pin; Payoff lives in the context menu
+    /// (and as a secondary action only for option contracts).
     private func row(_ r: SymbolSearchResult) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(r.symbol).font(.system(size: 16, weight: .semibold, design: .monospaced)).foregroundStyle(Alena.text)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                Badge(text: r.kind.rawValue.capitalized, color: r.kind == .option ? Alena.violet : Alena.textMuted)
-                Spacer(minLength: 4)
-                InlineSparklineView(points: store.sparkline(r.base)?.points ?? []).frame(width: 48, height: 18)
-                Text(Fmt.price(store.quotePrice(r.base))).font(.system(.subheadline, design: .monospaced).monospacedDigit())
-                    .foregroundStyle(Alena.text).lineLimit(1).fixedSize()
+        HStack(spacing: 8) {
+            Button { jump(r) } label: {
+                HStack(spacing: 8) {
+                    Text(r.symbol).font(.system(size: 16, weight: .semibold, design: .monospaced)).foregroundStyle(Alena.text)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Badge(text: r.kind.rawValue.capitalized, color: r.kind == .option ? Alena.violet : Alena.textMuted)
+                    Spacer(minLength: 4)
+                    InlineSparklineView(points: store.sparkline(r.base)?.points ?? []).frame(width: 48, height: 18)
+                    Text(Fmt.price(store.quotePrice(r.base))).font(.system(.subheadline, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(Alena.text).lineLimit(1).fixedSize()
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
-            HStack(spacing: 6) {
-                action("Chart", "chart.xyaxis.line", "alena.quickSearch.jump.\(r.symbol)") { jump(r) }
-                action("Pin", "pin.fill", "alena.quickSearch.pin.\(r.symbol)") {
-                    Task { await store.addWatchlistSymbol(r.base); ui.toast("Pinned \(r.base)") }
-                }
-                action("Payoff", "function", "alena.quickSearch.payoff.\(r.symbol)") {
-                    ui.showQuickSearch = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { ui.payoffPreviewSymbol = r.base }
-                }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(r.symbol) chart")
+            .accessibilityIdentifier("alena.quickSearch.jump.\(r.symbol)")
+            if r.kind == .option {
+                action("Payoff", "function", "alena.quickSearch.payoff.\(r.symbol)") { openPayoff(r) }
+            }
+            action("Pin", "pin.fill", "alena.quickSearch.pin.\(r.symbol)") {
+                Task { await store.addWatchlistSymbol(r.base); ui.toast("Pinned \(r.base)") }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 4)
+        .contextMenu {
+            Button { jump(r) } label: { Label("Open chart", systemImage: "chart.xyaxis.line") }
+            Button { openPayoff(r) } label: { Label("Preview in Payoff Lab", systemImage: "function") }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.quickSearch.result.\(r.symbol)")
+    }
+
+    private func openPayoff(_ r: SymbolSearchResult) {
+        ui.showQuickSearch = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { ui.payoffPreviewSymbol = r.base }
     }
 
     private func action(_ title: String, _ icon: String, _ id: String, _ run: @escaping () -> Void) -> some View {

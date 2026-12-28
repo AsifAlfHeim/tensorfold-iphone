@@ -96,6 +96,7 @@ struct AmbientDeskView: View {
             Text("Ambient Desk").font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
                 .lineLimit(1).minimumScaleFactor(0.8)
             SessionPill(isDemo: store.isDemo, lastUpdate: store.lastQuoteAt, compact: layout.isCompactHeader)
+            DataIdentityPill(isDemo: store.isDemo, lastUpdate: store.lastQuoteAt, compact: true)
             Spacer(minLength: 4)
             Button { ui.showAmbient = false } label: {
                 Image(systemName: "xmark").font(.headline).foregroundStyle(Alena.text)

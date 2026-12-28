@@ -14,9 +14,10 @@ import { PreFlightBadge } from "./PreFlightBadge";
 import { WhatIfSlider } from "./WhatIfSlider";
 import { HouseMoneyTracker, houseMoneyEligible } from "./HouseMoneyTracker";
 import { n, pct, pnlCls, usd, type Row } from "./format";
+import { tradesTodayLabel, zeroDteCloseout } from "@/lib/round10";
 
 /** Live Open Positions & Risk Bar, polling /api/positions + /api/portfolio + /api/market (session cookie auth). */
-export function PositionsRisk({ initialPositions, initialMarket, initialRisk, initialOpenPositions = [], lastClose={}, initialUnderlyingQuotes = {}, initialAccount = null }: { initialPositions: Row[]; initialMarket: Row[]; initialRisk: Row | null; initialOpenPositions?: Row[];lastClose?:Record<string,{price:number;ts:string}>; initialUnderlyingQuotes?: Record<string,Row>; initialAccount?: Row | null }) {
+export function PositionsRisk({ initialPositions, initialMarket, initialRisk, initialOpenPositions = [], lastClose={}, initialUnderlyingQuotes = {}, initialAccount = null, sectionId = "positions" }: { sectionId?: string; initialPositions: Row[]; initialMarket: Row[]; initialRisk: Row | null; initialOpenPositions?: Row[];lastClose?:Record<string,{price:number;ts:string}>; initialUnderlyingQuotes?: Record<string,Row>; initialAccount?: Row | null }) {
   const [positions, setPositions] = useState(initialPositions);
   const [market, setMarket] = useState(initialMarket);
   const [risk, setRisk] = useState(initialRisk);
@@ -56,20 +57,22 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
   const cd = now ? flatCloseoutCountdown(now) : null;
   const equities:Row[] = mergePositions(positions,openPositions).filter((p) => !isOptionPosition(p));
   const options = activeOptionStrategies(positions, openPositions);
+  const zd = now ? zeroDteCloseout(mergePositions(positions,openPositions) as never[], now) : null; void cd;
   return (
-    <section className="card" id="positions"><h2>Live Open Positions &amp; Risk</h2>
+    <section className="card" id={sectionId}><h2>Live Open Positions &amp; Risk</h2>
       {delayed&&<div className="amber" role="status">Refresh delayed · showing last available positions and quotes</div>}
-      <div className={`countdown ${cd?.flat ? "flatten" : ""}`}>{cd ? cd.label : "3:20 PM ET"} <InfoPopover topicId="flat"/></div>
+      <div className={`countdown ${cd?.flat ? "flatten" : ""}`}>{zd ? zd.label : "0DTE Closeout · 3:20 PM ET"}{zd?.swingLabel ? ` · ${zd.swingLabel}` : ""} <InfoPopover topicId="flat"/></div>
       {risk?.available===false ? <div className="banner">Risk unavailable · refresh the account snapshot</div> : risk && (<div className="grid">
         <div><small className="dim">Buying power <InfoPopover topicId="risk"/></small><b>{account?.buying_power != null ? usd(account.buying_power) : "—"}</b><small className="dim">No per-trade cap</small></div>
-        <div><small className="dim">Daily loss cap used <InfoPopover topicId="daily"/></small><b className={risk.daily_loss_cap.breached ? "down" : ""}>{usd(risk.daily_loss_cap.drawdown_usd)} / {usd(risk.daily_loss_cap.cap_usd)}</b></div>
-        <div><small className="dim">Trades today <InfoPopover topicId="slots"/></small><b className={!(risk.daily_trades.limit <= 0 || risk.daily_trades.limit >= 10) && risk.daily_trades.exhausted ? "down" : ""}>{risk.daily_trades.limit <= 0 || risk.daily_trades.limit >= 10 ? `${risk.daily_trades.count} · No daily cap` : `${risk.daily_trades.count}/${risk.daily_trades.limit}`}</b></div>
+        <div><small className="dim">Daily equity loss (25% cap) <InfoPopover topicId="daily"/></small><b className={risk.daily_loss_cap.breached ? "down" : ""}>{usd(risk.daily_loss_cap.drawdown_usd)} / {usd(risk.daily_loss_cap.cap_usd)}</b></div>
+        <div><small className="dim">Trades today <InfoPopover topicId="slots"/></small><b>{tradesTodayLabel(risk.daily_trades.count)}</b></div>
       </div>)}
       {!equities.length && !options.length ? <div className="banner">No open positions. Flat.</div> : (
         <div className="pos">{equities.map((p) => {
           const r = positionRisk(p, px.get(String(p.symbol).toUpperCase()) ?? null);
           return (<div className="pc" key={p.id ?? `${p.symbol}:${formatLabel(p.side)}`}>
-            <div className="row"><b className="sym"><TickerLink symbol={p.symbol}/></b><span className="chip">{p.side} · {n(p.qty, 0)}</span></div>
+            <div className="pos-top"><b className="sym"><TickerLink symbol={p.symbol}/></b><b className={`pnl ${pnlCls(r.pnl_usd)}`}>{usd(r.pnl_usd)} ({pct(r.pnl_pct)})</b></div>
+            <div className="pos-sub"><span className="chip">{p.side} · {n(p.qty, 0)}</span>{p.initial_cost_recovered===true&&<span className="badge-subdued">Cost basis recovered · House Money</span>}</div>
             <PreFlightBadge item={p} account={account} />
             <div className="kv"><span>Entry</span><b>{usd(p.avg_entry)}</b><span>Current</span><b>{usd(r.price)}</b>
               <span>Unrealized</span><b className={pnlCls(r.pnl_usd)}>{usd(r.pnl_usd)} ({pct(r.pnl_pct)})</b></div>

@@ -1,4 +1,5 @@
 "use client";
+import { newsMoveLabel } from "@/lib/round10";
 import { useEffect, useState } from "react";
 import type { AccuracySummary } from "@/lib/newsAccuracy";
 import { TickerLink } from "./TickerLink";
@@ -14,7 +15,7 @@ export function OutcomeBadge({ window, outcome, move }: { window: "15m" | "60m";
   const o = outcome === "hit" || outcome === "miss" ? outcome : "pending";
   const col = o === "hit" ? C.up : o === "miss" ? C.down : C.mute;
   const m = num(move);
-  return <span style={pillStyle(col)} title={`${window} outcome vs DeepSeek prediction`}>{window} {o === "hit" ? "✓ hit" : o === "miss" ? "✗ miss" : "pending"}{m === null ? "" : ` · ${m >= 0 ? "+" : ""}${m.toFixed(2)}%`}</span>;
+  return <span style={pillStyle(col)} title={`${window} outcome vs DeepSeek prediction`}>{o === "hit" ? "✓ hit" : o === "miss" ? "✗ miss" : "pending"} · {newsMoveLabel(window, m)}</span>;
 }
 
 /** Overall DeepSeek news-edge pill (15m + 60m hit rates). */
@@ -23,9 +24,9 @@ export function NewsEdgePill({ s }: { s: AccuracySummary | null }) {
   return (
     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "8px 10px", borderRadius: 10, background: "#111114", border: `1px solid ${C.line}`, marginBottom: 10 }}>
       <b style={{ fontSize: 13 }}>Overall DeepSeek News Edge</b>
-      <span style={pillStyle(rateCol(s.hit_rate_15m))}>15m {rateTxt(s.hit_rate_15m)} <span style={{ color: C.dim, fontWeight: 400 }}>({s.hits_15m}/{s.evaluated_15m})</span></span>
-      <span style={pillStyle(rateCol(s.hit_rate_60m))}>60m {rateTxt(s.hit_rate_60m)} <span style={{ color: C.dim, fontWeight: 400 }}>({s.hits_60m}/{s.evaluated_60m})</span></span>
-      <span style={{ color: C.dim, fontSize: 11 }}>{s.total_scored} scored headlines{!s.evaluated_15m && !s.evaluated_60m ? " · awaiting first evaluation" : ""}</span>
+      <span style={pillStyle(rateCol(s.hit_rate_15m))}>15m {rateTxt(s.hit_rate_15m)} <span style={{ color: C.dim, fontWeight: 400 }}>({s.hits_15m}/{s.evaluated_15m} · n={s.evaluated_15m})</span></span>
+      <span style={pillStyle(rateCol(s.hit_rate_60m))}>60m {rateTxt(s.hit_rate_60m)} <span style={{ color: C.dim, fontWeight: 400 }}>({s.hits_60m}/{s.evaluated_60m} · n={s.evaluated_60m})</span></span>
+      <span style={{ color: C.dim, fontSize: 11 }}>{s.total_scored} scored headlines · hit = predicted direction matches underlying % move after window{!s.evaluated_15m && !s.evaluated_60m ? " · awaiting first evaluation" : ""}</span>
     </div>
   );
 }

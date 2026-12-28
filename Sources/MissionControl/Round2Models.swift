@@ -49,7 +49,7 @@ public struct PreservationLadderState: Sendable, Equatable {
     /// Dec 28: no daily trade-count cap (limit raised to 20, or 0 = unlimited).
     public var noDailyTradeCap: Bool { dailyTradesLimit <= 0 || dailyTradesLimit >= 10 }
     public var tradesBadgeText: String {
-        noDailyTradeCap ? "\(dailyTradesCount) trade\(dailyTradesCount == 1 ? "" : "s") today · No daily cap" : "\(dailyTradesCount)/\(dailyTradesLimit) trades"
+        noDailyTradeCap ? "Trades today: \(dailyTradesCount)" : "\(dailyTradesCount)/\(dailyTradesLimit) trades"
     }
     public var lossCapBreached: Bool { dailyLossCapUSD > 0 && dailyLossUsedUSD >= dailyLossCapUSD }
     public var tradesRemaining: Int { max(0, dailyTradesLimit - dailyTradesCount) }
@@ -57,7 +57,7 @@ public struct PreservationLadderState: Sendable, Equatable {
     public var lossCapRemainingUSD: Double { max(0, dailyLossCapUSD - dailyLossUsedUSD) }
     public var rules: [String] {
         ["Daily loss cap: \(Int(Self.dailyLossCapPct))% of day-start equity (realized + unrealized), then stop.",
-         noDailyTradeCap ? "No daily trade-count cap · \(dailyTradesCount) trade\(dailyTradesCount == 1 ? "" : "s") today." : "Max \(dailyTradesLimit) trades per day.",
+         noDailyTradeCap ? "Trades today: \(dailyTradesCount) · no daily trade-count cap." : "Max \(dailyTradesLimit) trades per day.",
          "No per-trade cap: full buying power across multiple positions, hedging and cost-basis averaging allowed.",
          "0DTE flat by 3:20 PM ET (non-0DTE swings may hold past close).",
          tier.rule]

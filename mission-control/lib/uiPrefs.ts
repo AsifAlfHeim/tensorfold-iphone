@@ -4,7 +4,7 @@ export type Density = "compact" | "spacious";
 export const SECTIONS = [
   { id: "positions", label: "Positions & risk", space: "Trade" }, { id: "briefs", label: "Daily briefs", space: "Trade" },
   { id: "control", label: "Daily control", space: "Trade" }, { id: "focus", label: "Focus", space: "Trade" },
-  { id: "portfolio", label: "Portfolio", space: "Portfolio" }, { id: "ladder", label: "Preservation ladder", space: "Portfolio" },
+  { id: "pf-live", label: "Portfolio live", space: "Portfolio" }, { id: "portfolio", label: "Portfolio", space: "Portfolio" }, { id: "analytics", label: "Weekly analytics", space: "Portfolio" }, { id: "blotter", label: "Desk blotter", space: "Portfolio" }, { id: "ladder", label: "Preservation ladder", space: "Portfolio" },
   { id: "feed", label: "Trade feed", space: "Portfolio" }, { id: "decisions", label: "Decision log", space: "Portfolio" }, { id: "recap", label: "Session recap", space: "Portfolio" },
   { id: "payoff", label: "Payoff lab", space: "Lab" }, { id: "scorecard", label: "Strategy scorecard", space: "Lab" }, { id: "shadow", label: "Shadow lab", space: "Lab" },
   { id: "watchlist", label: "Watchlist & history", space: "Watchlist" },

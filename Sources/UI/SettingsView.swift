@@ -68,7 +68,7 @@ struct SettingsView: View {
 
     private func arrow(_ icon: String, disabled: Bool, id: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Image(systemName: icon).font(.caption.weight(.bold)).foregroundStyle(disabled ? Alena.textDim : Alena.text)
+            Image(systemName: icon).font(.caption.weight(.bold)).foregroundStyle(disabled ? Alena.textMuted : Alena.text)
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Alena.cardRaised))
         }
@@ -140,7 +140,7 @@ struct SettingsView: View {
                 SectionTitle(text: "Alena: Trade Companion server")
                 field("https://alena-mission-control-asif-alf-heim.vercel.app", text: endpoint)
                     .accessibilityIdentifier("alena.settings.endpoint")
-                SecureField("API key (stored in Keychain)", text: apiKey)
+                SecureField("", text: apiKey, prompt: Text("API key (stored in Keychain)").foregroundColor(Alena.textMuted))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .alenaField()
                     .accessibilityIdentifier("alena.settings.apiKey")
@@ -379,7 +379,7 @@ struct SettingsView: View {
     }
 
     private func field(_ placeholder: String, text: Binding<String>) -> some View {
-        TextField(placeholder, text: text)
+        TextField("", text: text, prompt: Text(placeholder).foregroundColor(Alena.textMuted))
             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
             .alenaField()
     }

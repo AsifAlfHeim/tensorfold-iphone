@@ -528,6 +528,8 @@ final class UIState: ObservableObject {
     @Published var newTicker = ""
     @Published var watchlistAdding = false
     @Published var watchlistNewTicker = ""
+    /// Round 10: Watchlist Edit mode (remove buttons hidden otherwise so pills align).
+    @Published var watchlistEditing = false
     @Published var historyFilter: HistoryFilter = .all
     /// Round 7: Ambient desk + Quick Search + Payoff Lab preview.
     @Published var showAmbient = false
@@ -674,7 +676,10 @@ struct SessionPill: View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let s = MarketSession.at(ctx.date)
             let c: Color = s == .regular ? Alena.green : (s == .closed ? Alena.textDim : (s == .overnight ? Alena.violet : Alena.amber))
-            let full = QuoteFreshness.label(session: s, lastUpdate: lastUpdate, now: ctx.date)
+            // Round 10: this pill is the MARKET SESSION only; Demo/Live identity lives in DataIdentityPill, so the
+            // session never reads green "LIVE" while Demo data is showing.
+            let full = QuoteFreshness.label(session: s, lastUpdate: isDemo ? nil : lastUpdate, now: ctx.date)
+                .replacingOccurrences(of: "LIVE", with: "MARKET OPEN")
             let text = compact ? full.replacingOccurrences(of: " ago", with: "").replacingOccurrences(of: "● ", with: "") : full.replacingOccurrences(of: "● ", with: "")
             let pulse = s.isTrading && Int(ctx.date.timeIntervalSince1970) % 2 == 0
             HStack(spacing: 5) {
@@ -682,7 +687,6 @@ struct SessionPill: View {
                     .opacity(pulse ? 1 : 0.35).animation(.easeInOut(duration: 0.5), value: pulse)
                 Text(text).font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit()).tracking(0.4).foregroundStyle(c)
                     .lineLimit(1).fixedSize()
-                if isDemo { Circle().fill(Alena.amber).frame(width: 6, height: 6).accessibilityLabel("Demo data") }
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Capsule().fill(c.opacity(0.16)))

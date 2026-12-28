@@ -97,15 +97,15 @@ describe("computeSystemHealth", () => {
     expect(h.overall).toBe("amber");
     expect(h.jump_target?.tab).toBe("Portfolio");
   });
-  it("red needs_reauth -> Fleet/ai-fleet, prioritized over amber", () => {
+  it("amber needs_reauth (non-trading-critical) -> Fleet/ai-fleet, prioritized over amber", () => {
     const h = computeSystemHealth({ heartbeats: [...beats, { machine_id: "proled", last_seen: ago(30) }], portfolioSyncedAt: ago(45),
       aiAccounts: [acct({ account_id: "codex_biz2", status: "needs_reauth" })], now: NOW });
-    expect(h.overall).toBe("red");
+    expect(h.overall).toBe("amber");
     expect(h.jump_target).toMatchObject({ tab: "Fleet", subtab: "ai-fleet", account_id: "codex_biz2" });
   });
-  it("red deepseek < $5", () => {
+  it("amber deepseek < $5", () => {
     const h = computeSystemHealth({ heartbeats: beats, portfolioSyncedAt: ago(2), aiAccounts: [acct({ account_id: "deepseek", provider: "deepseek", remaining_pct: null, balance_usd: 2 })], now: NOW });
-    expect(h.overall).toBe("red");
+    expect(h.overall).toBe("amber");
     expect(h.jump_target?.account_id).toBe("deepseek");
   });
 });

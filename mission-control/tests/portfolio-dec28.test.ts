@@ -31,7 +31,7 @@ describe("Dec 28 standing rules (Web)", () => {
     const src = readFileSync(new URL("../components/RiskPreservationLadder.tsx", import.meta.url), "utf8");
     expect(src).toContain("No daily cap");
     expect(src).toContain("g.noDailyTradeCap");
-    expect(src).toContain("Math.min(9,");
+    expect(src).not.toContain("{g.trades.count}/{g.trades.limit}"); // Round 10: no trade-count denominator
     expect(src).toMatch(/overflow: "hidden"/);
     expect(computePreservationLadder({ ...acct, daily_trades_limit: 2 })!.guardrail.noDailyTradeCap).toBe(false);
   });

@@ -1,4 +1,5 @@
 "use client";
+import { tradesTodayLabel } from "@/lib/round10";
 import { formatLabel } from "./format";
 import { InfoPopover } from "./PlaybookGuide";
 import { useEffect, useState } from "react";
@@ -25,13 +26,7 @@ export function RiskPreservationLadder({ initialAccount }: { initialAccount: Row
           <div className="meter big"><span className={g.usedPct >= 85 ? "hot" : g.usedPct>=70?"caution":""} style={{ width: `${g.usedPct}%` }} /></div>
           <small className={g.breached ? "down" : "dim"}>{usd(g.usedRiskUsd)} used / {usd(g.dailyLossCapUsd)} · {usd(g.remainingUsd)} left{g.breached ? " · STOP TRADING" : ""}</small></div>
         <div><small className="dim">Trades today <InfoPopover topicId="slots"/></small>
-          {g.noDailyTradeCap ? (
-            <div className="slots" data-testid="ladder-trades" style={{ flexWrap: "wrap", minWidth: 0 }}>
-              <b>{g.trades.count} trade{g.trades.count === 1 ? "" : "s"} today · No daily cap</b></div>
-          ) : (
-            <div className="slots" data-testid="ladder-trades" style={{ flexWrap: "wrap", minWidth: 0 }}>{Array.from({ length: Math.min(9, Math.max(g.trades.limit, g.trades.count)) }, (_, i) => <i key={i} className={i < g.trades.count ? "used" : ""} />)}
-              <b className={g.trades.exhausted ? "down" : ""}>{g.trades.count}/{g.trades.limit}</b></div>
-          )}</div>
+          <div className="slots" data-testid="ladder-trades" style={{ flexWrap: "wrap", minWidth: 0 }}><b>{tradesTodayLabel(g.trades.count)}{g.noDailyTradeCap ? " · No daily cap" : ""}</b></div></div>
         <div><small className="dim">Buying power <InfoPopover topicId="risk"/></small>
           <b className="big">{g.buyingPower === null ? "—" : usd(g.buyingPower)}</b>
           <small className="dim">{g.openPositions} open position{g.openPositions === 1 ? "" : "s"} · no per-trade cap</small></div>

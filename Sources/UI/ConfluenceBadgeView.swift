@@ -21,7 +21,7 @@ struct ConfluenceBadgeView: View {
         Button { showing = true } label: {
             HStack(spacing: 4) {
                 Image(systemName: "scope").font(.caption2.weight(.bold))
-                Text(result.pill).font(.system(.caption, design: .rounded).weight(.heavy).monospacedDigit()).lineLimit(1).fixedSize()
+                Text("\(result.grade.rawValue) · \(MarketCopy.confidence(result.score))").font(.system(.caption, design: .rounded).weight(.heavy).monospacedDigit()).lineLimit(1).fixedSize()
             }
             .padding(.horizontal, 9).frame(minHeight: 28)
             .foregroundStyle(Color.black)
@@ -50,7 +50,7 @@ struct ConfluenceDetailView: View {
                     Text("\(symbol) setup").font(.headline).foregroundStyle(Alena.text)
                     InfoPopoverButton(topicID: "confluence")
                     Spacer()
-                    Text(result.pill).font(.system(.title2, design: .rounded).weight(.heavy).monospacedDigit()).foregroundStyle(result.grade.color)
+                    Text("\(result.grade.rawValue) · \(MarketCopy.confidence(result.score))").font(.system(.title2, design: .rounded).weight(.heavy).monospacedDigit()).foregroundStyle(result.grade.color)
                     Button("Done") { dismiss() }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Alena.cyan)

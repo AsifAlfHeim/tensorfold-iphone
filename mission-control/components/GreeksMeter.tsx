@@ -23,16 +23,17 @@ export function GreeksMeter({ legs, underlying, iv, dte, compact = false, breach
     <div style={{ display: "grid", gap: 8, padding: compact ? 8 : 10, borderRadius: 10, background: "#111114", border: `1px solid ${C.line}` }} aria-label="Live Greeks">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         <div><small style={{ color: C.mute, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5 }}>Hourly theta decay <InfoPopover topicId="greeks"/></small>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}><b style={{ fontSize: compact ? 18 : 22, color: col, fontVariantNumeric: "tabular-nums" }}>{money(g.thetaPerHour)}/hr</b>
-            <span style={pillStyle(col)}>{msg}</span></div></div>
-        <span style={{ color: C.dim, fontSize: 11 }}>{money(g.thetaPerDay)}/day · IV {(g.ivUsed * 100).toFixed(0)}% · {g.dteDays <= 0 ? "0DTE" : `${g.dteDays}d`}</span>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}><b style={{ fontSize: compact ? 18 : 22, color: col, fontVariantNumeric: "tabular-nums" }}>{money(g.thetaPerHour)}/hr</b><small style={{ color: C.dim, fontSize: 10 }}>modeled session decay</small>
+            <span className="greeks-msg" style={{...pillStyle(col),whiteSpace:"normal"}}>Theta {msg.replace(/^Working/,"working")}</span></div></div>
+        <span style={{ color: C.dim, fontSize: 11 }}>{money(g.thetaPerDay)}/day daily theta · IV {(g.ivUsed * 100).toFixed(0)}% · {g.dteDays <= 0 ? "0DTE" : `${g.dteDays}d`}</span>
       </div>
       <div style={{ height: 6, borderRadius: 999, background: tint(col, 0.15), overflow: "hidden" }} role="meter" aria-valuenow={fill} aria-valuetext={money(g.thetaPerHour)+" per hour"} aria-label="Theta per hour">
         <div style={{ width: `${fill}%`, height: "100%", background: col, borderRadius: 999, transition: "width .3s" }} /></div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 8 }}>
+      <div className="greeks-2x2">
         {cell("Delta", "Δ", sgn(g.delta), "$ P&L per $1 move in the underlying")}
         {cell("Gamma", "Γ", sgn(g.gamma, 3), "Change in delta per $1 move")}
         {cell("Vega", "ν", money(g.vega), "$ P&L per 1 vol point")}
+        {cell("Theta", "Θ", `${money(g.thetaPerDay)}/day`, "Daily theta; hourly meter above is modeled session decay")}
       </div>
     </div>
   );

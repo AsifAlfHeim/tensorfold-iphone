@@ -26,12 +26,12 @@ struct GreeksMeterView: View {
             }
             if let g = snapshot {
                 thetaMeter(g)
-                let cols = layout.posture == .compact ? 2 : 4
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: cols), spacing: 8) {
-                    cell("Delta", String(format: "%+.1f", g.delta), "alena.greeks.delta")
-                    cell("Gamma", String(format: "%+.3f", g.gamma), "alena.greeks.gamma")
-                    cell("Vega", Fmt.money(g.vega), "alena.greeks.vega")
-                    cell("Theta / day", Fmt.money(g.thetaPerDay), "alena.greeks.thetaDay", thetaColor(g))
+                // Round 10: clean 2x2 grid with explicit units (no cramped 4-across columns).
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    cell("Delta", String(format: "%+.1f", g.delta), "Δ$ per $1 move", "alena.greeks.delta")
+                    cell("Gamma", String(format: "%+.3f", g.gamma), "Δ change per $1", "alena.greeks.gamma")
+                    cell("Vega", Fmt.money(g.vega), "per 1 IV pt", "alena.greeks.vega")
+                    cell("Theta", "\(Fmt.money(g.thetaPerDay))/day", "daily theta", "alena.greeks.thetaDay", thetaColor(g))
                 }
                 Text("IV \(String(format: "%.1f%%", g.ivUsed * 100)) · \(String(format: "%.1f", g.dteDays)) DTE · per position (x100)")
                     .font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
@@ -68,23 +68,27 @@ struct GreeksMeterView: View {
         let fill = min(1, max(0, abs(g.thetaPerHour) / 25))
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(c).lineLimit(1).minimumScaleFactor(0.75)
+                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(c)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
                 Text("\(Fmt.money(g.thetaPerHour))/hr").font(.system(.title3, design: .monospaced).weight(.semibold).monospacedDigit())
                     .foregroundStyle(c).lineLimit(1).minimumScaleFactor(0.6)
                     .accessibilityIdentifier("alena.greeks.thetaHour")
             }
             Meter(value: fill, color: c)
+            Text("-/hr = estimated session decay · -/day = daily theta").font(.caption2).foregroundStyle(Alena.textDim)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.greeks.theta.\(g.thetaDirection.rawValue)")
     }
 
-    private func cell(_ k: String, _ v: String, _ id: String, _ c: Color = Alena.text) -> some View {
+    private func cell(_ k: String, _ v: String, _ unit: String, _ id: String, _ c: Color = Alena.text) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(k).font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim).lineLimit(1)
+            Text(k).font(.caption2.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).lineLimit(1)
             Text(v).font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(c)
-                .lineLimit(1).minimumScaleFactor(0.6)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            Text(unit).font(.caption2).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8).background(RoundedRectangle(cornerRadius: 10).fill(Alena.cardRaised))

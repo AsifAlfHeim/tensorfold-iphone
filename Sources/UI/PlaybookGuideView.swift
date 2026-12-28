@@ -300,8 +300,8 @@ struct PlaybookGuideSheet: View {
 
     private var searchBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Alena.textDim)
-            TextField("Search indicators, strategies, rules…", text: $searchText)
+            Image(systemName: "magnifyingglass").foregroundStyle(Alena.textMuted)
+            TextField("", text: $searchText, prompt: Text("Search indicators, strategies, rules…").foregroundColor(Alena.textMuted))
                 .autocorrectionDisabled(true)
                 .foregroundStyle(Alena.text)
                 .accessibilityIdentifier("alena.guide.search")

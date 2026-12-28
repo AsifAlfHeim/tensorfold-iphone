@@ -37,17 +37,17 @@ export function HouseMoneyTracker({ qty, avgEntry, mark, isOption, scaledOut, co
           : hit ? <span style={pillStyle(C.up)}>Trim target reached</span> : <span style={pillStyle(C.amber)}>Armed</span>}
       </div>
       {plan.riskFreeRunner ? (
-        <div style={{ color: C.dim }}>Initial cost recovered{contractsTrimmed ? ` · trimmed ${contractsTrimmed} ${unit}${contractsTrimmed > 1 ? "s" : ""}` : ""}. Remaining {plan.qty} {unit}{plan.qty === 1 ? "" : "s"} ride on house money.</div>
+        <div style={{ color: C.dim }}><b style={{ color: C.text }}>Cost-basis recovery</b> · Executed trim · Initial cost recovered{contractsTrimmed ? ` · trimmed ${contractsTrimmed} ${unit}${contractsTrimmed > 1 ? "s" : ""}` : ""}. Remaining {plan.qty} {unit}{plan.qty === 1 ? "" : "s"} ride on house money. Remaining capital at risk: $0.</div>
       ) : plan.qty >= 2 ? (<>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ color: C.dim }}>Trim</span>
+          <span style={{ color: C.dim }}>Proposed trim</span>
           <span className="stepper"><button aria-label="Trim fewer" disabled={plan.trimQty <= 1} onClick={() => setTrim(plan.trimQty - 1)}>−</button>
             <b>{plan.trimQty}</b><button aria-label="Trim more" disabled={plan.trimQty >= plan.qty - 1} onClick={() => setTrim(plan.trimQty + 1)}>+</button></span>
           <span style={{ color: C.dim }}>of {plan.qty} @</span>
           <b style={{ color: C.up, fontSize: 14, fontVariantNumeric: "tabular-nums" }}>{n(tgt)}</b>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 6 }}>
-          <div><small style={{ color: C.mute, display: "block" }}>Cost basis</small><b>{usd(plan.totalCostBasis)}</b></div>
+          <div><small style={{ color: C.mute, display: "block" }}>Remaining capital at risk</small><b>{usd(plan.totalCostBasis)}</b></div>
           <div><small style={{ color: C.mute, display: "block" }}>Runners left</small><b>{plan.remainingRunners}</b></div>
           <div><small style={{ color: C.mute, display: "block" }}>Mark</small><b>{n(mark)}</b></div>
         </div>

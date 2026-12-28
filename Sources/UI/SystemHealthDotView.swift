@@ -11,8 +11,17 @@ struct SystemHealthDotView: View {
         switch l { case .green: return Alena.green; case .amber: return Alena.amber; case .red: return Alena.red }
     }
 
+    /// Round 10: red only for trading-critical pillars (Robinhood data, watchers); AI / redundancy caps at amber.
+    static func effective(_ s: SystemHealthSummary) -> SystemHealthSummary {
+        guard !s.pillars.isEmpty else { return s }
+        var out = s
+        out.pillars = s.pillars.map { p in var q = p; q.status = HealthImpact.cappedLevel(pillarID: p.id, level: p.status); return q }
+        out.status = out.pillars.map(\.status).max { $0.rank < $1.rank } ?? s.status
+        return out
+    }
+
     var body: some View {
-        let summary = store.healthSummary ?? store.localHealth()
+        let summary = Self.effective(store.healthSummary ?? store.localHealth())
         Button { showSheet = true } label: {
             Circle().fill(Self.color(summary.status)).frame(width: 10, height: 10)
                 .frame(width: 26, height: 36).contentShape(Rectangle())
@@ -52,9 +61,12 @@ struct SystemHealthSheetView: View {
                 if let jt = summary.jumpTarget {
                     Button { onJump(jt) } label: {
                         Label("Jump to Issue", systemImage: "arrow.right.circle.fill").font(.headline)
+                            .foregroundStyle(Color.black)
                             .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Alena.cyan))
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("alena.health.jump")
                 }
             }

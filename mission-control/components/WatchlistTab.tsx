@@ -1,4 +1,5 @@
 "use client";
+import { addToggleLabel, historyPriceLabel } from "@/lib/round10";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CORE_SYMBOLS, isCoreSymbol, normalizeTicker, watchlistSymbols } from "@/lib/watchlist";
@@ -83,6 +84,8 @@ export function WatchlistTab({ rows, watchlist = [...CORE_SYMBOLS] }: { rows: Ro
   const shown = useMemo(() => (hist ?? []).filter((r) => matchesHistoryFilter(r, filter)), [hist, filter]);
   const symbols = useMemo(() => sparkSymbols(list, hist), [list, hist]);
   const sparks = useSparklines(symbols);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
   const histBase = (r: Row) => normalizeTicker(baseSymbol(String(r.underlying ?? r.symbol ?? ""))) ?? "";
   useEffect(() => {
     const pin = (e: Event) => { const s = (e as CustomEvent<{ symbols?: string[] }>).detail?.symbols; if (Array.isArray(s)) setList(s); };
@@ -92,10 +95,11 @@ export function WatchlistTab({ rows, watchlist = [...CORE_SYMBOLS] }: { rows: Ro
   return <>
     <section className="card" id="watchlist">
       <div className="hd"><h2>Watchlist</h2><span className="dim small">{list.length} symbols</span></div>
-      <form className="wl-add" onSubmit={(e) => { e.preventDefault(); void mutate("POST", input); }}>
+      <div className="row small"><span className="dim small">Sparklines · 1D / Today</span><button type="button" className="hdr-btn" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>{addToggleLabel(adding)}</button><button type="button" className="hdr-btn" aria-pressed={editing} onClick={() => setEditing((v) => !v)}>{editing ? "Done" : "Edit"}</button></div>
+      {adding && <form className="wl-add" onSubmit={(e) => { e.preventDefault(); void mutate("POST", input); }}>
         <input aria-label="Add ticker" placeholder="Add ticker (e.g. NVDA)" value={input} maxLength={10} onChange={(e) => setInput(e.target.value.toUpperCase())} />
         <button type="submit" disabled={busy || !input.trim()}>Add</button>
-      </form>
+      </form>}
       {err && <div className="down small" role="alert">{err}</div>}
       <ul className="wl-list">{list.map((s) => {
         const r = q(s), sp = sparks[s], px = num(r?.price ?? r?.last) ?? sp?.price ?? null;
@@ -106,9 +110,9 @@ export function WatchlistTab({ rows, watchlist = [...CORE_SYMBOLS] }: { rows: Ro
             <span className="wl-sym"><b>{s}</b>{isCoreSymbol(s) && <small className="chip dim">Core</small>}</span>
             <InlineSparkline points={sp?.points} width={96} height={28} className="wl-spark" />
             <span className="wl-px"><FlashValue value={px} closed={closed} text={px == null ? "—" : n(px)} /></span>
-            <span className={`chgpill ${pnlCls(chg) || "flat"}`}>{extended && ext != null ? (session === "overnight" ? "OVN " : session === "pre" ? "PRE " : "AH ") : ""}{pct(chg)}</span>
+            <span className={`chgpill wl-row-pct ${pnlCls(chg) || "flat"}`}>{extended && ext != null ? (session === "overnight" ? "OVN " : session === "pre" ? "PRE " : "AH ") : ""}{pct(chg)}</span>
           </button>
-          {!isCoreSymbol(s) ? <button type="button" className="wl-rm" disabled={busy} aria-label={`Remove ${s}`} onClick={() => void mutate("DELETE", s)}>✕</button> : <span className="wl-rm" aria-hidden />}
+          {editing && !isCoreSymbol(s) ? <button type="button" className="wl-rm" disabled={busy} aria-label={`Remove ${s}`} onClick={() => void mutate("DELETE", s)}>✕</button> : null}
         </li>;
       })}</ul>
     </section>
@@ -127,7 +131,7 @@ export function WatchlistTab({ rows, watchlist = [...CORE_SYMBOLS] }: { rows: Ro
                   {legs.map((l, j) => <span key={j} className="chip leg">{[l.side ?? l.action, l.qty ?? l.quantity, l.strike, l.option_type ?? l.right, l.expiry ?? l.expiration].filter((x) => x != null && x !== "").join(" ") || "Leg"}</span>)}
                 </span></span>
               <InlineSparkline points={sparks[histBase(r)]?.points} className="hist-spark" />
-              <span className="hist-meta"><b>{num(r.price) == null ? "—" : usd(r.price)}</b><small className="dim">{etStamp(r.created_at ?? r.occurred_at ?? r.ts)}</small></span>
+              <span className="hist-meta"><b><small className="dim">{historyPriceLabel(r)} </small>{num(r.price) == null ? "—" : usd(r.price)}</b><small className="dim">{etStamp(r.created_at ?? r.occurred_at ?? r.ts)}</small></span>
             </button>
           </li>;
         })}</ul>}

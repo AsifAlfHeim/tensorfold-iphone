@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE, verifySession } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { LABEL, computeFailover } from "@/lib/failover";
+import { failoverCopy } from "@/lib/round10";
 import { orderFocus, toFocusItem } from "@/lib/focus";
 import { leaderboardQuery, orderQuotes } from "@/lib/queries";
 import { ensureDecisionsSchema, ensureFocusSchema, ensureMarketBarsSchema, ensureMarketSchema, ensurePortfolioHistorySchema, ensurePortfolioSchema, ensurePositionsSchema, ensureShadowClean, ensureTelemetrySchema } from "@/lib/migrate";
@@ -40,6 +41,7 @@ import { DeskBlotter } from "@/components/DeskBlotter";
 import { GrowthMilestoneTracker } from "@/components/GrowthMilestoneTracker";
 import { TradeRecapCard } from "@/components/TradeRecapCard";
 import { WeeklyScorecard } from "@/components/WeeklyScorecard";
+import { PortfolioRiskSummary } from "@/components/PortfolioRiskSummary";
 import { ago, isVix, type Row } from "@/components/format";
 
 export const dynamic = "force-dynamic";
@@ -100,11 +102,19 @@ async function Sections() {
       <div data-section="focus"><FocusSection items={focusItems} market={plain(market)} catalysts={plain(catalysts)} /></div>
       </div>
       <div data-space="Portfolio">
-      <div data-section="portfolio"><section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /><AnalyticsBreakdown /></section><GrowthMilestoneTracker equity={pf.account?.total_equity ?? null} /><DeskBlotter /></div>
+      <div data-pfgroup="live" className="pf-group"><div data-section="pf-live"><PortfolioRiskSummary initialAccount={plain(pf.account)} initialRisk={plain(pf.risk)} initialPositions={plain(mergePositions(positions,pf.open_positions??[]))} />
+        <PositionsRisk sectionId="pf-positions" lastClose={plain(Object.fromEntries((closes as Row[]).map(r=>[String(r.symbol).toUpperCase(),{price:Number(r.close),ts:r.ts}])))} initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} initialUnderlyingQuotes={plain(pf.underlying_quotes ?? {})} initialAccount={plain(pf.account)} /></div></div>
+      <div data-pfgroup="analytics" className="pf-group">
+      <div data-section="portfolio"><section className="card" id="portfolio"><h2>Portfolio · Analytics</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /><AnalyticsBreakdown /></section><GrowthMilestoneTracker equity={pf.account?.total_equity ?? null} /></div>
       <div data-section="ladder"><RiskPreservationLadder initialAccount={plain(pf.account)} /></div>
-      <div data-section="feed"><TradeFeed trades={plain(pf.trades)} /></div>
-      <div data-section="decisions"><DecisionLog initial={plain(pf.decisions ?? [])} /></div>
-      <div data-section="recap"><SessionRecap pf={plain(pf)} openCount={mergePositions(positions,pf.open_positions??[]).length} /><TradeRecapCard trades={plain(pf.trades ?? [])} /></div>
+      <div data-section="analytics"><WeeklyScorecard /></div>
+      </div>
+      <div data-pfgroup="journal" className="pf-group">
+      <div data-section="blotter" className="full-width"><DeskBlotter /></div>
+      <div data-section="recap"><details className="card recap-collapse" open><summary>Trade Recap</summary><SessionRecap pf={plain(pf)} openCount={mergePositions(positions,pf.open_positions??[]).length} /><TradeRecapCard trades={plain(pf.trades ?? [])} /></details></div>
+      <div data-section="feed"><h2 className="lifecycle-h">Trade Lifecycle / Decisions</h2><TradeFeed trades={plain(pf.trades)} /></div>
+      <div data-section="decisions"><DecisionLog initial={plain(pf.decisions ?? [])} /><StrategyScorecard initial={plain(scorecard)} /></div>
+      </div>
       </div>
       <div data-space="Lab">
       <div data-section="payoff"><OptionsPayoffVisualizer initialBuyingPower={pf.account?.buying_power ?? null} initialEquity={pf.account?.total_equity} initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} /></div>
@@ -126,6 +136,7 @@ async function Sections() {
       <div data-space="Fleet">
       <div data-section="fleet"><div className="hd"><h1>Alena: Trade Companion</h1>
         <span className="dim">{fo.leader ? `Leader: ${LABEL[fo.leader]}` : "No leader"}{fo.degraded && fo.leader ? " (failover)" : ""}</span></div>
+      <div className="dim small" data-testid="failover-copy">{failoverCopy(fo.states as never)}</div>
       <FleetCards beats={plain(beats)} states={fo.states as Record<string, string>} /></div>
       </div>
     </>

@@ -1,4 +1,5 @@
 "use client";
+import { optionsHeading } from "@/lib/round10";
 import { formatLabel, metric } from "./format";
 import { InfoPopover } from "./PlaybookGuide";
 import { useEffect, useState } from "react";
@@ -100,9 +101,9 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
       <OptionsChainSandbox key={sel} symbol={sel} />
       <CatalystCalendar limit={8} />
       {opts.length > 0 && (<>
-        <h3>Options on {sel}</h3>
+        <h3>{optionsHeading(sel)}</h3>
         <OptionStrategies items={forSel} empty={`No active option strategies on ${sel}.`} />
-        {forSel.length < opts.length && (<><h3>All active option strategies</h3><OptionStrategies items={opts.filter((p) => underlyingOf(p) !== sel)} /></>)}
+        {forSel.length < opts.length && (<><h3>{optionsHeading(null)}</h3><OptionStrategies items={opts.filter((p) => underlyingOf(p) !== sel)} /></>)}
       </>)}
     </section>
   );

@@ -88,7 +88,7 @@ public struct PortfolioRiskMeters: Codable, Sendable, Equatable {
     public var lossCapBreached: Bool { dailyLossCapUSD > 0 && dailyDrawdownUSD >= dailyLossCapUSD }
     public var tradesExhausted: Bool { !(dailyTradesLimit <= 0 || dailyTradesLimit >= 10) && dailyTradesCount >= dailyTradesLimit }
     public var noDailyTradeCap: Bool { dailyTradesLimit <= 0 || dailyTradesLimit >= 10 }
-    public var tradesBadgeText: String { noDailyTradeCap ? "\(dailyTradesCount) trade\(dailyTradesCount == 1 ? "" : "s") today · No daily cap" : "Trades \(dailyTradesCount)/\(dailyTradesLimit)" }
+    public var tradesBadgeText: String { noDailyTradeCap ? "Trades today: \(dailyTradesCount)" : "Trades \(dailyTradesCount)/\(dailyTradesLimit)" }
 }
 
 public struct PortfolioTrade: Codable, Sendable, Identifiable, Equatable {

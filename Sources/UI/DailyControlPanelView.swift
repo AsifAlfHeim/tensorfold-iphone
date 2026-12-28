@@ -73,6 +73,9 @@ struct DailyControlPanelView: View {
             .tint(riskColor(c.riskPreference))
             .frame(minHeight: 36)
             .accessibilityIdentifier("control.risk.picker")
+            Text(DailyRiskDisplay.preferenceHelper)
+                .font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("control.risk.helper")
         }
     }
 

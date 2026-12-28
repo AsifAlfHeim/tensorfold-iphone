@@ -148,6 +148,14 @@ final class AlenaUITests: XCTestCase {
         return e
     }
 
+    /// Round 10: Portfolio is split into Live | Analytics | Journal sub-tabs.
+    private func openPortfolioPane(_ pane: String) {
+        let seg = find("portfolio.subtab.\(pane)", timeout: 5)
+        XCTAssertTrue(seg.exists, "Portfolio sub-tab \(pane) missing")
+        if seg.isHittable { seg.tap() }
+        assertAlive()
+    }
+
     private func find(_ id: String, timeout: TimeInterval = 8) -> XCUIElement {
         let e = app.descendants(matching: .any).matching(identifier: id).firstMatch
         _ = e.waitForExistence(timeout: timeout)
@@ -194,6 +202,11 @@ final class AlenaUITests: XCTestCase {
             XCTAssertTrue(pill.exists, "Range pill \(r) missing")
             if pill.isHittable { pill.tap(); assertAlive() }
         }
+        // Round 10: extra overlays live behind the Layers toggle (default chart is uncluttered).
+        let layers = scrollTo("alena.market.layers", maxSwipes: 4)
+        XCTAssertTrue(layers.exists, "Layers toggle missing")
+        if !layers.isHittable { app.swipeUp() }
+        layers.tap()
         for o in ["VWAP", "EMA9", "EMA20", "ORB", "SR", "Position"] {
             XCTAssertTrue(find("alena.market.overlay.\(o)", timeout: 2).exists, "Overlay chip \(o) missing")
         }
@@ -214,6 +227,7 @@ final class AlenaUITests: XCTestCase {
 
     func testPortfolioEquityCurveAndDecisions() throws {
         openTab("alena.tab.portfolio", "Portfolio")
+        openPortfolioPane("analytics")
         let eq = scrollTo("alena.portfolio.equity")
         XCTAssertTrue(eq.exists, "Equity curve missing")
         for r in ["1d", "1w", "1m", "all"] {
@@ -225,6 +239,7 @@ final class AlenaUITests: XCTestCase {
         if ms.isHittable { ms.tap(); ms.tap() }
         snapshot("Portfolio equity curve")
 
+        openPortfolioPane("journal")
         let thought = scrollTo("alena.thought.toggle.demo-t1")
         if thought.exists && thought.isHittable {
             thought.tap()
@@ -245,6 +260,7 @@ final class AlenaUITests: XCTestCase {
 
     func testRound2PayoffLadderScorecard() throws {
         openTab("alena.tab.portfolio", "Portfolio")
+        openPortfolioPane("live")
 
         let payoff = scrollIntoView("alena.options.payoff")
         XCTAssertTrue(payoff.exists, "Options payoff lab missing")
@@ -289,12 +305,14 @@ final class AlenaUITests: XCTestCase {
         snapshot("round2-options-payoff")
         if pct.exists && pct.isHittable { pct.tap() }
 
+        openPortfolioPane("analytics")
         let ladder = scrollIntoView("alena.portfolio.ladder")
         XCTAssertTrue(ladder.exists, "Preservation ladder missing")
         XCTAssertTrue(scrollTo("alena.portfolio.ladder.losscap", maxSwipes: 3).exists, "Loss-cap bar missing")
         XCTAssertTrue(scrollTo("alena.portfolio.ladder.track", maxSwipes: 3).exists, "Ladder track missing")
         snapshot("round2-preservation-ladder")
 
+        openPortfolioPane("journal")
         let score = scrollIntoView("alena.portfolio.scorecard", maxSwipes: 16)
         XCTAssertTrue(score.exists, "Strategy scorecard missing")
         let spct = scrollTo("alena.scorecard.pct", maxSwipes: 2)
@@ -520,6 +538,7 @@ final class AlenaUITests: XCTestCase {
 
     func testRound4PortfolioCalendarHeatmap() throws {
         openTab("alena.tab.portfolio", "Portfolio")
+        openPortfolioPane("analytics")
         let cal = scrollIntoView("portfolio-calendar-heatmap", maxSwipes: 12)
         XCTAssertTrue(cal.exists, "Monthly P&L calendar missing")
         app.swipeUp()
@@ -563,6 +582,7 @@ final class AlenaUITests: XCTestCase {
 
     func testRound4HouseMoneyScaleOut() throws {
         openTab("alena.tab.portfolio", "Portfolio")
+        openPortfolioPane("live")
         let card = scrollIntoView("house-money-tracker", maxSwipes: 8)
         XCTAssertTrue(card.exists, "House-Money tracker missing")
         XCTAssertTrue(find("house-money-target", timeout: 3).exists, "Trim target missing")
@@ -650,12 +670,15 @@ final class AlenaUITests: XCTestCase {
 
     func testRound5PortfolioGreeksAnalyticsFeedback() throws {
         openTab("alena.tab.portfolio", "Portfolio")
+        openPortfolioPane("live")
         XCTAssertTrue(scrollIntoView("alena.greeks.meter", maxSwipes: 10).exists, "Greeks meter missing")
         XCTAssertTrue(find("alena.greeks.thetaHour", timeout: 3).exists || scrollIntoView("alena.greeks.thetaHour", maxSwipes: 3).exists, "Hourly theta missing")
         snapshot("round5-greeks")
+        openPortfolioPane("analytics")
         XCTAssertTrue(scrollIntoView("alena.analytics.breakdown", maxSwipes: 20).exists, "Win/Loss analytics missing")
         XCTAssertTrue(find("alena.analytics.bucket.open_drive", timeout: 3).exists, "Open-drive bucket missing")
         snapshot("round5-analytics")
+        openPortfolioPane("journal")
         let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'alena.feedback.trade.' AND identifier ENDSWITH '.open'")).firstMatch
         if !open.exists { _ = scrollIntoView("alena.feedback.trade.demo-t1.open", maxSwipes: 20) }
         XCTAssertTrue(open.waitForExistence(timeout: 5), "Feedback composer missing on trade card")
@@ -745,7 +768,7 @@ final class AlenaUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(title.frame.minX, win.minX - 0.5, "Header title clipped on left on \(t.label): \(title.frame)")
             XCTAssertLessThanOrEqual(title.frame.maxX, win.maxX + 0.5, "Header title clipped on right on \(t.label): \(title.frame)")
             // Round 7: Quick-Search pill + live freshness pulse must sit fully inside the 466pt cover.
-            for hid in ["alena.quickSearch.pill", "alena.header.session", "alena.button.settings"] {
+            for hid in ["alena.quickSearch.pill", "alena.header.identity", "alena.button.settings"] {
                 let h = find(hid, timeout: 2)
                 XCTAssertTrue(h.exists, "Missing \(hid) on \(t.label)")
                 XCTAssertGreaterThanOrEqual(h.frame.minX, win.minX - 0.5, "\(hid) clipped on left on \(t.label): \(h.frame)")
@@ -894,8 +917,8 @@ final class AlenaUITests: XCTestCase {
 
         find("alena.quickSearch.pill", timeout: 3).tap()
         let f2 = find("alena.quickSearch.field", timeout: 3)
-        f2.tap(); f2.typeText("NVDA")
-        let payoff = find("alena.quickSearch.payoff.NVDA", timeout: 4)
+        f2.tap(); f2.typeText("NVDA260117C190")
+        let payoff = find("alena.quickSearch.payoff.NVDA260117C190", timeout: 4)
         XCTAssertTrue(payoff.exists, "Payoff Lab action missing")
         payoff.tap()
         XCTAssertTrue(find("alena.optionsChain", timeout: 6).exists, "Payoff Lab preview did not open")
@@ -1028,7 +1051,9 @@ final class AlenaUITests: XCTestCase {
         let toggle = scrollIntoView("alena.market.splitViewToggle")
         XCTAssertTrue(toggle.exists, "Split view toggle missing")
         assertInsideWindow(toggle, "Split view toggle")
-        toggle.tap()
+        // Round 10: unified 1-up | 2-up | 4-up chart-mode control.
+        let twoUp = toggle.buttons["2-up"].firstMatch
+        if twoUp.exists { twoUp.tap() } else { toggle.tap() }
         let split = scrollTo("alena.market.splitView")
         XCTAssertTrue(split.exists, "Split view grid missing")
         XCTAssertTrue(find("alena.market.splitView.pane.SPY", timeout: 5).exists, "SPY pane missing")
@@ -1036,7 +1061,8 @@ final class AlenaUITests: XCTestCase {
         snapshot("round9-split-expected-move")
         assertInsideWindow(split, "Split view")
         let back = scrollIntoView("alena.market.splitViewToggle")
-        if back.isHittable { back.tap() }
+        let oneUp = back.buttons["1-up"].firstMatch
+        if oneUp.exists && oneUp.isHittable { oneUp.tap() }
         assertAlive()
     }
 
@@ -1051,6 +1077,7 @@ final class AlenaUITests: XCTestCase {
 
     func testRound9PortfolioCashflowToggleAndSheet() throws {
         openTab("alena.tab.portfolio", "Portfolio")
+        openPortfolioPane("analytics")
         let mode = scrollIntoView("alena.equity.modeToggle")
         XCTAssertTrue(mode.exists, "Raw/Trading toggle missing")
         let trading = mode.buttons["Trading Return %"].firstMatch
@@ -1074,6 +1101,7 @@ final class AlenaUITests: XCTestCase {
 
     func testRound9MilestonesScorecardRecapBlotter() throws {
         openTab("alena.tab.portfolio", "Portfolio")
+        openPortfolioPane("analytics")
         let ms = scrollIntoView("alena.milestones.card", maxSwipes: 20)
         XCTAssertTrue(ms.exists, "Milestone card missing")
         snapshot("round9-milestones")
@@ -1082,6 +1110,7 @@ final class AlenaUITests: XCTestCase {
         XCTAssertTrue(wk.exists, "Weekly scorecard missing")
         XCTAssertTrue(find("alena.weeklyScorecard.aiSpend", timeout: 4).exists, "AI spend row missing")
         snapshot("round9-weekly-scorecard")
+        openPortfolioPane("journal")
         let recap = scrollIntoView("alena.recap.card", maxSwipes: 20)
         XCTAssertTrue(recap.exists, "Recap card missing")
         let mask = find("alena.recap.maskToggle", timeout: 4)
@@ -1102,6 +1131,7 @@ final class AlenaUITests: XCTestCase {
 
     func testRound9PreFlightAndWhatIf() throws {
         openTab("alena.tab.portfolio", "Portfolio")
+        openPortfolioPane("live")
         let badge = scrollIntoView("alena.preflight.badge", maxSwipes: 20)
         XCTAssertTrue(badge.exists, "Pre-flight badge missing")
         badge.tap()

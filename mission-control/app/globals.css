@@ -240,3 +240,30 @@ html[data-density="spacious"] .card{padding:16px}
 
 /* Optional standby machine (PROLED) resting offline: neutral/muted, never the red offline styling. */
 .m.standby-optional{opacity:.7;border-color:var(--line, #334155)}.m.standby-optional .tag{color:var(--dim)}
+/* Round 10 */
+.mode-badge{font:600 11px/1 var(--mono,monospace);padding:4px 8px;border-radius:999px;letter-spacing:.4px;white-space:nowrap;border:1px solid}
+.mode-badge.demo{color:#fbbf24;border-color:#fbbf2466;background:#fbbf2414}
+.mode-badge.live{color:#34d399;border-color:#34d39966;background:#34d39914}
+.mode-badge.stale{color:#e8e8ec;border-color:#8a8a9466;background:#8a8a9414}
+.workspace-content[data-pfview="live"] .pf-group:not([data-pfgroup="live"]),
+.workspace-content[data-pfview="analytics"] .pf-group:not([data-pfgroup="analytics"]),
+.workspace-content[data-pfview="journal"] .pf-group:not([data-pfgroup="journal"]){display:none}
+.pf-group{display:grid;gap:14px;min-width:0}.full-width{grid-column:1/-1}
+.pf-views{justify-self:start}
+.recap-collapse>summary{cursor:pointer;font-weight:600}
+.workspace-content,main{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+.grid>:last-child:nth-child(odd),.pos>:last-child:nth-child(odd),.fleet>:last-child:nth-child(odd),.mv-grid>:last-child:nth-child(odd),.lone-full{grid-column:1/-1}
+.pos-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:nowrap}
+.pos-top .sym,.pos-top .pnl{white-space:nowrap;flex-shrink:0}
+.pos-sub{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px}
+.badge-subdued{font-size:11px;color:#aaaab4;border:1px solid #2a2a30;border-radius:999px;padding:1px 6px}
+.greeks-2x2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.greeks-msg{white-space:normal;overflow:visible;text-overflow:clip}
+.health-jump{background:#22d3ee!important;color:#05050a!important;font-weight:700;border-color:#22d3ee!important}
+.wl-row-pct{min-width:72px;text-align:right;display:inline-block}
+.wl-actions{width:28px;display:inline-flex;justify-content:center}
+input::placeholder{color:#9a9aa6;opacity:1}
+button:disabled{color:#b0b0ba;opacity:.75}
+.risk-summary .kv b{white-space:nowrap}.stress-warn{color:#fbbf24}
+.split-grid>.focus{outline:2px solid #22d3ee;border-radius:10px}
+.mc-header{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}

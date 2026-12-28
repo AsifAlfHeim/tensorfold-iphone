@@ -2,23 +2,44 @@ import SwiftUI
 
 struct FleetView: View {
     @EnvironmentObject private var store: MissionControlStore
+    @EnvironmentObject private var layout: LayoutCoordinator
 
     var body: some View {
         let fleet = store.fleet
         TabScroll(tab: .fleet) {
-            Picker("Fleet", selection: $store.fleetSegment) {
-                ForEach(FleetSegment.allCases) { Text($0.title).tag($0) }
+            // Round 10: explicit buttons instead of a segmented Picker. On iPhone 18 Pro Max the
+            // system segmented control stayed on AI Fleet after a tap on Machines.
+            HStack(spacing: 4) {
+                ForEach(FleetSegment.allCases) { segment in
+                    let selected = store.fleetSegment == segment
+                    Button {
+                        store.fleetSegment = segment
+                    } label: {
+                        Text(segment.title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .foregroundStyle(selected ? Color.black : Alena.text)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Alena.cyan : Color.clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(segment.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
             }
-            .pickerStyle(.segmented)
+            .padding(3)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("alena.fleet.segment")
             .id("segment")
             if store.fleetSegment == .aiFleet {
                 AiFleetView(store: store).id("aifleet")
             } else {
                 leaderCard(fleet).id("leader")
-                AdaptiveGrid {
-                    ForEach(fleet.entries) { MachineCard(entry: $0) }
-                }.id("machines")
+                // Round 10: a lone 3rd machine card spans the full width.
+                AdaptivePairGrid(items: fleet.entries, columns: min(layout.posture.columns, 2)) { MachineCard(entry: $0) }
+                    .id("machines")
                 keepaliveCard(fleet).id("keepalive")
             }
         }
@@ -36,7 +57,9 @@ struct FleetView: View {
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .foregroundStyle(fleet.leader == nil ? Alena.red : Alena.text)
             }
-            Text(fleet.chainDescription).font(.system(.footnote, design: .monospaced)).foregroundStyle(Alena.textMuted)
+            // Round 10: human-readable failover copy (raw chainDescription stays in the model for tests/logs).
+            Text(fleet.chainSummary).font(.footnote).foregroundStyle(Alena.textMuted)
+                .accessibilityIdentifier("alena.fleet.chainSummary")
                 .fixedSize(horizontal: false, vertical: true)
         }
         .alenaCard(tint: fleet.leader == nil ? Alena.red : Alena.green)
@@ -106,7 +129,7 @@ struct MachineCard: View {
         switch entry.role {
         case .leader: return Badge(text: "Leader", color: Alena.green, filled: true)
         case .standby: return Badge(text: "Standby", color: Alena.cyan)
-        case .gaming: return Badge(text: "Gaming", color: Alena.violet)
+        case .gaming: return Badge(text: "Paused (gaming)", color: Alena.violet)
         case .down:
             // Optional standby (PROLED): resting offline shows a neutral "Standby" instead of a red "Down".
             if OptionalStandbyMachine.isOptional(entry.id) { return Badge(text: "Standby", color: Alena.textMuted) }
@@ -117,7 +140,8 @@ struct MachineCard: View {
     @ViewBuilder private func badges(_ hb: MachineHeartbeat) -> some View {
         if hb.gamingMode || hb.powerText != nil || hb.thermalState?.isElevated == true {
             HStack(spacing: 6) {
-                if hb.gamingMode {
+                // The role badge already says "Paused (gaming)"; only show the flag badge when the role doesn't.
+                if hb.gamingMode && entry.role != .gaming {
                     Badge(text: "GAMING.flag", color: Alena.violet, filled: true)
                         .accessibilityLabel("GAMING.flag set")
                 }

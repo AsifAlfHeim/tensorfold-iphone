@@ -1,4 +1,5 @@
 "use client";
+import { SEARCH_PLACEHOLDER } from "@/lib/round10";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { baseSymbol, searchSymbols, type SearchResult } from "@/lib/round7";
 import { blackScholes, DEFAULT_IV } from "@/lib/optionsPayoff";
@@ -56,13 +57,11 @@ export function CommandSearch({ open, onClose, watched }: { open: boolean; onClo
   const run = async (fn: () => Promise<string | null> | void, close = true) => { setMsg(null); const e = await fn(); if (e) setMsg(e); else if (close) onClose(); };
   const pin = (r: SearchResult) => run(async () => { const e = await pinToWatchlist(r.base); if (!e) { setPinned((p) => [...p, r.base]); setMsg(`Pinned ${r.base}`); } return e; }, false);
   const actions = (r: SearchResult) => <span className="cs-actions">
-    <button type="button" onClick={() => run(() => jumpToChart(r.base))}>Jump to Chart</button>
-    <button type="button" disabled={all.includes(r.base)} onClick={() => void pin(r)}>{all.includes(r.base) ? "Pinned" : "Pin to Watchlist"}</button>
-    <button type="button" onClick={() => run(() => previewSymbolInPayoff(r.base))}>Preview in Payoff Lab</button></span>;
+    <button type="button" disabled={all.includes(r.base)} onClick={(e) => { e.stopPropagation(); void pin(r); }}>{all.includes(r.base) ? "Pinned" : "Pin"}</button></span>;
   return <dialog className="playbook cmdk" ref={dlg} aria-label="Symbol search" onClose={onClose} onCancel={(e) => { e.preventDefault(); onClose(); }}
     onClick={(e) => { if (e.target === dlg.current) onClose(); }}>
     <div className="guide-body">
-      <input ref={input} className="cs-input" aria-label="Search symbols" placeholder="Search tickers, ETFs, crypto or contracts (NVDA, BTC-USD, SPY 600C)" value={q}
+      <input ref={input} className="cs-input" aria-label="Search symbols" placeholder={SEARCH_PLACEHOLDER} value={q}
         onChange={(e) => { setQ(e.target.value.toUpperCase()); setActive(0); }}
         onKeyDown={(e) => {
           if (e.key === "Escape") { e.preventDefault(); onClose(); }
@@ -71,7 +70,7 @@ export function CommandSearch({ open, onClose, watched }: { open: boolean; onClo
           else if (e.key === "Enter" && results[active]) { e.preventDefault(); void run(() => jumpToChart(results[active].base)); }
         }} />
       {msg && <div className="small dim" role="status">{msg}</div>}
-      <ul className="cs-list" role="listbox">{results.map((r, i) => <li key={r.kind + r.symbol} className={`cs-row ${i === active ? "on" : ""}`} role="option" aria-selected={i === active} onMouseEnter={() => setActive(i)}>
+      <ul className="cs-list" role="listbox">{results.map((r, i) => <li key={r.kind + r.symbol} className={`cs-row ${i === active ? "on" : ""}`} role="option" aria-selected={i === active} onMouseEnter={() => setActive(i)} onClick={() => void run(() => jumpToChart(r.base))}>
         <span className="cs-sym"><b>{r.symbol}</b><small className="chip dim">{r.label}</small>{r.base !== r.symbol && <small className="dim">→ {r.base}</small>}</span>{actions(r)}</li>)}
         {!results.length && <li className="banner">No matches. Type any ticker like PLTR or BRK.B.</li>}</ul>
       <div className="small dim">↑↓ to move · Enter opens chart · Esc closes</div>

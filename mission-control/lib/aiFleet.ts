@@ -174,9 +174,9 @@ export function computeSystemHealth(input: { heartbeats: Beat[]; portfolioSynced
   const dsLow = aiAccounts.find((a) => isDeepseek(a) && a.balance_usd != null && a.balance_usd < DEEPSEEK_LOW_BALANCE_USD);
   const amberAi = eff.find((x) => x.s === "low" || x.s === "stale");
   const ai: HealthPillar = reauth
-    ? { name: "AI Accounts", level: "red", detail: `${reauth.a.display_name} needs re-auth`, jump_target: { tab: "Fleet", subtab: "ai-fleet", account_id: reauth.a.account_id, reason: "Re-auth needed" } }
+    ? { name: "AI Accounts", level: "amber", detail: `${reauth.a.display_name} needs re-auth`, jump_target: { tab: "Fleet", subtab: "ai-fleet", account_id: reauth.a.account_id, reason: "Re-auth needed" } }
     : dsLow
-      ? { name: "AI Accounts", level: "red", detail: `DeepSeek $${(dsLow.balance_usd ?? 0).toFixed(2)} left`, jump_target: { tab: "Fleet", subtab: "ai-fleet", account_id: dsLow.account_id, reason: "DeepSeek balance low" } }
+      ? { name: "AI Accounts", level: "amber", detail: `DeepSeek $${(dsLow.balance_usd ?? 0).toFixed(2)} left`, jump_target: { tab: "Fleet", subtab: "ai-fleet", account_id: dsLow.account_id, reason: "DeepSeek balance low" } }
       : amberAi
         ? { name: "AI Accounts", level: "amber", detail: `${amberAi.a.display_name} ${amberAi.s}`, jump_target: { tab: "Fleet", subtab: "ai-fleet", account_id: amberAi.a.account_id, reason: `AI lane ${amberAi.s}` } }
         : { name: "AI Accounts", level: aiAccounts.length ? "green" : "amber", detail: aiAccounts.length ? `${aiAccounts.length} accounts OK` : "No accounts synced", jump_target: aiAccounts.length ? null : { tab: "Fleet", subtab: "ai-fleet", reason: "No AI accounts" } };

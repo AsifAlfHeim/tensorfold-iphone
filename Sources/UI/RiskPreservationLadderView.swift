@@ -49,7 +49,7 @@ struct RiskPreservationLadderView: View {
         return VStack(alignment: .leading, spacing: 10) {
             Text("Daily guardrails").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).accessibilityIdentifier("alena.portfolio.ladder.losscap")
             HStack {
-                Text("Loss cap \(Int(PreservationLadderState.dailyLossCapPct))%").font(.subheadline).foregroundStyle(Alena.textMuted)
+                Text("Daily equity-loss limit \(Int(PreservationLadderState.dailyLossCapPct))%").font(.subheadline).foregroundStyle(Alena.textMuted)
                 InfoPopoverButton(topicID: "daily_loss_cap")
                 Spacer(minLength: 6)
                 Text("\(PortfolioView.usd(s.dailyLossUsedUSD)) / \(PortfolioView.usd(s.dailyLossCapUSD))")
@@ -67,14 +67,14 @@ struct RiskPreservationLadderView: View {
                 }
             }
             .frame(height: 10)
-            Text("\(PortfolioView.usd(s.lossCapRemainingUSD)) headroom before stop").font(.caption2).foregroundStyle(Alena.textDim)
+            Text("\(PortfolioView.usd(s.lossCapRemainingUSD)) distance to floor (vs day-start equity)").font(.caption2).foregroundStyle(Alena.textDim)
             HStack(spacing: 6) {
                 Text("Trades").font(.subheadline).foregroundStyle(Alena.textMuted)
                 InfoPopoverButton(topicID: "trade_limit")
                 if s.noDailyTradeCap {
                     // Compact single-line badge: never one pill per trade (limit 20 blew the card past the screen edges).
                     Spacer(minLength: 4)
-                    Text(s.tradesBadgeText)
+                    Text(TradeCountCopy.text(count: s.dailyTradesCount))
                         .font(.system(.caption, design: .monospaced).weight(.bold).monospacedDigit())
                         .foregroundStyle(Alena.cyan)
                         .lineLimit(1).minimumScaleFactor(0.6)

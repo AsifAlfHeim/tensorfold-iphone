@@ -1,6 +1,7 @@
 "use client";
+import { SPLIT_LAYOUTS, splitLayoutLabel, expectedMoveLabel } from "@/lib/round10";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { computeExpectedMove, formatExpectedMove, EXPECTED_MOVE_SYMBOLS, type ExpectedMove } from "@/lib/expectedMove";
+import { computeExpectedMove, EXPECTED_MOVE_SYMBOLS, type ExpectedMove } from "@/lib/expectedMove";
 import { n, pct, pnlCls, type Row } from "./format";
 
 type Bar = { ts: string; close: number; high: number; low: number };
@@ -42,8 +43,8 @@ function Pane({ symbol, cursor, onCursor, em }: { symbol: string; cursor: number
     const i = Math.max(0, Math.min(bars.length - 1, Math.round(((px - PAD.l) / (W - PAD.l - PAD.r)) * (bars.length - 1)))); onCursor(Date.parse(bars[i].ts)); };
   const band = (v: number, label: string) => geo && v >= geo.lo && v <= geo.hi ? <g key={label}><line x1={PAD.l} x2={W - PAD.r} y1={geo.y(v)} y2={geo.y(v)} stroke="#c4b5fd" strokeDasharray="3 3" /><text x={W - PAD.r + 3} y={geo.y(v) + 3} fontSize={9} fill="#c4b5fd">{label}</text></g> : null;
   return <div className="split-pane">
-    <div className="row small"><b className="sym">{symbol}</b><span>{n(shown?.close)} <span className={pnlCls(ch)}>{ch == null || !first ? "" : pct((ch / first.close) * 100)}</span></span></div>
-    {em && <small className="chip em-chip">EM {formatExpectedMove(em)} · {em.source}</small>}
+    <div className="row small"><b className="sym">{symbol}</b><small className="dim">1D</small><span>{n(shown?.close)} <span className={pnlCls(ch)}>{ch == null || !first ? "" : pct((ch / first.close) * 100) + " session"}</span></span></div>
+    {em && <small className="chip em-chip">{expectedMoveLabel(em)}</small>}
     {err && !bars.length ? <div className="banner">{err}</div> : !geo ? <div className="banner">Loading {symbol}…</div> :
       <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label={`${symbol} intraday chart`} onMouseMove={(e) => move(e.clientX)} onMouseLeave={() => onCursor(null)} onTouchMove={(e) => move(e.touches[0].clientX)} onTouchEnd={() => onCursor(null)}>
         {em && band(em.upper, "+1σ")}{em && band(em.lower, "-1σ")}
@@ -55,14 +56,14 @@ function Pane({ symbol, cursor, onCursor, em }: { symbol: string; cursor: number
 
 /** 2-up / 4-up live chart grid with synced crosshair readout. */
 export function MultiChartSplitView({ rows = [], watchlist = [], vix = null }: { rows?: Row[]; watchlist?: string[]; vix?: number | null }) {
-  const [layout, setLayout] = useState<2 | 4>(2);
+  const [layout, setLayout] = useState<1 | 2 | 4>(2);
   const pool = useMemo(() => [...new Set([...DEFAULT_SPLIT, ...watchlist.filter((s) => s !== "VIX")])], [watchlist]);
   const [syms, setSyms] = useState<string[]>(DEFAULT_SPLIT);
   const [cursor, setCursor] = useState<number | null>(null);
   const [focus, setFocus] = useState(0);
   const shown = syms.slice(0, layout);
   return <section className="card" id="split"><h2>Multi-Chart Split View</h2>
-    <div className="row small"><div className="seg compact">{([2, 4] as const).map((k) => <button key={k} type="button" className={layout === k ? "on" : ""} onClick={() => setLayout(k)}>{k}-up</button>)}</div>
+    <div className="row small"><div className="seg compact">{SPLIT_LAYOUTS.map((k) => <button key={k} type="button" className={layout === k ? "on" : ""} onClick={() => setLayout(k)}>{splitLayoutLabel(k)}</button>)}</div><span className="chip dim">1D · 5m</span>
       <span className="dim">{cursor == null ? "Hover to sync crosshair" : `Crosshair ${new Date(cursor).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" })} ET`}</span></div>
     <div className="split-pick seg compact">{shown.map((s, i) => <select key={i} aria-label={`Pane ${i + 1} symbol`} value={s} onChange={(e) => setSyms((x) => x.map((v, j) => (j === i ? e.target.value : v)))}>{pool.map((p) => <option key={p}>{p}</option>)}</select>)}</div>
     <div className="split-tabs seg compact">{shown.map((s, i) => <button key={s + i} type="button" className={focus === i ? "on" : ""} onClick={() => setFocus(i)}>{s}</button>)}</div>

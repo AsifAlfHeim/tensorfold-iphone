@@ -135,7 +135,7 @@ describe("round 7: UI prefs", () => {
     expect(moveSection(DEFAULT_PREFS, "positions", -1)).toBe(DEFAULT_PREFS);
     expect(moveSection(DEFAULT_PREFS, "focus", 1)).toBe(DEFAULT_PREFS); // last in Trade space
     const h = toggleSection(p, "news"); expect(h.hidden).toEqual(["news"]); expect(toggleSection(h, "news").hidden).toEqual([]);
-    expect(prefsCss(h)).toContain('[data-section="news"]{order:14;display:none}');
+    expect(prefsCss(h)).toContain('[data-section="news"]{order:17;display:none}');
     expect(resetLayout(h)).toMatchObject({ order: SECTION_IDS, hidden: [] });
     expect(normalizePrefs({ density: "compact", order: ["fleet", "nope"], hidden: ["x"] })).toMatchObject({ density: "compact", hidden: [], chimes: false });
     expect(normalizePrefs({ order: ["fleet"] }).order[0]).toBe("fleet"); expect(normalizePrefs(null).order).toHaveLength(SECTION_IDS.length);

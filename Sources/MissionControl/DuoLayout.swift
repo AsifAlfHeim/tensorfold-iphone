@@ -100,6 +100,8 @@ public struct NavigationState: Codable, Sendable, Equatable {
     public var symbol: String?
     /// Focus | News segment inside the Focus tab; survives fold/unfold/rotate with everything else here.
     public var focusPane: FocusPane = .focus
+    /// Round 10: Portfolio Live | Analytics | Journal sub-tab; persisted here so fold/unfold/rotate never resets it.
+    public var portfolioPane: PortfolioPane = .live
     /// Last visible section id per tab.
     public var scrollAnchors: [MissionControlTab: String] = [:]
 
@@ -112,7 +114,7 @@ public struct NavigationState: Codable, Sendable, Equatable {
     }
 
     // Codable can't key a dictionary by an enum as a JSON object, so persist it with raw-string keys.
-    private enum CodingKeys: String, CodingKey { case tab, symbol, focusPane, scrollAnchors }
+    private enum CodingKeys: String, CodingKey { case tab, symbol, focusPane, portfolioPane, scrollAnchors }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // Older builds persisted `news`/`settings` (or an unknown raw value) as the tab; map them onto the 5-tab bar.
@@ -123,6 +125,7 @@ public struct NavigationState: Codable, Sendable, Equatable {
         // A legacy top-level Shadow/News tab opens its Focus segment; otherwise keep the stored segment.
         focusPane = decoded.isPrimary ? (storedPane ?? .focus) : (decoded.focusPane ?? storedPane ?? .focus)
         symbol = try c.decodeIfPresent(String.self, forKey: .symbol)
+        portfolioPane = ((try? c.decodeIfPresent(PortfolioPane.self, forKey: .portfolioPane)) ?? nil) ?? .live
         let raw = try c.decodeIfPresent([String: String].self, forKey: .scrollAnchors) ?? [:]
         scrollAnchors = Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in MissionControlTab(rawValue: k).map { ($0, v) } })
     }
@@ -131,6 +134,7 @@ public struct NavigationState: Codable, Sendable, Equatable {
         try c.encode(tab, forKey: .tab)
         try c.encodeIfPresent(symbol, forKey: .symbol)
         try c.encode(focusPane, forKey: .focusPane)
+        try c.encode(portfolioPane, forKey: .portfolioPane)
         try c.encode(Dictionary(uniqueKeysWithValues: scrollAnchors.map { ($0.key.rawValue, $0.value) }), forKey: .scrollAnchors)
     }
 }

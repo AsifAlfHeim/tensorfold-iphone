@@ -115,6 +115,8 @@ describe("GET/POST /api/market/bars", () => {
   it("serves cached Neon bars without hitting Yahoo, and validates params", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
+    // Pin to a post-market bar so the cache-freshness check is not calendar-dependent.
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-16T22:00:00Z"));
     respond = (t) => t.includes("FROM market_bars") ? [{ ts: new Date().toISOString(), open: "1", high: "2", low: "0.5", close: "1.5", volume: "10", vwap: "1.3", ema9: null, ema20: null, rsi14: null }] : [];
     const { GET } = await import("@/app/api/market/bars/route");
     const j = await (await GET(req("/api/market/bars?symbol=qqq&range=5d"))).json();
@@ -123,6 +125,7 @@ describe("GET/POST /api/market/bars", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect((await GET(req("/api/market/bars?range=1y"))).status).toBe(400);
     expect((await GET(req("/api/market/bars", "GET", undefined, "")))).toHaveProperty("status", 401);
+    vi.useRealTimers();
   });
 
   it("degrades gracefully when Yahoo fails", async () => {

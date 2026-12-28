@@ -123,6 +123,22 @@ struct EquityCurveView: View {
     }
     #endif
 
+    /// Compact progress pills for milestones (off-scale ones never flatten the curve).
+    private func milestoneStrip(current: Double, milestones: [PortfolioMilestone]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(milestones.filter { $0.value > current }.prefix(2)) { m in
+                let p = EquityAxis.milestoneProgress(current: current, milestone: m.value)
+                HStack(spacing: 8) {
+                    Text(AlenaUIFormat.humanize(m.label)).font(.caption2.weight(.semibold)).foregroundStyle(Alena.amber).lineLimit(1)
+                    Meter(value: p.fraction, color: Alena.amber)
+                    Text(p.label).font(.caption2.monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).fixedSize()
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("alena.portfolio.equity.milestoneStrip")
+    }
+
     @ViewBuilder private func chart(_ h: PortfolioHistoryResponse, _ color: Color) -> some View {
         if h.points.count < 2 {
             Text(h.points.isEmpty ? "No balance history yet." : "One snapshot so far; the curve fills in as the MCP posts updates.")
@@ -130,9 +146,11 @@ struct EquityCurveView: View {
         } else {
             #if canImport(Charts)
             let eqs = h.points.map(\.totalEquity)
-            let ms = showMilestones ? h.milestones : []
-            let lo = (eqs + ms.map(\.value)).min() ?? 0, hi = (eqs + ms.map(\.value)).max() ?? 1
-            let pad = max((hi - lo) * 0.06, 1)
+            // Round 10: auto-scale around observed equity (+12% padding). Only milestones that already fall inside
+            // that window are drawn as rules; distant ones (e.g. $5,000) live in the progress strip below.
+            let dom = EquityAxis.domain(values: eqs, padding: 0.12)
+            let ms = showMilestones ? h.milestones.filter { dom.contains($0.value) } : []
+            let lo = dom.lowerBound, pad = 0.0
             Chart {
                 ForEach(h.points) { p in
                     AreaMark(x: .value("Time", p.recordedAt), yStart: .value("Base", lo - pad), yEnd: .value("Equity", p.totalEquity))
@@ -153,14 +171,15 @@ struct EquityCurveView: View {
                     PointMark(x: .value("Scrub", s.recordedAt), y: .value("Equity", s.totalEquity)).foregroundStyle(color)
                 }
             }
-            .chartYScale(domain: (lo - pad)...(hi + pad))
+            .chartYScale(domain: dom)
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
             .chartOverlay { proxy in
                 GeometryReader { geo in
                     Rectangle().fill(.clear).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0)
+                        .simultaneousGesture(DragGesture(minimumDistance: 10)
                             .onChanged { v in
+                                guard abs(v.translation.width) >= abs(v.translation.height) else { return }
                                 if let frame = proxy.plotFrame {
                                     let x = v.location.x - geo[frame].origin.x
                                     if let d: Date = proxy.value(atX: x) {
@@ -174,6 +193,7 @@ struct EquityCurveView: View {
             .frame(height: compact ? 140 : 190)
             .accessibilityIdentifier("alena.portfolio.equity.chart")
             #endif
+            if showMilestones { milestoneStrip(current: h.points.last?.totalEquity ?? 0, milestones: h.milestones) }
         }
     }
 }

@@ -1,0 +1,31 @@
+"use client";
+import { useEffect, useState } from "react";
+import { riskSummary, zeroDteCloseout } from "@/lib/round10";
+import { usd, pnlCls, type Row } from "./format";
+
+/** Authoritative daily risk: 25% equity-loss floor vs day-start, separate from open-position stress, plus 0DTE-only closeout. */
+export function PortfolioRiskSummary({ initialAccount, initialRisk, initialPositions = [] }: { initialAccount: Row | null; initialRisk: Row | null; initialPositions?: Row[] }) {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => { setNow(new Date()); const id = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(id); }, []);
+  const a = initialAccount, cap = initialRisk?.daily_loss_cap;
+  const start = cap?.day_start_equity ?? a?.day_start_equity ?? (a?.total_equity != null ? Number(a.total_equity) - Number(a?.day_pnl ?? a?.day_unrealized_pnl ?? 0) : null);
+  const s = riskSummary({ dayStartEquity: start == null ? null : Number(start), equity: a?.total_equity ?? null, netPnl: a?.day_pnl ?? null,
+    openStressLoss: initialRisk?.open_stress_loss_usd ?? null });
+  const z = now ? zeroDteCloseout(initialPositions as never[], now) : null;
+  return <section className="card risk-summary" id="pf-risk" aria-label="Daily risk summary"><h2>Daily Risk</h2>
+    {!s ? <div className="banner">Day-start equity unavailable</div> : <>
+      <div className="kv">
+        <span>Day-start equity</span><b>{usd(s.dayStartEquity)}</b>
+        <span>25% daily loss limit</span><b>{usd(s.limitUsd)}</b>
+        <span>Hard equity floor (75%)</span><b>{usd(s.floorUsd)}</b>
+        <span>Today&apos;s net P&amp;L</span><b className={pnlCls(s.netPnl)}>{usd(s.netPnl)}</b>
+        <span>Distance to floor</span><b className={s.breached ? "down" : ""}>{usd(s.distanceToFloor)} <em>({s.distancePct.toFixed(0)}% of limit)</em></b>
+      </div>
+      <h3>Open-position stress risk</h3>
+      <div className="kv"><span>Open-position stress loss</span><b className={s.stressExceedsBuffer ? "stress-warn" : ""}>{s.openStressLoss == null ? "—" : usd(s.openStressLoss)}</b></div>
+      <small className={s.stressExceedsBuffer ? "stress-warn" : "dim"}>{s.stressNote}. Stress is a scenario, not realized daily loss.</small>
+    </>}
+    <h3>0DTE Closeout</h3>
+    <div data-testid="zero-dte">{z ? z.label : "3:20 PM ET"}{z?.swingLabel ? <small className="dim"> · {z.swingLabel}</small> : null}</div>
+  </section>;
+}

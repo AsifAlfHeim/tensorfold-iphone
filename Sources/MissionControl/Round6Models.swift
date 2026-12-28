@@ -267,7 +267,7 @@ public enum LayoutMetrics {
     public static let compactHeaderMaxWidth: CGFloat = 420
     public static func isCompactHeader(width: CGFloat) -> Bool { width < compactHeaderMaxWidth }
     /// Space reserved under scroll content so nothing hides behind the tab bar.
-    public static let bottomClearance: CGFloat = 24
+    public static let bottomClearance: CGFloat = 96   // Round 10: clears the floating tab bar
 }
 
 public extension Fmt {
