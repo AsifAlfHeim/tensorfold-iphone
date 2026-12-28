@@ -29,7 +29,7 @@ export type AiFleetResponse = {
 export type HealthLevel = "green" | "amber" | "red";
 export type HealthJumpTarget = { tab: "Fleet" | "Portfolio"; subtab?: "ai-fleet" | "machines"; account_id?: string; reason: string };
 export type HealthPillar = { name: "Watchers" | "Robinhood Sync" | "AI Accounts"; level: HealthLevel; detail: string; jump_target: HealthJumpTarget | null };
-export type SystemHealthSummary = { overall: HealthLevel; pillars: HealthPillar[]; jump_target: HealthJumpTarget | null; generated_at: string };
+export type SystemHealthSummary = { overall: HealthLevel; pillars: HealthPillar[]; jump_target: HealthJumpTarget | null; generated_at: string; machines?: MachineHealth[]; stale_machine_alerts?: StaleMachineAlert[] };
 export type AiAlert = { key: string; account_id: string; status: string; title: string; body: string };
 
 export const SYNC_COOLDOWN_SECONDS = 60;
@@ -82,18 +82,84 @@ export function computeSyncCooldownRemaining(lastRequestedAt: string | Date | nu
 }
 
 type Beat = { machine_id: string; last_seen: string | Date | null; gaming_mode?: boolean | null };
+
+// Optional standby machines (Dec 28, 2026).
+/**
+ * PROLED is an optional standby machine: it sleeps normally when unused, so an offline/stale PROLED must never
+ * turn Watchers (or the System Health Dot) amber/red and must never raise a stale-machine alert, as long as the
+ * primary machines (Studio, ROGSTER) follow their existing rules. Live DB ids are exactly 'studio' | 'rogster' | 'proled'
+ * (machine_heartbeats CHECK constraint); matching is case-insensitive and tolerates a 'proled-*' / 'proled_*' suffix.
+ */
+export const OPTIONAL_STANDBY_MACHINES: readonly string[] = ["proled"];
+export function isOptionalStandbyMachine(id: unknown): boolean {
+  const s = String(id ?? "").trim().toLowerCase();
+  return OPTIONAL_STANDBY_MACHINES.some((m) => s === m || s.startsWith(`${m}-`) || s.startsWith(`${m}_`));
+}
+
+export type MachineHealthStatus = "healthy" | "standby" | "stale";
+export type MachineHealth = {
+  machine_id: string; label: string; optional: boolean; standby: boolean; status: MachineHealthStatus;
+  age_seconds: number | null; last_seen: string | null;
+};
+export type StaleMachineAlert = { key: string; machine_id: string; title: string; body: string };
+
+const MACHINE_LABEL: Record<string, string> = { studio: "Studio", rogster: "ROGSTER", proled: "PROLED" };
+const machineLabel = (id: string) => MACHINE_LABEL[id.trim().toLowerCase()] ?? id;
+const beatAge = (v: string | Date | null | undefined, t: number) => (v == null ? Infinity : (t - new Date(v).getTime()) / 1000);
+const isoOrNull = (v: string | Date | null | undefined) => {
+  if (v == null) return null;
+  const d = new Date(v);
+  return Number.isFinite(d.getTime()) ? d.toISOString() : null;
+};
+
+/** Per-machine health for the UI: a stale/offline optional standby machine reads "standby" (neutral), never "stale". */
+export function computeMachineHealth(heartbeats: Beat[], now: Date): MachineHealth[] {
+  const t = now.getTime();
+  return heartbeats.map((b) => {
+    const a = beatAge(b.last_seen, t);
+    const fresh = a <= HEARTBEAT_STALE_SECONDS;
+    const optional = isOptionalStandbyMachine(b.machine_id);
+    const standby = optional && !fresh;
+    return {
+      machine_id: String(b.machine_id), label: machineLabel(String(b.machine_id)), optional, standby,
+      status: fresh ? "healthy" : standby ? "standby" : "stale",
+      age_seconds: Number.isFinite(a) ? Math.max(0, Math.round(a)) : null, last_seen: isoOrNull(b.last_seen),
+    };
+  });
+}
+
+/**
+ * Stale-machine alert candidates (APNs / ntfy). Optional standby machines (PROLED) are always skipped, so a sleeping
+ * PROLED never produces a stale-watcher alert. Primary machines keep the existing 180 s heartbeat threshold.
+ */
+export function computeStaleMachineAlerts(heartbeats: Beat[], now: Date): StaleMachineAlert[] {
+  const t = now.getTime();
+  return heartbeats
+    .filter((b) => !isOptionalStandbyMachine(b.machine_id) && beatAge(b.last_seen, t) > HEARTBEAT_STALE_SECONDS)
+    .map((b) => {
+      const id = String(b.machine_id);
+      return { key: `machine:${id.trim().toLowerCase()}:stale`, machine_id: id, title: `${machineLabel(id)} watcher stale`,
+        body: `${machineLabel(id)} heartbeat is older than ${HEARTBEAT_STALE_SECONDS}s.` };
+    });
+}
 export function computeSystemHealth(input: { heartbeats: Beat[]; portfolioSyncedAt: string | Date | null; aiAccounts: AiFleetAccount[]; now: Date }): SystemHealthSummary {
   const { heartbeats, portfolioSyncedAt, aiAccounts, now } = input;
   const t = now.getTime();
   const age = (v: string | Date | null) => (v == null ? Infinity : (t - new Date(v).getTime()) / 1000);
-  const fresh = heartbeats.filter((b) => age(b.last_seen) <= HEARTBEAT_STALE_SECONDS);
-  const stale = heartbeats.filter((b) => age(b.last_seen) > HEARTBEAT_STALE_SECONDS);
+  // Optional standby machines (PROLED) that are stale/offline are left out of the Watchers evaluation entirely.
+  // A PROLED that is actively heartbeating still counts as live. Primary machines keep the exact previous rules.
+  const machines = computeMachineHealth(heartbeats, now);
+  const counted = heartbeats.filter((b) => !(isOptionalStandbyMachine(b.machine_id) && age(b.last_seen) > HEARTBEAT_STALE_SECONDS));
+  const standbyCount = machines.filter((m) => m.standby).length;
+  const fresh = counted.filter((b) => age(b.last_seen) <= HEARTBEAT_STALE_SECONDS);
+  const stale = counted.filter((b) => age(b.last_seen) > HEARTBEAT_STALE_SECONDS);
   const machinesJump: HealthJumpTarget = { tab: "Fleet", subtab: "machines", reason: "Stale machine heartbeat" };
-  const watchers: HealthPillar = !heartbeats.length || !fresh.length
-    ? { name: "Watchers", level: "red", detail: heartbeats.length ? "All heartbeats stale" : "No heartbeats", jump_target: machinesJump }
+  const standbyNote = standbyCount ? " · PROLED standby" : "";
+  const watchers: HealthPillar = !counted.length || !fresh.length
+    ? { name: "Watchers", level: "red", detail: (counted.length ? "All heartbeats stale" : heartbeats.length ? "No primary heartbeats" : "No heartbeats") + standbyNote, jump_target: machinesJump }
     : stale.length
-      ? { name: "Watchers", level: "amber", detail: `${stale.map((b) => b.machine_id).join(", ")} stale`, jump_target: machinesJump }
-      : { name: "Watchers", level: "green", detail: `${fresh.length} machine${fresh.length === 1 ? "" : "s"} live`, jump_target: null };
+      ? { name: "Watchers", level: "amber", detail: `${stale.map((b) => b.machine_id).join(", ")} stale${standbyNote}`, jump_target: machinesJump }
+      : { name: "Watchers", level: "green", detail: `${fresh.length} machine${fresh.length === 1 ? "" : "s"} live${standbyNote}`, jump_target: null };
   const rhAge = age(portfolioSyncedAt) / 60;
   const rhJump: HealthJumpTarget = { tab: "Portfolio", reason: "Robinhood sync stale" };
   const robinhood: HealthPillar = !Number.isFinite(rhAge)
@@ -118,7 +184,7 @@ export function computeSystemHealth(input: { heartbeats: Beat[]; portfolioSynced
   const overall: HealthLevel = pillars.some((p) => p.level === "red") ? "red" : pillars.some((p) => p.level === "amber") ? "amber" : "green";
   const order = [ai, watchers, robinhood];
   const jump = order.find((p) => p.level === "red")?.jump_target ?? order.find((p) => p.level === "amber")?.jump_target ?? null;
-  return { overall, pillars, jump_target: jump, generated_at: now.toISOString() };
+  return { overall, pillars, jump_target: jump, generated_at: now.toISOString(), machines, stale_machine_alerts: computeStaleMachineAlerts(heartbeats, now) };
 }
 
 type UsageRow = { account_id: string; usage_date: string | Date; used_pct?: unknown; spend_usd?: unknown; credits_used?: unknown };

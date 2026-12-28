@@ -237,3 +237,6 @@ html[data-density="spacious"] .card{padding:16px}
 .rung.next{border-color:var(--acc)}.recap-card{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:4px;max-width:360px;margin:8px 0;background:var(--bg)}
 .cf-drawer{border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;gap:8px;margin:8px 0}.cf-form{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .blotter .ev.sev-success{border-color:var(--ok)}.blotter .ev.sev-warn{border-color:var(--warn)}.blotter .ev.sev-critical{border-color:var(--bad)}
+
+/* Optional standby machine (PROLED) resting offline: neutral/muted, never the red offline styling. */
+.m.standby-optional{opacity:.7;border-color:var(--line, #334155)}.m.standby-optional .tag{color:var(--dim)}

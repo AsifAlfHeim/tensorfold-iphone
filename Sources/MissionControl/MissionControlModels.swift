@@ -156,7 +156,7 @@ public enum FailoverResolver {
             let short = e.id.displayName.components(separatedBy: " ").first ?? e.id.displayName
             var s = short
             if e.role == .gaming { s += " [GAMING.flag]" }
-            if e.role == .down { s += " (down)" }
+            if e.role == .down { s += OptionalStandbyMachine.isOptional(e.id) ? " (standby)" : " (down)" }
             if e.role == .leader { s += " *" }
             return s
         }.joined(separator: " -> ")

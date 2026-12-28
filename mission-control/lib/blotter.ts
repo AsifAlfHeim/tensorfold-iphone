@@ -1,3 +1,4 @@
+import { isOptionalStandbyMachine } from "@/lib/aiFleet";
 import { sql } from "./db";
 
 export const BLOTTER_CATEGORIES = ["trades", "signals", "alerts", "system"] as const;
@@ -47,8 +48,10 @@ export const cashflowEvents = (rows: Row[]): BlotterEvent[] => rows.filter((r) =
 });
 export const heartbeatEvents = (rows: Row[], now = new Date()): BlotterEvent[] => rows.filter((r) => r?.machine_id && iso(r.last_seen)).map((r) => {
   const age = (now.getTime() - Date.parse(iso(r.last_seen)!)) / 60000;
-  return { id: `hb:${r.machine_id}:${iso(r.last_seen)}`, timestamp: iso(r.last_seen)!, category: "system", severity: age > 10 ? "warn" : "info",
-    title: `${r.machine_id} heartbeat${r.is_leader ? " · leader" : ""}`, detail: age > 10 ? `Silent ${Math.round(age)}m` : "Watcher healthy", source: "machine_heartbeats" };
+  // Optional standby machines (PROLED) that are silent read as "Standby" (info), never a warning.
+  const resting = age > 10 && isOptionalStandbyMachine(r.machine_id);
+  return { id: `hb:${r.machine_id}:${iso(r.last_seen)}`, timestamp: iso(r.last_seen)!, category: "system", severity: age > 10 && !resting ? "warn" : "info",
+    title: `${r.machine_id} heartbeat${r.is_leader ? " · leader" : ""}`, detail: resting ? `Standby · silent ${Math.round(age)}m` : age > 10 ? `Silent ${Math.round(age)}m` : "Watcher healthy", source: "machine_heartbeats" };
 });
 
 export function buildBlotter(groups: BlotterEvent[][], category: BlotterCategory | "all", limit: number, now = new Date()) {

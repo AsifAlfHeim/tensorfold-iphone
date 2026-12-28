@@ -98,7 +98,7 @@ struct MachineCard: View {
             }
         }
         .alenaCard(tint: entry.role == .leader ? Alena.green : nil)
-        .opacity(entry.role == .down ? 0.75 : 1)
+        .opacity(entry.role == .down && !OptionalStandbyMachine.isOptional(entry.id) ? 0.75 : 1)
         .accessibilityElement(children: .combine)
     }
 
@@ -107,7 +107,10 @@ struct MachineCard: View {
         case .leader: return Badge(text: "Leader", color: Alena.green, filled: true)
         case .standby: return Badge(text: "Standby", color: Alena.cyan)
         case .gaming: return Badge(text: "Gaming", color: Alena.violet)
-        case .down: return Badge(text: "Down", color: Alena.red)
+        case .down:
+            // Optional standby (PROLED): resting offline shows a neutral "Standby" instead of a red "Down".
+            if OptionalStandbyMachine.isOptional(entry.id) { return Badge(text: "Standby", color: Alena.textMuted) }
+            return Badge(text: "Down", color: Alena.red)
         }
     }
 

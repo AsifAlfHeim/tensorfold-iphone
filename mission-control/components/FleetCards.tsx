@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { AiFleetPanel } from "./AiFleetPanel";
 import { CHAIN, LABEL, type MachineId } from "@/lib/failover";
+import { isOptionalStandbyMachine } from "@/lib/aiFleet";
 import { n, tempC, ago, type Row } from "./format";
 
 const uptime = (s: unknown) => {
@@ -23,12 +24,15 @@ export function MachineCards({ beats, states }: { beats: Row[]; states: Record<s
   return (
     <div className="fleet">
       {CHAIN.map((id: MachineId, i) => {
-        const b = by.get(id), st = states[id] ?? "offline";
+        const b = by.get(id), raw = states[id] ?? "offline";
+        // Optional standby (PROLED): offline/stale shows a neutral "Standby" instead of an alarming offline badge.
+        const restingStandby = raw === "offline" && isOptionalStandbyMachine(id);
+        const st = restingStandby ? "standby-optional" : raw;
         const th = b ? String(tv(b, "thermal_state") ?? "").toLowerCase() : "";
         const used = b ? tv(b, "ram_used_gb") : null, tot = b ? tv(b, "ram_total_gb") : null;
         return (
           <div className={`m ${st}`} key={id}>
-            <div className="row"><b>#{i + 1} {LABEL[id]}</b><span className="tag">{st.toUpperCase()}</span></div>
+            <div className="row"><b>#{i + 1} {LABEL[id]}</b><span className="tag">{restingStandby ? "STANDBY" : st.toUpperCase()}</span></div>
             {!b ? <span className="dim">No heartbeat yet</span> : (<>
               <div className="kv">
                 <span>CPU</span><b>{n(tv(b, "cpu_pct"), 0)}{tv(b, "cpu_pct") === null ? "" : "%"}</b>

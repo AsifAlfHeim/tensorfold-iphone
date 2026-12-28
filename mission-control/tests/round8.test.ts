@@ -87,7 +87,8 @@ describe("computeSystemHealth", () => {
     expect(h.jump_target).toBeNull();
   });
   it("amber stale heartbeat -> Fleet/machines", () => {
-    const h = computeSystemHealth({ heartbeats: [...beats, { machine_id: "proled", last_seen: ago(30) }], portfolioSyncedAt: ago(2), aiAccounts: [acct({ account_id: "claude" })], now: NOW });
+    // Primary machine (ROGSTER) stale -> amber. (A stale PROLED is optional standby and no longer degrades Watchers.)
+    const h = computeSystemHealth({ heartbeats: [{ machine_id: "studio", last_seen: ago(0.5) }, { machine_id: "rogster", last_seen: ago(30) }], portfolioSyncedAt: ago(2), aiAccounts: [acct({ account_id: "claude" })], now: NOW });
     expect(h.overall).toBe("amber");
     expect(h.jump_target).toMatchObject({ tab: "Fleet", subtab: "machines" });
   });

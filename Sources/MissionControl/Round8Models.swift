@@ -466,13 +466,90 @@ public struct HealthPillar: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+// MARK: - Optional standby machines (Dec 28, 2026)
+
+/// PROLED is an optional standby machine: it sleeps normally when unused, so an offline/stale PROLED never turns
+/// Watchers (or the System Health Dot) amber/red and never counts as a stale-machine alert. Mirrors the server's
+/// `isOptionalStandbyMachine` (live DB id is exactly "proled"; matching is case-insensitive).
+public enum OptionalStandbyMachine {
+    public static let ids: Set<String> = ["proled"]
+    public static func isOptional(_ id: String?) -> Bool {
+        let s = (id ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ids.contains { s == $0 || s.hasPrefix($0 + "-") || s.hasPrefix($0 + "_") }
+    }
+    public static func isOptional(_ id: MachineID) -> Bool { isOptional(id.rawValue) }
+}
+
+public enum MachineHealthStatus: String, Codable, Sendable, Equatable {
+    case healthy, standby, stale
+}
+
+public struct MachineHealth: Codable, Sendable, Equatable, Identifiable {
+    public var machineId: String
+    public var label: String
+    public var optional: Bool
+    public var standby: Bool
+    public var status: MachineHealthStatus
+    public var ageSeconds: Double?
+    public var id: String { machineId }
+    public init(machineId: String, label: String? = nil, optional: Bool, standby: Bool, status: MachineHealthStatus, ageSeconds: Double? = nil) {
+        self.machineId = machineId; self.label = label ?? machineId; self.optional = optional; self.standby = standby
+        self.status = status; self.ageSeconds = ageSeconds
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: R8Key.self)
+        machineId = c.r8String("machine_id", "machineId", "id") ?? ""
+        label = c.r8String("label") ?? machineId
+        optional = c.r8(Bool.self, "optional") ?? OptionalStandbyMachine.isOptional(machineId)
+        status = c.r8(MachineHealthStatus.self, "status") ?? .healthy
+        standby = c.r8(Bool.self, "standby") ?? (status == .standby)
+        ageSeconds = c.r8(Double.self, "age_seconds", "ageSeconds")
+    }
+    private enum CK: String, CodingKey { case machine_id, label, optional, standby, status, age_seconds }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CK.self)
+        try c.encode(machineId, forKey: .machine_id); try c.encode(label, forKey: .label); try c.encode(optional, forKey: .optional)
+        try c.encode(standby, forKey: .standby); try c.encode(status, forKey: .status); try c.encodeIfPresent(ageSeconds, forKey: .age_seconds)
+    }
+}
+
+public struct StaleMachineAlert: Codable, Sendable, Equatable, Identifiable {
+    public var key: String
+    public var machineId: String
+    public var title: String
+    public var body: String
+    public var id: String { key }
+    public init(key: String, machineId: String, title: String, body: String) {
+        self.key = key; self.machineId = machineId; self.title = title; self.body = body
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: R8Key.self)
+        key = c.r8String("key") ?? ""
+        machineId = c.r8String("machine_id", "machineId") ?? ""
+        title = c.r8String("title") ?? ""
+        body = c.r8String("body") ?? ""
+    }
+    private enum CK: String, CodingKey { case key, machine_id, title, body }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CK.self)
+        try c.encode(key, forKey: .key); try c.encode(machineId, forKey: .machine_id)
+        try c.encode(title, forKey: .title); try c.encode(body, forKey: .body)
+    }
+}
+
 public struct SystemHealthSummary: Codable, Sendable, Equatable {
     public var status: HealthLevel
     public var pillars: [HealthPillar]
     public var jumpTarget: HealthJumpTarget?
     public var checkedAt: Date
-    public init(status: HealthLevel, pillars: [HealthPillar], jumpTarget: HealthJumpTarget? = nil, checkedAt: Date) {
+    /// Per-machine health from /api/health-summary (nil on older servers). PROLED resting reads `standby`.
+    public var machines: [MachineHealth]?
+    /// Stale-machine alert candidates from the server; optional standby machines (PROLED) are never included.
+    public var staleMachineAlerts: [StaleMachineAlert]?
+    public init(status: HealthLevel, pillars: [HealthPillar], jumpTarget: HealthJumpTarget? = nil, checkedAt: Date,
+                machines: [MachineHealth]? = nil, staleMachineAlerts: [StaleMachineAlert]? = nil) {
         self.status = status; self.pillars = pillars; self.jumpTarget = jumpTarget; self.checkedAt = checkedAt
+        self.machines = machines; self.staleMachineAlerts = staleMachineAlerts
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: R8Key.self)
@@ -480,12 +557,15 @@ public struct SystemHealthSummary: Codable, Sendable, Equatable {
         status = c.r8(HealthLevel.self, "status", "overall") ?? (pillars.map(\.status).max { $0.rank < $1.rank } ?? .amber)
         jumpTarget = c.r8(HealthJumpTarget.self, "jump_target")
         checkedAt = c.r8(Date.self, "checked_at", "generated_at") ?? Date()
+        machines = c.r8([MachineHealth].self, "machines")
+        staleMachineAlerts = c.r8([StaleMachineAlert].self, "stale_machine_alerts")
     }
-    private enum CK: String, CodingKey { case status, pillars, jump_target, checked_at }
+    private enum CK: String, CodingKey { case status, pillars, jump_target, checked_at, machines, stale_machine_alerts }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CK.self)
         try c.encode(status, forKey: .status); try c.encode(pillars, forKey: .pillars)
         try c.encodeIfPresent(jumpTarget, forKey: .jump_target); try c.encode(checkedAt, forKey: .checked_at)
+        try c.encodeIfPresent(machines, forKey: .machines); try c.encodeIfPresent(staleMachineAlerts, forKey: .stale_machine_alerts)
     }
 }
 
@@ -559,18 +639,24 @@ public enum AiFleetLogic {
     /// Local fallback for /api/health-summary. Jump priority: AI > Watchers > Robinhood (reds first, then ambers).
     public static func computeLocalHealth(heartbeats: [MachineHeartbeat], portfolioSyncedAt: Date?, aiFleet: AiFleetResponse?,
                                           now: Date) -> SystemHealthSummary {
-        let ages = heartbeats.map { now.timeIntervalSince($0.lastBeat) }
+        // Optional standby machines (PROLED) that are stale/offline are left out of the Watchers evaluation.
+        let machines = machineHealth(heartbeats: heartbeats, now: now)
+        let counted = heartbeats.filter { !(OptionalStandbyMachine.isOptional($0.id) && now.timeIntervalSince($0.lastBeat) > heartbeatStaleSeconds) }
+        let standbyCount = machines.filter(\.standby).count
+        let standbyNote = standbyCount > 0 ? " · PROLED standby" : ""
+        let ages = counted.map { now.timeIntervalSince($0.lastBeat) }
         let fresh = ages.filter { $0 <= heartbeatStaleSeconds }.count
-        let staleNames = zip(heartbeats, ages).filter { $0.1 > heartbeatStaleSeconds }.map { $0.0.id.displayName }
+        let staleNames = zip(counted, ages).filter { $0.1 > heartbeatStaleSeconds }.map { $0.0.id.displayName }
         let watchers: HealthPillar
-        if heartbeats.isEmpty || fresh == 0 {
-            watchers = HealthPillar(id: "watchers", name: "Watchers", status: .red, detail: heartbeats.isEmpty ? "No heartbeats" : "All heartbeats stale",
+        if counted.isEmpty || fresh == 0 {
+            let why = !counted.isEmpty ? "All heartbeats stale" : heartbeats.isEmpty ? "No heartbeats" : "No primary heartbeats"
+            watchers = HealthPillar(id: "watchers", name: "Watchers", status: .red, detail: why + standbyNote,
                                     tab: "fleet", subtab: "machines")
         } else if !staleNames.isEmpty {
-            watchers = HealthPillar(id: "watchers", name: "Watchers", status: .amber, detail: "\(staleNames.joined(separator: ", ")) stale",
+            watchers = HealthPillar(id: "watchers", name: "Watchers", status: .amber, detail: "\(staleNames.joined(separator: ", ")) stale\(standbyNote)",
                                     tab: "fleet", subtab: "machines")
         } else {
-            watchers = HealthPillar(id: "watchers", name: "Watchers", status: .green, detail: "\(fresh) machine\(fresh == 1 ? "" : "s") live")
+            watchers = HealthPillar(id: "watchers", name: "Watchers", status: .green, detail: "\(fresh) machine\(fresh == 1 ? "" : "s") live\(standbyNote)")
         }
 
         let robinhood: HealthPillar
@@ -608,6 +694,34 @@ public enum AiFleetLogic {
         let overall = pillars.map(\.status).max { $0.rank < $1.rank } ?? .green
         let order = [ai, watchers, robinhood]
         let jump = (order.first { $0.status == .red } ?? order.first { $0.status == .amber })?.jumpTarget
-        return SystemHealthSummary(status: overall, pillars: pillars, jumpTarget: jump, checkedAt: now)
+        return SystemHealthSummary(status: overall, pillars: pillars, jumpTarget: jump, checkedAt: now,
+                                   machines: machines, staleMachineAlerts: staleMachineAlerts(heartbeats: heartbeats, now: now))
+    }
+
+    /// Per-machine health, mirroring the server: a stale/offline optional standby machine reads `.standby`.
+    public static func machineHealth(heartbeats: [MachineHeartbeat], now: Date) -> [MachineHealth] {
+        heartbeats.map { hb in
+            let age = now.timeIntervalSince(hb.lastBeat)
+            let fresh = age <= heartbeatStaleSeconds
+            let optional = OptionalStandbyMachine.isOptional(hb.id)
+            let standby = optional && !fresh
+            return MachineHealth(machineId: hb.id.rawValue, label: shortName(hb.id), optional: optional, standby: standby,
+                                 status: fresh ? .healthy : standby ? .standby : .stale, ageSeconds: max(0, age))
+        }
+    }
+
+    /// Stale-machine alert candidates, mirroring the server: optional standby machines (PROLED) are always skipped.
+    public static func staleMachineAlerts(heartbeats: [MachineHeartbeat], now: Date) -> [StaleMachineAlert] {
+        heartbeats
+            .filter { !OptionalStandbyMachine.isOptional($0.id) && now.timeIntervalSince($0.lastBeat) > heartbeatStaleSeconds }
+            .map { hb in
+                StaleMachineAlert(key: "machine:\\(hb.id.rawValue):stale", machineId: hb.id.rawValue,
+                                  title: "\\(shortName(hb.id)) watcher stale",
+                                  body: "\\(shortName(hb.id)) heartbeat is older than \\(Int(heartbeatStaleSeconds))s.")
+            }
+    }
+
+    static func shortName(_ id: MachineID) -> String {
+        switch id { case .studio: return "Studio"; case .rogster: return "ROGSTER"; case .proled: return "PROLED" }
     }
 }
