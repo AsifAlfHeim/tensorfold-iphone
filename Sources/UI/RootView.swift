@@ -8,43 +8,64 @@ struct RootView: View {
     /// Owned here, above the posture switch, so filters/expansions/drafts survive folds and rotations.
     @StateObject private var ui = UIState()
 
+    @ObservedObject private var theme = ThemeManager.shared
+
     var body: some View {
-        GeometryReader { geo in
-            shell
-                .frame(width: geo.size.width, height: geo.size.height)
-                .overlay { ToastOverlay() }
-                .sheet(isPresented: $ui.showSettings) {
-                    NavigationStack {
-                        SettingsView()
-                            .navigationTitle("Settings")
-                            .navigationBarTitleDisplayMode(.inline)
-                            .toolbar {
-                                ToolbarItem(placement: .confirmationAction) {
-                                    Button("Done") { ui.showSettings = false }.accessibilityIdentifier("alena.settings.done")
-                                }
-                            }
+        // Round 6 (Bug Fix 1 + Bug Fix 2):
+        // - Layer 1: a keyboard-ignoring GeometryReader on Color.clear measures the true safe-area container size
+        //   (e.g. 382x644 on iPhone Duo closed, never inflated by HeaderBar/child ideal sizes and never shrunk by the
+        //   software keyboard, so DuoPosture never flips mid-typing).
+        // - Layer 2: a second GeometryReader hard-clamps `shell` to the exact safe-area bounds so no child can ever
+        //   push `shell` wider than the safe area or center it into negative x on Duo closed.
+        ZStack {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear {
+                        layout.update(size: geo.size)
+                        UIApplication.shared.isIdleTimerDisabled = UserDefaults.standard.bool(forKey: "alena.deskDisplay")
                     }
-                    .environmentObject(ui).environmentObject(store).environmentObject(layout)
-                    .preferredColorScheme(.dark)
-                }
-                .sheet(isPresented: $ui.showPlaybookGuide) {
-                    PlaybookGuideSheet(initialTopicID: ui.guideInitialTopicID)
-                        .environmentObject(ui).environmentObject(store).environmentObject(layout)
-                        .preferredColorScheme(.dark)
-                }
-                .environmentObject(ui)
-                .onAppear { layout.update(size: geo.size) }
-                .onChange(of: geo.size) { _, new in layout.update(size: new) }
-                #if canImport(ActivityKit) && os(iOS)
-                // Round 5: keep the optional Live Activity in sync; OFF ends everything. Key on total P&L in cents.
-                .task(id: liveActivitySyncKey) {
-                    await AlenaLiveActivityController.shared.sync(enabled: store.liveActivityEnabled, position: store.snapshot.positions.first)
-                }
-                #endif
+                    .onChange(of: geo.size) { _, new in layout.update(size: new) }
+            }
+            .ignoresSafeArea(.keyboard)
+
+            GeometryReader { geo in
+                shell
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .id(theme.theme)   // re-render every static Alena.* token immediately on theme switch (state lives above)
+            }
         }
-        .background(Alena.bg.ignoresSafeArea())
-        .preferredColorScheme(.dark)
-        .tint(Alena.cyan)
+            .overlay { ToastOverlay() }
+            .sheet(isPresented: $ui.showSettings) {
+                NavigationStack {
+                    SettingsView()
+                        .navigationTitle("Settings")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { ui.showSettings = false }.accessibilityIdentifier("alena.settings.done")
+                            }
+                        }
+                }
+                .environmentObject(ui).environmentObject(store).environmentObject(layout).environmentObject(theme)
+                .preferredColorScheme(.dark)
+            }
+            .sheet(isPresented: $ui.showPlaybookGuide) {
+                PlaybookGuideSheet(initialTopicID: ui.guideInitialTopicID)
+                    .environmentObject(ui).environmentObject(store).environmentObject(layout).environmentObject(theme)
+                    .preferredColorScheme(.dark)
+            }
+            .environmentObject(ui)
+            .environmentObject(theme)
+            #if canImport(ActivityKit) && os(iOS)
+            // Round 5: keep the optional Live Activity in sync; OFF ends everything. Key on total P&L in cents.
+            .task(id: liveActivitySyncKey) {
+                await AlenaLiveActivityController.shared.sync(enabled: store.liveActivityEnabled, position: store.snapshot.positions.first)
+            }
+            #endif
+            .background(Alena.bg.ignoresSafeArea())
+            .preferredColorScheme(.dark)
+            .tint(Alena.cyan)
     }
 
     private var liveActivitySyncKey: String {
@@ -73,8 +94,8 @@ struct RootView: View {
         case .fleet: FleetView()
         case .market: MarketView()
         case .portfolio: PortfolioView()
-        case .focus, .news: FocusTabView()
-        case .shadow: ShadowLabView()
+        case .watchlist: WatchlistView()
+        case .focus, .news, .shadow: FocusTabView()   // Shadow is a Focus segment since Round 6
         case .settings: PortfolioView()   // Settings is a sheet; never a screen in the bar.
         }
     }
@@ -187,32 +208,40 @@ struct NavItemButton: View {
     }
 }
 
-/// Top header for tab-bar layouts: screen title, live/demo pill, guide, refresh, settings.
+/// Top header for tab-bar layouts: `[Title] [Session pill] ······ [Fleet dot] [Guide] [Refresh] [⚙]`.
+/// Narrow (< 420pt, Duo closed): no brand eyebrow, no guide/refresh (pull-to-refresh covers it) so the tab title
+/// never truncates; icon buttons are 36pt.
 struct HeaderBar: View {
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var layout: LayoutCoordinator
     let tab: MissionControlTab
     var body: some View {
+        let narrow = layout.isCompactHeader
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(AlenaBrand.name).font(.caption2.weight(.semibold)).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.8)
+                Text(AlenaBrand.name).font(.system(size: narrow ? 10 : 11, weight: .semibold)).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
                     .accessibilityIdentifier("alena.brand")
-                Text(tab.title).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
+                Text(tab.title).font(.system(size: narrow ? 24 : 26, weight: .semibold, design: .rounded)).foregroundStyle(Alena.text)
                     .lineLimit(1).minimumScaleFactor(0.8)
+                    .layoutPriority(2)
+                    .accessibilityIdentifier("alena.header.title")
             }
-            Badge(text: store.isDemo ? "Demo" : "Live", color: store.isDemo ? Alena.amber : Alena.green)
+            .layoutPriority(2)
+            SessionPill(isDemo: store.isDemo).layoutPriority(1)
             Spacer(minLength: 4)
-            if store.snapshot.fetchedAt != .distantPast {
-                Text(layout.posture == .compact ? store.snapshot.fetchedAt.formatted(date: .omitted, time: .shortened) : store.snapshot.fetchedAt.shortClock)
-                    .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
-                    .lineLimit(1)
+            FleetHealthDot()
+            if !narrow {
+                GuideHeaderButton(height: 36)
+                RefreshButton(height: 36)
             }
-            GuideHeaderButton()
-            RefreshButton()
-            SettingsGearButton()
+            SettingsGearButton(height: 36)
         }
-        .padding(.horizontal, 16).padding(.vertical, 6)
+        .padding(.horizontal, layout.horizontalInset).padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 52)
         .background(Alena.bg)
+        .overlay(alignment: .bottom) {
+            if store.isDemo { Rectangle().fill(Alena.amber.opacity(0.6)).frame(height: 2) }
+        }
     }
 }
 

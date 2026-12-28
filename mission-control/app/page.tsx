@@ -17,6 +17,7 @@ import { CopyButtons } from "@/components/CopyButtons";
 import { FleetCards } from "@/components/FleetCards";
 import { FocusSection } from "@/components/FocusSection";
 import { MarketView } from "@/components/MarketView";
+import { WatchlistTab } from "@/components/WatchlistTab";
 import { ShadowLab } from "@/components/ShadowLab";
 import { PositionsRisk } from "@/components/PositionsRisk";
 import { TradeFeed } from "@/components/TradeFeed";
@@ -104,6 +105,9 @@ async function Sections() {
       <OptionsPayoffVisualizer initialEquity={pf.account?.total_equity} initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} />
       <StrategyScorecard initial={plain(scorecard)} />
       <ShadowLab history={plain(history as Row[]|null)} board={plain(board.filter((r) => !isVix(r)))} />
+      </div>
+      <div data-space="Watchlist">
+      <WatchlistTab rows={plain(orderQuotes(market))} watchlist={watchlist} />
       </div>
       <div data-space="Market">
       <MarketView rows={plain(orderQuotes(market))} watchlist={watchlist} positions={plain(positions)} openPositions={plain(pf.open_positions)} />

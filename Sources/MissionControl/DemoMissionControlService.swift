@@ -6,12 +6,50 @@ public struct DemoMissionControlService: MissionControlService {
     private let watch = DemoWatchlistBox()
     let alertsBox = DemoPriceAlertBox()
     let feedbackBox = DemoFeedbackBox()
+    let historyBox = DemoHistoryBox()
     public init(clock: @escaping @Sendable () -> Date = { Date() }) { self.clock = clock }
     var demoNow: Date { clock() }
 
     public func watchlist() async throws -> WatchlistResponse { watch.response() }
     public func addWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse { watch.add(symbol) }
     public func removeWatchlistSymbol(_ symbol: String) async throws -> WatchlistResponse { watch.remove(symbol) }
+
+    // Round 6: Recent History (last 100) with single + multi-leg options, ETFs and crypto.
+    public func fetchHistory(limit: Int) async throws -> TickerHistoryResponse {
+        let now = clock()
+        let items = historyBox.recorded() + Self.demoHistory(now: now)
+        return TickerHistoryResponse(items: Array(TickerHistoryResponse(items: items).items.prefix(max(1, limit))))
+    }
+    public func recordHistory(symbol: String, eventType: String, source: String) async throws {
+        historyBox.record(symbol: symbol, eventType: eventType, source: source, now: clock())
+    }
+
+    static func demoHistory(now: Date) -> [TickerHistoryEntry] {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = FlatCloseoutClock.zone
+        let exp = { (d: Int) -> String in
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = FlatCloseoutClock.zone; f.dateFormat = "yyyy-MM-dd"
+            return f.string(from: cal.date(byAdding: .day, value: d, to: now) ?? now)
+        }
+        func ago(_ m: Double) -> Date { now.addingTimeInterval(-m * 60) }
+        return [
+            TickerHistoryEntry(id: "demo-h1", symbol: "SPY", eventType: "traded", assetClass: .option, source: "watcher", price: 0.42,
+                               strategy: "0DTE Bear Call Credit Spread",
+                               legs: [OptionLegSummary(side: "sell", right: "call", strike: 600, expiry: exp(0), qty: 1),
+                                      OptionLegSummary(side: "buy", right: "call", strike: 602, expiry: exp(0), qty: 1)], ts: ago(12)),
+            TickerHistoryEntry(id: "demo-h2", symbol: "QQQ", eventType: "traded", assetClass: .option, source: "watcher", price: 1.85,
+                               strategy: "Call Debit Spread",
+                               legs: [OptionLegSummary(side: "buy", right: "call", strike: 520, expiry: exp(7), qty: 2),
+                                      OptionLegSummary(side: "sell", right: "call", strike: 525, expiry: exp(7), qty: 2)], ts: ago(38)),
+            TickerHistoryEntry(id: "demo-h3", symbol: "NVDA", eventType: "traded", assetClass: .option, source: "watcher", price: 3.10,
+                               strategy: "Long Call",
+                               legs: [OptionLegSummary(side: "buy", right: "call", strike: 140, expiry: exp(14), qty: 1)], ts: ago(65)),
+            TickerHistoryEntry(id: "demo-h4", symbol: "SPY", eventType: "traded", assetClass: .etf, source: "watcher", price: 598.42, ts: ago(90)),
+            TickerHistoryEntry(id: "demo-h5", symbol: "QQQ", eventType: "viewed", assetClass: .etf, source: "ios", price: 518.77, ts: ago(105)),
+            TickerHistoryEntry(id: "demo-h6", symbol: "BTC", eventType: "viewed", assetClass: .crypto, source: "web", price: 97_450.00, ts: ago(140)),
+            TickerHistoryEntry(id: "demo-h7", symbol: "TSLA", eventType: "viewed", assetClass: .stock, source: "ios", price: 421.06, ts: ago(185)),
+            TickerHistoryEntry(id: "demo-h8", symbol: "NVDA", eventType: "viewed", assetClass: .stock, source: "ios", price: 137.71, ts: ago(240)),
+        ]
+    }
 
     private func wave(_ period: Double, _ amp: Double, phase: Double = 0) -> Double {
         sin(clock().timeIntervalSinceReferenceDate / period + phase) * amp
@@ -221,5 +259,19 @@ final class DemoWatchlistBox: @unchecked Sendable {
         let u = s.uppercased()
         lock.lock(); custom.removeAll { $0 == u }; lock.unlock()
         return response()
+    }
+}
+
+final class DemoHistoryBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [TickerHistoryEntry] = []
+    func recorded() -> [TickerHistoryEntry] { lock.lock(); defer { lock.unlock() }; return items }
+    func record(symbol: String, eventType: String, source: String, now: Date) {
+        let u = symbol.uppercased()
+        let cls: HistoryAssetClass = ["SPY", "QQQ", "IWM", "DIA"].contains(u) ? .etf : (u == "BTC" || u == "ETH" ? .crypto : .stock)
+        lock.lock(); defer { lock.unlock() }
+        items.insert(TickerHistoryEntry(id: "demo-rec-\(items.count)-\(u)", symbol: u, eventType: eventType, assetClass: cls,
+                                        source: source, ts: now), at: 0)
+        if items.count > TickerHistoryResponse.limit { items.removeLast(items.count - TickerHistoryResponse.limit) }
     }
 }

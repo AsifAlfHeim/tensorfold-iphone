@@ -19,6 +19,25 @@ extension DemoMissionControlService {
         trades.map { var t = $0; t.thoughtProcess = demoThoughts[t.id]; return t }
     }
 
+    /// 5-minute stamps from 4:00 AM ET of the latest weekday session up to min(now, 8:00 PM ET).
+    static func extendedDayStamps(end: Date, step: TimeInterval) -> [Date] {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = FlatCloseoutClock.zone
+        var day = cal.startOfDay(for: end)
+        func start(_ d: Date) -> Date { cal.date(bySettingHour: 4, minute: 0, second: 0, of: d)! }
+        // Weekend or before 4:30 AM: show the previous full weekday.
+        while !(2...6).contains(cal.component(.weekday, from: day)) || end < start(day).addingTimeInterval(1800) {
+            day = cal.date(byAdding: .day, value: -1, to: day)!
+            if end.timeIntervalSince(day) > 10 * 86_400 { break }
+        }
+        let s = start(day)
+        let close = cal.date(bySettingHour: 20, minute: 0, second: 0, of: day)!
+        let last = min(end, close.addingTimeInterval(-step))
+        var out: [Date] = []
+        var t = s
+        while t <= last { out.append(t); t = t.addingTimeInterval(step) }
+        return out.isEmpty ? [end] : out
+    }
+
     private static func bucket(_ range: ChartRange) -> (count: Int, step: TimeInterval) {
         switch range { case .oneDay: return (78, 300); case .fiveDay: return (130, 900); case .oneMonth: return (22, 86_400) }
     }
@@ -28,8 +47,12 @@ extension DemoMissionControlService {
         let sym = symbol.uppercased()
         let m = try await market()
         let ind = m.first { $0.symbol == sym } ?? m[0]
-        let (n, step) = Self.bucket(range)
+        let (n0, step) = Self.bucket(range)
         let end = demoNow
+        // Round 6: 1D spans the full extended day (4:00 AM - 8:00 PM ET) so pre/post shading shows in the Simulator.
+        let stamps: [Date] = range == .oneDay ? Self.extendedDayStamps(end: end, step: step)
+                                              : (0..<n0).map { end.addingTimeInterval(-Double(n0 - 1 - $0) * step) }
+        let n = stamps.count
         let seed = Double(sym.unicodeScalars.reduce(0) { $0 + Int($1.value) })
         let scale = ind.atr * (range == .oneMonth ? 1.2 : 0.18)
         var closes: [Double] = []
@@ -55,8 +78,9 @@ extension DemoMissionControlService {
                 let g = gains.suffix(14).reduce(0, +) / 14, lo = losses.suffix(14).reduce(0, +) / 14
                 rsi = lo == 0 ? 100 : 100 - 100 / (1 + g / lo)
             }
-            bars.append(MarketBar(ts: end.addingTimeInterval(-Double(n - 1 - i) * step), open: o, high: h, low: l, close: c,
-                                  volume: v.rounded(), vwap: pv / vol, ema9: e9, ema20: e20, rsi14: rsi))
+            bars.append(MarketBar(ts: stamps[i], open: o, high: h, low: l, close: c,
+                                  volume: v.rounded(), vwap: pv / vol, ema9: e9, ema20: e20, rsi14: rsi,
+                                  session: MarketSession.at(stamps[i]).rawValue))
             prev = c
         }
         let pos = try await positions().first { $0.symbol == sym && !$0.isOption }

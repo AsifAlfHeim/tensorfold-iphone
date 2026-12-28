@@ -6,8 +6,8 @@ final class AlenaUITests: XCTestCase {
     private var app: XCUIApplication!
 
     private static let tabs: [(id: String, label: String)] = [
-        ("alena.tab.portfolio", "Portfolio"), ("alena.tab.focus", "Focus"), ("alena.tab.market", "Market"),
-        ("alena.tab.shadow", "Shadow"), ("alena.tab.fleet", "Fleet"),
+        ("alena.tab.portfolio", "Portfolio"), ("alena.tab.watchlist", "Watchlist"), ("alena.tab.market", "Market"),
+        ("alena.tab.focus", "Focus"), ("alena.tab.fleet", "Fleet"),
     ]
 
     override func setUpWithError() throws {
@@ -257,12 +257,26 @@ final class AlenaUITests: XCTestCase {
         XCTAssertTrue(pct.exists, "% toggle missing")
         if pct.isHittable { pct.tap(); assertAlive() }
         XCTAssertTrue(find("alena.options.payoff.flat", timeout: 2).exists, "3:20 PM ET flat countdown missing")
-        let chart = find("alena.options.payoff.chart", timeout: 2)
+        let chart = scrollMarkerIntoView("alena.options.payoff.chart")
+        // A horizontal scrub that starts on the lower half of a chart sitting over the tab bar can land on Focus.
+        // Keep the scrub in the upper part of the chart, and restore Portfolio if the tab bar still received it.
         if chart.exists && chart.isHittable {
-            chart.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-                .press(forDuration: 0.3, thenDragTo: chart.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+            let tabBar = app.tabBars.firstMatch
+            if tabBar.exists && chart.frame.maxY > tabBar.frame.minY - 8 {
+                let win = app.windows.firstMatch
+                let start = win.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+                let end = win.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
+            chart.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.28))
+                .press(forDuration: 0.3, thenDragTo: chart.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.28)))
         }
-        XCTAssertTrue(scrollTo("alena.options.payoff.heatmap", maxSwipes: 3).exists, "Time-decay heatmap missing")
+        let portfolioTab = app.tabBars.buttons["Portfolio"].firstMatch
+        if portfolioTab.exists && !portfolioTab.isSelected {
+            portfolioTab.tap()
+            _ = scrollMarkerIntoView("alena.options.payoff")
+        }
+        XCTAssertTrue(scrollTo("alena.options.payoff.heatmap", maxSwipes: 8).exists, "Time-decay heatmap missing")
         snapshot("round2-options-payoff")
         if pct.exists && pct.isHittable { pct.tap() }
 
@@ -280,7 +294,7 @@ final class AlenaUITests: XCTestCase {
         if legend.exists && legend.isHittable { legend.tap(); legend.tap(); assertAlive() }
         snapshot("round2-strategy-scorecard")
 
-        openTab("alena.tab.shadow", "Shadow")
+        openShadowSegment()
         XCTAssertTrue(scrollTo("alena.shadow.livevsshadow").exists, "Live vs. shadow comparison missing on Shadow Lab")
         assertAlive()
     }
@@ -386,8 +400,8 @@ final class AlenaUITests: XCTestCase {
         openTab("alena.tab.market", "Market")
         openTab("alena.tab.focus", "Focus")
         XCTAssertTrue(app.segmentedControls.firstMatch.buttons["News"].isSelected, "Focus | News place was lost")
-        app.segmentedControls.firstMatch.buttons["Focus"].tap(); assertAlive()
-        XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Focus"].isSelected)
+        app.segmentedControls.firstMatch.buttons["Plan"].tap(); assertAlive()
+        XCTAssertTrue(app.segmentedControls.firstMatch.buttons["Plan"].isSelected)
     }
 
     func testSettingsGearOpensSheet() throws {
@@ -650,5 +664,157 @@ final class AlenaUITests: XCTestCase {
         snapshot("round5-news-accuracy")
         assertAlive()
     }
-}
 
+    // MARK: Round 6
+
+    /// Shadow is no longer a top-level tab: Focus > Shadow segment.
+    private func openShadowSegment() {
+        openTab("alena.tab.focus", "Focus")
+        let seg = element(id: "alena.focus.segment.shadow", label: "Shadow")
+        XCTAssertTrue(seg.waitForExistence(timeout: 5), "Focus > Shadow segment missing")
+        seg.tap()
+        assertAlive()
+    }
+
+    func testRound6AddTickerSearchStaysOpenAndAddsSymbol() throws {
+        openTab("alena.tab.market", "Market")
+        let add = find("alena.market.addTicker")
+        XCTAssertTrue(add.waitForExistence(timeout: 8), "Add Ticker button missing")
+        add.tap()
+        let field = find("alena.market.addTicker.field", timeout: 5)
+        XCTAssertTrue(field.exists, "Add Ticker field did not open")
+        // Tapping inside the field must keep it open and focused (keyboard up never swaps the shell).
+        field.tap()
+        sleep(1)
+        XCTAssertTrue(field.exists && field.isHittable, "Add Ticker field disappeared after tapping inside it")
+        XCTAssertTrue((field.value(forKey: "hasKeyboardFocus") as? Bool) ?? (app.keyboards.count > 0), "Field lost focus")
+        // Survive at least one 3s live polling refresh while typing.
+        field.typeText("AM")
+        sleep(4)
+        XCTAssertTrue(field.exists, "Add Ticker field closed during a polling refresh")
+        field.typeText("D")
+        let submit = find("alena.market.addTicker.submit", timeout: 3)
+        XCTAssertTrue(submit.exists && submit.isEnabled, "Add button missing or disabled")
+        submit.tap()
+        XCTAssertTrue(find("alena.market.chip.AMD", timeout: 8).exists, "AMD chip not added to the watchlist")
+        openTab("alena.tab.watchlist", "Watchlist")
+        XCTAssertTrue(find("alena.watchlist.row.AMD", timeout: 8).exists, "AMD missing from Watchlist tab")
+        snapshot("round6-add-ticker")
+
+        // Same flow from the Watchlist tab's own bar.
+        find("alena.watchlist.addTicker").tap()
+        let wf = find("alena.watchlist.addTicker.field", timeout: 5)
+        XCTAssertTrue(wf.exists, "Watchlist Add Ticker field did not open")
+        wf.tap(); sleep(1)
+        XCTAssertTrue(wf.exists && wf.isHittable, "Watchlist Add Ticker field disappeared on tap")
+        wf.typeText("PLTR")
+        find("alena.watchlist.addTicker.submit", timeout: 3).tap()
+        XCTAssertTrue(find("alena.watchlist.row.PLTR", timeout: 8).exists, "PLTR missing after Watchlist add")
+        assertAlive()
+    }
+
+    func testRound6DuoClosedNoLeftEdgeClipping() throws {
+        // Cold-launch while Duo is ALREADY closed (angle = 0) to catch any initial-layout overflow loop.
+        if XCUIDevice.shared.hinge != nil {
+            app.terminate()
+            XCUIDevice.shared.hinge?.angle = 0
+            XCUIDevice.shared.orientation = .portrait
+            sleep(1)
+            app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "Alena did not relaunch on Duo cover screen")
+            sleep(1)
+        }
+        let win = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(win.width, 0)
+        for t in Self.tabs {
+            openTab(t.id, t.label)
+            sleep(1)
+            // Header title and brand must never clip past the left/right edge or truncate.
+            let title = find("alena.header.title", timeout: 3)
+            XCTAssertTrue(title.exists, "Missing header title on \(t.label)")
+            XCTAssertFalse(title.label.contains("…") || title.label.contains("..."), "Header title truncated on \(t.label)")
+            XCTAssertGreaterThanOrEqual(title.frame.minX, win.minX - 0.5, "Header title clipped on left on \(t.label): \(title.frame)")
+            XCTAssertLessThanOrEqual(title.frame.maxX, win.maxX + 0.5, "Header title clipped on right on \(t.label): \(title.frame)")
+            let brand = find("alena.brand", timeout: 2)
+            if brand.exists {
+                XCTAssertGreaterThanOrEqual(brand.frame.minX, win.minX - 0.5, "Brand clipped on left on \(t.label): \(brand.frame)")
+            }
+            if t.id == "alena.tab.portfolio" {
+                let wg = app.staticTexts["WORK GLANCE"].firstMatch
+                if wg.exists {
+                    XCTAssertGreaterThanOrEqual(wg.frame.minX, win.minX - 0.5, "WORK GLANCE clipped on left: \(wg.frame)")
+                }
+            }
+            let visible = app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@",
+                [XCUIElement.ElementType.staticText.rawValue, XCUIElement.ElementType.button.rawValue].map { NSNumber(value: $0) }))
+            let n = min(visible.count, 120)
+            var offenders: [String] = []
+            for i in 0..<n {
+                let e = visible.element(boundBy: i)
+                guard e.exists else { continue }
+                let f = e.frame
+                guard f.width > 1, f.height > 1, f.maxY > win.minY + 1, f.minY < win.maxY - 1 else { continue }
+                let partiallyLeft = f.minX < win.minX - 0.5 && f.maxX > win.minX + 0.5
+                let partiallyRight = f.maxX > win.maxX + 0.5 && f.minX < win.maxX - 0.5
+                let inTopHScroll = f.minY < 145 && partiallyRight && !partiallyLeft
+                if (partiallyLeft || (partiallyRight && !inTopHScroll)) && !e.identifier.contains(".chip.") && !e.identifier.contains("history.filter") && !e.identifier.hasPrefix("market-internals-") {
+                    offenders.append("\(e.identifier.isEmpty ? e.label : e.identifier) \(f)")
+                }
+            }
+            XCTAssertTrue(offenders.isEmpty, "Edge-clipped elements on \(t.label): \(offenders.prefix(5))")
+            snapshot("round6-noclip-\(t.label.lowercased())")
+        }
+        // Also verify Settings sheet on Duo closed has zero left-edge clipping.
+        let gear = find("alena.button.settings", timeout: 3)
+        if gear.exists && gear.isHittable {
+            gear.tap()
+            sleep(1)
+            let ds = app.staticTexts["DATA SOURCE"].firstMatch
+            if ds.exists {
+                XCTAssertGreaterThanOrEqual(ds.frame.minX, win.minX - 0.5, "Settings DATA SOURCE clipped on left: \(ds.frame)")
+            }
+            snapshot("round6-noclip-settings")
+            let done = find("alena.settings.done", timeout: 2)
+            if done.exists { done.tap() }
+        }
+        openShadowSegment()
+        assertAlive()
+    }
+
+    func testRound6WatchlistAndHistoryFilters() throws {
+        openTab("alena.tab.watchlist", "Watchlist")
+        XCTAssertTrue(find("alena.watchlist.row.SPY", timeout: 8).exists, "SPY row missing")
+        XCTAssertEqual(app.tabBars.buttons["More"].exists, false, "iOS showed a More tab")
+        XCTAssertTrue(scrollTo("alena.watchlist.history", maxSwipes: 8).exists, "Recent History missing")
+        for f in ["viewed", "traded", "options", "stocks", "crypto", "all"] {
+            let pill = scrollTo("alena.history.filter.\(f)", maxSwipes: 2)
+            XCTAssertTrue(pill.exists, "Missing history filter \(f)")
+            if pill.isHittable { pill.tap() }
+            assertAlive()
+        }
+        let row = scrollTo("alena.watchlist.row.QQQ", maxSwipes: 0)
+        if row.exists && row.isHittable {
+            row.tap()
+            XCTAssertTrue(isSelected("alena.tab.market", "Market"), "Tapping a watchlist row did not open Market")
+        }
+        snapshot("round6-watchlist-history")
+    }
+
+    func testRound6ThemeSwitcher() throws {
+        let gear = find("alena.button.settings", timeout: 5)
+        let settings = gear.exists ? gear : app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings gear missing")
+        settings.tap()
+        for t in ["obsidian", "emerald", "amber", "slate", "oled"] {
+            let b = scrollTo("alena.settings.theme.\(t)", maxSwipes: 6)
+            XCTAssertTrue(b.exists, "Theme \(t) missing")
+            b.tap()
+            assertAlive()
+        }
+        XCTAssertTrue(scrollTo("alena.settings.deskDisplay", maxSwipes: 4).exists, "Desk Display toggle missing")
+        snapshot("round6-themes")
+        let done = find("alena.settings.done", timeout: 3)
+        if done.exists { done.tap() }
+        assertAlive()
+    }
+}

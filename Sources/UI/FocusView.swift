@@ -1,25 +1,26 @@
 import SwiftUI
 
-/// The Focus tab: a `Focus | News` segmented control on top, so News stays one tap away without a sixth tab.
+/// The Focus tab: a `Plan | News | Shadow` segmented control (Round 6 folds Shadow in here) on top, so News stays one tap away without a sixth tab.
 /// The segment lives in `LayoutCoordinator.nav.focusPane`, above the posture switch, so it survives fold/rotate.
 struct FocusTabView: View {
     @EnvironmentObject private var layout: LayoutCoordinator
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Focus or News", selection: Binding(get: { layout.nav.focusPane }, set: { layout.nav.focusPane = $0 })) {
+            Picker("Plan, News or Shadow", selection: Binding(get: { layout.nav.focusPane }, set: { layout.nav.focusPane = $0 })) {
                 ForEach(FocusPane.allCases) { p in
                     Text(p.title).tag(p).accessibilityIdentifier("alena.focus.segment.\(p.rawValue)")
                 }
             }
             .pickerStyle(.segmented)
             .frame(minHeight: 44)
-            .padding(.horizontal, layout.posture == .compact ? 16 : 22).padding(.top, 6).padding(.bottom, 2)
+            .padding(.horizontal, layout.horizontalInset).padding(.top, 6).padding(.bottom, 2)
             .accessibilityIdentifier("alena.focus.segment")
 
             switch layout.nav.focusPane {
             case .focus: FocusView()
             case .news: NewsView()
+            case .shadow: ShadowLabView()
             }
         }
         .accessibilityIdentifier("alena.screen.focus")

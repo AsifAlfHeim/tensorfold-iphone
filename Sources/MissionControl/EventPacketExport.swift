@@ -54,8 +54,7 @@ public enum Fmt {
     /// Locale-independent so exports are identical on every phone.
     public static func price(_ v: Double) -> String { String(format: "%.2f", v) }
     public static func money(_ v: Double) -> String {
-        let s = String(format: "%.2f", abs(v))
-        return (v < 0 ? "-$" : "+$") + s
+        currency(v, signed: true)
     }
     public static func percent(_ v: Double) -> String { String(format: "%.0f%%", v * 100) }
 }

@@ -4,9 +4,12 @@ import {flatClock} from "@/lib/marketCalendar";
 import { useRouter } from "next/navigation";
 import { PlaybookGuideModal, InfoPopover } from "./PlaybookGuide";
 import { usd, pnlCls, type Row } from "./format";
+import { ThemeSelector } from "./ThemeSelector";
+import { SessionPill } from "./LiveBits";
 
 const tabs = {
   Trade:["positions","briefs","control","focus"],
+  Watchlist:["watchlist","history"],
   Market:["market","chain","news"],
   Portfolio:["portfolio","analytics","ladder","feed","decisions","recap"],
   Lab:["payoff","scorecard","shadow"],
@@ -34,6 +37,7 @@ function Glance({account,risk}:{account:Row|null;risk:Row|null}) {
   const slots=unavailable?null:risk?.daily_trades?.remaining;
   const pnl=stale||risk?.missing_fields?.includes("day_unrealized_pnl")?null:account?.day_unrealized_pnl;
   return <>
+    <div className="brand-bar"><span className="brand"><img src="/icon.png" alt="" width={28} height={28}/><strong>Alena</strong></span><SessionPill/><span className="brand-sp"/><ThemeSelector/></div>
     <div className="glance-title"><strong>Work Glance</strong><small>{account?.updated_at?(stale?"Stale · ":"As of ")+new Date(account.updated_at).toLocaleString("en-US",{timeZone:"America/New_York",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" ET":"No sync time"}</small><PlaybookGuideModal label="Playbook ?"/></div>
     <div className="glance">
       <div><small>Account equity</small><b>{usd(account?.total_equity)}</b></div>

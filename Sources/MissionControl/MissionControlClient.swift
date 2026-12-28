@@ -118,6 +118,10 @@ public protocol MissionControlService: Sendable {
     func submitFeedback(targetType: FeedbackTargetType, targetID: String, symbol: String?, reaction: String?, note: String) async throws -> TradeFeedbackItem
     /// GET /api/options/chain?symbol=&expiry= (Round 5)
     func fetchOptionsChain(symbol: String, expiry: String?) async throws -> OptionsChainResponse
+    /// GET /api/history?limit=100 (Round 6)
+    func fetchHistory(limit: Int) async throws -> TickerHistoryResponse
+    /// POST /api/history { symbol, event_type, source } (Round 6)
+    func recordHistory(symbol: String, eventType: String, source: String) async throws
 }
 
 public extension MissionControlService {
@@ -145,6 +149,8 @@ public extension MissionControlService {
     func fetchFeedback(unreadOnly: Bool, targetType: FeedbackTargetType?, targetID: String?) async throws -> FeedbackListResponse { throw MissionControlError.http(404) }
     func submitFeedback(targetType: FeedbackTargetType, targetID: String, symbol: String?, reaction: String?, note: String) async throws -> TradeFeedbackItem { throw MissionControlError.http(404) }
     func fetchOptionsChain(symbol: String, expiry: String?) async throws -> OptionsChainResponse { throw MissionControlError.http(404) }
+    func fetchHistory(limit: Int) async throws -> TickerHistoryResponse { throw MissionControlError.http(404) }
+    func recordHistory(symbol: String, eventType: String, source: String) async throws { throw MissionControlError.http(404) }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -385,6 +391,24 @@ public struct MissionControlClient: MissionControlService {
     static func decodeWatchlist(_ data: Data) throws -> WatchlistResponse {
         do { return try MissionControlCoding.decoder().decode(WatchlistResponse.self, from: data) }
         catch { throw MissionControlError.decoding(describe(error)) }
+    }
+
+    // MARK: Round 6: ticker history
+
+    public func fetchHistory(limit: Int = TickerHistoryResponse.limit) async throws -> TickerHistoryResponse {
+        let q = [URLQueryItem(name: "limit", value: String(min(max(1, limit), TickerHistoryResponse.limit)))]
+        return try Self.decode(TickerHistoryResponse.self, try await send(request(path: "/api/history", query: q)))
+    }
+
+    public func recordHistory(symbol: String, eventType: String = "viewed", source: String = "ios") async throws {
+        var req = request(path: "/api/history", method: "POST")
+        req.httpBody = try Self.historyBody(symbol: symbol, eventType: eventType, source: source)
+        _ = try await send(req)
+    }
+
+    static func historyBody(symbol: String, eventType: String, source: String) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["symbol": symbol.uppercased(), "event_type": eventType, "source": source],
+                                   options: [.sortedKeys])
     }
 
     // MARK: Round 1: bars, equity history, decisions

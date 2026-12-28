@@ -182,12 +182,12 @@ final class DuoLayoutAuditTests: XCTestCase {
             (CGSize(width: 466, height: 678), false, .compact)]
         for (s, h, p) in seq { lc.update(size: s, halfFolded: h); XCTAssertEqual(lc.posture, p) }
         XCTAssertEqual(lc.postureChanges, 5)
-        XCTAssertEqual(lc.nav.tab, .shadow); XCTAssertEqual(lc.nav.symbol, "QQQ")
+        XCTAssertEqual(lc.nav.tab, .focus); XCTAssertEqual(lc.nav.focusPane, .shadow); XCTAssertEqual(lc.nav.symbol, "QQQ")
         XCTAssertEqual(lc.scrollAnchor(for: .shadow), "leaderboard")
     }
 
     func testTabsTitlesAndIcons() {
-        XCTAssertEqual(MissionControlTab.primary.map(\.title), ["Portfolio", "Focus", "Market", "Shadow", "Fleet"])
+        XCTAssertEqual(MissionControlTab.primary.map(\.title), ["Portfolio", "Watchlist", "Market", "Focus", "Fleet"])
         XCTAssertTrue(MissionControlTab.allCases.allSatisfy { !$0.systemImage.isEmpty && $0.id == $0.rawValue })
     }
 }

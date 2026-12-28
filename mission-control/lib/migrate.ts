@@ -214,3 +214,14 @@ export const TRADE_FEEDBACK_DDL = [
 
 export const ensureNewsAccuracySchema = () => run("news-accuracy", NEWS_ACCURACY_DDL);
 export const ensureFeedbackSchema = () => run("feedback", TRADE_FEEDBACK_DDL);
+
+export const TICKER_HISTORY_DDL = [
+  `CREATE TABLE IF NOT EXISTS ticker_history (
+    id BIGSERIAL PRIMARY KEY, symbol TEXT NOT NULL, asset_class TEXT NOT NULL DEFAULT 'stock',
+    event_type TEXT NOT NULL DEFAULT 'viewed', display_label TEXT NOT NULL DEFAULT '', legs JSONB,
+    price DOUBLE PRECISION, source TEXT NOT NULL DEFAULT 'web', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+  "CREATE INDEX IF NOT EXISTS ticker_history_created_idx ON ticker_history(created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS ticker_history_event_idx ON ticker_history(event_type, created_at DESC)",
+  "CREATE INDEX IF NOT EXISTS ticker_history_asset_idx ON ticker_history(asset_class, created_at DESC)",
+];
+export const ensureTickerHistorySchema = () => run("ticker-history", TICKER_HISTORY_DDL);

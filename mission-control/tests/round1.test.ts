@@ -72,7 +72,7 @@ describe("market bars math", () => {
   it("parses Yahoo responses, maps VIX and ranges", async () => {
     const { parseYahoo, yahooUrl, yahooSymbol, RANGE_TIMEFRAME, parseRange } = await import("@/lib/marketBars");
     expect(yahooSymbol("vix")).toBe("^VIX");
-    expect(yahooUrl("VIX", "1d")).toBe("https://query1.finance.yahoo.com/v8/finance/chart/%5EVIX?range=1d&interval=5m");
+    expect(yahooUrl("VIX", "1d")).toBe("https://query1.finance.yahoo.com/v8/finance/chart/%5EVIX?range=1d&interval=5m&includePrePost=true");
     expect(yahooUrl("SPY", "1m")).toContain("range=1mo&interval=1d");
     expect(RANGE_TIMEFRAME).toEqual({ "1d": "5m", "5d": "15m", "1m": "1d" });
     expect(parseRange(null)).toBe("1d"); expect(parseRange("1y")).toBeNull();

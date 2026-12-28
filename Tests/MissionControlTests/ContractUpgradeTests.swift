@@ -130,11 +130,12 @@ final class ContractUpgradeTests: XCTestCase {
     // MARK: 5-tab bar, no "More"
 
     func testFiveTabsNoMoreOverflow() {
-        XCTAssertEqual(MissionControlTab.primary, [.portfolio, .focus, .market, .shadow, .fleet])
+        XCTAssertEqual(MissionControlTab.primary, [.portfolio, .watchlist, .market, .focus, .fleet])
         XCTAssertLessThanOrEqual(MissionControlTab.primary.count, MissionControlTab.maxTabBarItems)
         XCTAssertFalse(MissionControlTab.primary.contains(.settings)); XCTAssertFalse(MissionControlTab.primary.contains(.news))
+        XCTAssertFalse(MissionControlTab.primary.contains(.shadow))
         XCTAssertEqual(MissionControlTab.primary.map(\.systemImage),
-                       ["briefcase.fill", "scope", "chart.xyaxis.line", "waveform.path.ecg", "desktopcomputer"])
+                       ["briefcase.fill", "list.star", "chart.xyaxis.line", "scope", "desktopcomputer"])
         XCTAssertEqual(Set(MissionControlTab.primary).count, 5)
     }
 

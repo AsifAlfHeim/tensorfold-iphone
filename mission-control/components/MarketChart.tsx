@@ -5,15 +5,32 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { formatLabel, n, pct, pnlCls, type Row } from "./format";
 import { PriceAlertsPanel, usePriceAlerts } from "./PriceAlertsPanel";
 import { etDate, type TradeMarker } from "./tradeMarkers";
+import { FlashValue, useSession } from "./LiveBits";
 
-type Bar = { ts: string; open: number; high: number; low: number; close: number; volume: number; vwap: number | null; ema9: number | null; ema20: number | null; rsi14: number | null };
-type Payload = { symbol: string; range: string; timeframe: string; source: string; bars: Bar[]; stats: Row; overlays: Row };
+type Bar = { ts: string; open: number; high: number; low: number; close: number; volume: number; vwap: number | null; ema9: number | null; ema20: number | null; rsi14: number | null; session?: "pre" | "regular" | "post" | "overnight" };
+type Payload = { symbol: string; range: string; timeframe: string; source: string; bars: Bar[]; stats: Row; overlays: Row; currentSession?: string; extendedHours?: Row };
 const RANGES = [["1d", "1D"], ["5d", "5D"], ["1m", "1M"]] as const;
 const OVERLAYS = [["vwap", "VWAP"], ["ema9", "EMA 9"], ["ema20", "EMA 20"], ["orb", "ORB Band"], ["sr", "S/R Levels"], ["pos", "Position"], ["lower", "Volume / RSI"]] as const;
 type OKey = (typeof OVERLAYS)[number][0];
 const COL = { vwap: "#a78bfa", ema9: "#fbbf24", ema20: "#60a5fa", up: "#34d399", down: "#f87171" };
 const H = 260, LH = 90, PAD = { l: 8, r: 92, t: 10, b: 18 };
 
+const SESS = { pre: ["PRE", "#60a5fa", 0.07], regular: ["RTH", "", 0], post: ["AH", "#a78bfa", 0.08], overnight: ["OVN", "#818cf8", 0.11] } as const;
+/** Contiguous runs of bars sharing a session, for background shading. */
+export function sessionBands(bars: { session?: string }[]) {
+  const out: { session: keyof typeof SESS; from: number; to: number }[] = [];
+  bars.forEach((b, i) => { const s = (b.session ?? "regular") as keyof typeof SESS; const last = out.at(-1);
+    if (last && last.session === s && last.to === i - 1) last.to = i; else out.push({ session: s in SESS ? s : "regular", from: i, to: i }); });
+  return out;
+}
+/** Index of the first bar at/after 3:20 PM ET on its session day, when present among intraday bars. */
+export function flatIndex(bars: { ts: string }[]) {
+  const et = (ts: string) => { const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date(ts));
+    return Number(p.find((x) => x.type === "hour")?.value) * 60 + Number(p.find((x) => x.type === "minute")?.value); };
+  let last = -1;
+  bars.forEach((b, i) => { const m = et(b.ts), pm = i ? et(bars[i - 1].ts) : -1; if (m >= 920 && m < 960 && (i === 0 || pm < 920 || pm > m)) last = i; });
+  return last;
+}
 const vol = (v: number) => (!(v>0)?"—":v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : String(Math.round(v)));
 const tsFmt = (iso: string, daily: boolean) => new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York",
   ...(daily ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) });
@@ -38,6 +55,7 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest }:
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const alertsApi = usePriceAlerts(symbol,!replayDate);
+  const sess = useSession();
   const [candidate,setCandidate]=useState<number|null>(null);
   const [pending, setPending] = useState<number | null>(null);
   useEffect(()=>{setCandidate(null);setPending(null)},[symbol,range]);
@@ -152,8 +170,9 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest }:
     <div ref={frame} className="mchart">
       <div className="mc-head">
         <div>
-          <div className="mc-price">{n(shown?.close ?? st.price)}</div>
+          <div className="mc-price"><FlashValue value={hb ? null : (shown?.close ?? null)} closed={!!replayDate || sess === "closed" || sess == null} text={n(shown?.close ?? st.price)} /></div>
           <div className={`mc-delta ${pnlCls(delta)}`}>{delta === null ? "—" : `${delta > 0 ? "+" : ""}${n(delta)} (${pct(deltaPct)})`}
+            {data?.extendedHours?.extendedChangePct != null && !replayDate && <span className={`chgpill mc-ext ${pnlCls(data.extendedHours.extendedChangePct) || "flat"}`}>{data.currentSession === "overnight" ? "OVN" : data.currentSession === "pre" ? "PRE" : "AH"} {pct(data.extendedHours.extendedChangePct)}</span>}
             <span className="dim"> {hb ? tsFmt(hb.ts, daily) + (daily ? "" : " ET") : replayDate?replayDate:range === "1d" ? "Today" : range === "5d" ? "Past 5 days" : "Past month"}</span></div>
         </div>
         {replayDate ? <span className="chip acc">Trade Replay · {replayDate} · 5m</span> : <div className="seg compact">{RANGES.map(([k, l]) => <button key={k} className={k === range ? "on" : ""} onClick={() => setRange(k)}>{l}</button>)}</div>}
@@ -174,7 +193,16 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest }:
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
           onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)} onClick={(e) => !replayDate&&pick(e.clientY)} style={{ cursor: "crosshair" }}>
           <defs><linearGradient id="mcfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={stroke} stopOpacity={0.22} /><stop offset="100%" stopColor={stroke} stopOpacity={0} /></linearGradient></defs>
-          {geo.ticks.map((t) => <g key={t}><line x1={PAD.l} x2={W - PAD.r} y1={geo.y(t)} y2={geo.y(t)} stroke="#1c1c21" />
+          {!daily && sessionBands(bars).map((bd) => {
+            const half = bars.length > 1 ? geo.iw / (bars.length - 1) / 2 : geo.iw / 2;
+            const x0 = Math.max(PAD.l, geo.x(bd.from) - half), x1 = Math.min(W - PAD.r, geo.x(bd.to) + half), [lab, col, op] = SESS[bd.session];
+            return <g key={`${bd.session}-${bd.from}`} pointerEvents="none">{op > 0 && <rect x={x0} y={PAD.t} width={Math.max(0, x1 - x0)} height={H - PAD.t - PAD.b} fill={col} opacity={op} />}
+              {x1 - x0 > 26 && <text x={x0 + 4} y={PAD.t + 10} fill={col || "#9999a4"} fontSize={9} fontWeight={700} letterSpacing=".06em">{lab}</text>}</g>;
+          })}
+          {!daily && (() => { const fi = flatIndex(bars); if (fi < 0) return null; const fx = geo.x(fi);
+            return <g pointerEvents="none"><line x1={fx} x2={fx} y1={PAD.t} y2={H - PAD.b} stroke="#fbbf24" strokeDasharray="3 3" strokeWidth={1} opacity={0.8} />
+              <text x={fx - 3} y={H - PAD.b - 4} fill="#fbbf24" fontSize={9} textAnchor="end">3:20 FLAT</text></g>; })()}
+          {geo.ticks.map((t) => <g key={t}><line x1={PAD.l} x2={W - PAD.r} y1={geo.y(t)} y2={geo.y(t)} stroke="var(--line)" />
             <text x={W - PAD.r + 4} y={geo.y(t) + 3} fill="#9999a4" fontSize={10}>{n(t)}</text></g>)}
           {on.orb && ov.orb_high != null && ov.orb_low != null && (
             <rect x={PAD.l} width={geo.iw} y={geo.y(Math.min(geo.hi, ov.orb_high))} height={Math.max(0, geo.y(Math.max(geo.lo, ov.orb_low)) - geo.y(Math.min(geo.hi, ov.orb_high)))} fill="#60a5fa" opacity={0.08} />)}

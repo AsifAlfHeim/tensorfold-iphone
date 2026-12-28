@@ -41,16 +41,21 @@ public enum DuoPosture: String, Sendable, CaseIterable, Equatable {
 public enum MissionControlTab: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
     /// The five tab-bar tabs come first, in bar order. `news` lives inside Focus (segmented control) and `settings`
     /// behind the header gear, so the TabView never grows past five items and iOS never shows "More".
-    case portfolio, focus, market, shadow, fleet, news, settings
+    /// Round 6: Watchlist is a top-level tab; Shadow folds into Focus (segment) like News.
+    case portfolio, watchlist, market, focus, fleet, shadow, news, settings
     public var id: String { rawValue }
 
     /// Exactly what the TabView / rail / tabletop dock render. Never more than 5 (iOS overflows into "More" at 6).
-    public static let primary: [MissionControlTab] = [.portfolio, .focus, .market, .shadow, .fleet]
+    public static let primary: [MissionControlTab] = [.portfolio, .watchlist, .market, .focus, .fleet]
     public static let maxTabBarItems = 5
     public var isPrimary: Bool { Self.primary.contains(self) }
     /// The bar tab that hosts this destination (News -> Focus, Settings -> stays on the current tab via a sheet).
     public var hostTab: MissionControlTab {
-        switch self { case .news: return .focus; case .settings: return .portfolio; default: return self }
+        switch self { case .news, .shadow: return .focus; case .settings: return .portfolio; default: return self }
+    }
+    /// Focus segment a folded destination opens (Shadow -> Shadow, News -> News).
+    public var focusPane: FocusPane? {
+        switch self { case .news: return .news; case .shadow: return .shadow; case .focus: return .focus; default: return nil }
     }
 
     public var title: String {
@@ -58,6 +63,7 @@ public enum MissionControlTab: String, Codable, Sendable, CaseIterable, Identifi
         case .fleet: return "Fleet"
         case .market: return "Market"
         case .portfolio: return "Portfolio"
+        case .watchlist: return "Watchlist"
         case .focus: return "Focus"
         case .shadow: return "Shadow"
         case .news: return "News"
@@ -69,6 +75,7 @@ public enum MissionControlTab: String, Codable, Sendable, CaseIterable, Identifi
         case .fleet: return "desktopcomputer"
         case .market: return "chart.xyaxis.line"
         case .portfolio: return "briefcase.fill"
+        case .watchlist: return "list.star"
         case .focus: return "scope"
         case .shadow: return "waveform.path.ecg"
         case .news: return "newspaper"
@@ -79,9 +86,11 @@ public enum MissionControlTab: String, Codable, Sendable, CaseIterable, Identifi
 
 /// The segmented control at the top of the Focus tab.
 public enum FocusPane: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
-    case focus, news
+    case focus, news, shadow
     public var id: String { rawValue }
-    public var title: String { self == .focus ? "Focus" : "News" }
+    public var title: String {
+        switch self { case .focus: return "Plan"; case .news: return "News"; case .shadow: return "Shadow" }
+    }
 }
 
 /// Everything the user would be annoyed to lose on a fold, unfold or rotation. It lives above the layout switch,
@@ -98,7 +107,7 @@ public struct NavigationState: Codable, Sendable, Equatable {
                 scrollAnchors: [MissionControlTab: String] = [:]) {
         // A non-bar destination maps onto the bar tab that hosts it, so the selection is always one of the 5 tabs.
         self.tab = tab.isPrimary ? tab : tab.hostTab
-        self.focusPane = tab == .news ? .news : focusPane
+        self.focusPane = (tab == .news || tab == .shadow) ? (tab.focusPane ?? focusPane) : focusPane
         self.symbol = symbol; self.scrollAnchors = scrollAnchors
     }
 
@@ -110,7 +119,9 @@ public struct NavigationState: Codable, Sendable, Equatable {
         let raw0 = (try? c.decodeIfPresent(String.self, forKey: .tab)) ?? nil
         let decoded = raw0.flatMap(MissionControlTab.init(rawValue:)) ?? .portfolio
         tab = decoded.isPrimary ? decoded : decoded.hostTab
-        focusPane = (try? c.decodeIfPresent(FocusPane.self, forKey: .focusPane)) ?? nil ?? (decoded == .news ? .news : .focus)
+        let storedPane = (try? c.decodeIfPresent(FocusPane.self, forKey: .focusPane)) ?? nil
+        // A legacy top-level Shadow/News tab opens its Focus segment; otherwise keep the stored segment.
+        focusPane = decoded.isPrimary ? (storedPane ?? .focus) : (decoded.focusPane ?? storedPane ?? .focus)
         symbol = try c.decodeIfPresent(String.self, forKey: .symbol)
         let raw = try c.decodeIfPresent([String: String].self, forKey: .scrollAnchors) ?? [:]
         scrollAnchors = Dictionary(uniqueKeysWithValues: raw.compactMap { k, v in MissionControlTab(rawValue: k).map { ($0, v) } })
@@ -129,6 +140,10 @@ public final class LayoutCoordinator: ObservableObject {
     @Published public var nav: NavigationState { didSet { persist() } }
     @Published public private(set) var posture: DuoPosture = .portrait
     public private(set) var postureChanges = 0
+    /// Live window width (keyboard-independent) for inset / compact-header decisions.
+    @Published public private(set) var windowWidth: CGFloat = 380
+    public var horizontalInset: CGFloat { LayoutMetrics.horizontalInset(width: windowWidth) }
+    public var isCompactHeader: Bool { LayoutMetrics.isCompactHeader(width: windowWidth) }
 
     private let defaults: UserDefaults?
     private static let key = "alena.navigation.state"
@@ -141,6 +156,7 @@ public final class LayoutCoordinator: ObservableObject {
 
     /// Call from the window-size reader. Only the posture changes; `nav` is deliberately left alone.
     public func update(size: CGSize, halfFolded: Bool = false) {
+        if size.width > 0, abs(size.width - windowWidth) >= 0.5 { windowWidth = size.width }
         let p = DuoPosture.resolve(size: size, halfFolded: halfFolded)
         guard p != posture else { return }
         posture = p; postureChanges += 1
@@ -148,7 +164,7 @@ public final class LayoutCoordinator: ObservableObject {
 
     /// Selects a destination. `news` opens the Focus tab on its News segment; `settings` is a sheet, not a tab.
     public func select(_ tab: MissionControlTab) {
-        if tab == .news { nav.focusPane = .news; nav.tab = .focus; return }
+        if tab == .news || tab == .shadow { nav.focusPane = tab.focusPane ?? .focus; nav.tab = .focus; return }
         guard tab.isPrimary else { return }
         nav.tab = tab
     }

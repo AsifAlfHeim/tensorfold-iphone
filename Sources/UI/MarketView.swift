@@ -3,8 +3,9 @@ import SwiftUI
 struct MarketView: View {
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var layout: LayoutCoordinator
-    @State private var newTicker = ""
-    @State private var addingTicker = false
+    /// Round 6: Add Ticker open/draft state lives in UIState (owned by RootView), not local @State, so live polling
+    /// refreshes and posture swaps never reset it.
+    @EnvironmentObject private var ui: UIState
     @State private var route: TickerRoute?
 
     /// Core (SPY, QQQ, VIX) first, then watchlist customs, then anything else the market feed returned.
@@ -62,46 +63,18 @@ struct MarketView: View {
 
     private var tickerBar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                InsetHScroll {
                     ForEach(symbols, id: \.self) { sym in chip(sym) }
-                    Button { addingTicker.toggle() } label: {
-                        Label("Add Ticker", systemImage: "plus").font(.subheadline.weight(.semibold)).lineLimit(1)
-                            .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(Capsule().stroke(Alena.cyan.opacity(0.6), lineWidth: 1))
-                            .foregroundStyle(Alena.cyan)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("alena.market.addTicker")
                 }
+                .accessibilityIdentifier("alena.market.symbol")
+                // Pinned outside the chip scroller so it never clips at the right edge.
+                AddTickerToggle(isOpen: $ui.addingTicker, idPrefix: "alena.market")
             }
-            .accessibilityIdentifier("alena.market.symbol")
-            if addingTicker {
-                HStack(spacing: 8) {
-                    TextField("Ticker (e.g. NVDA)", text: $newTicker)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.characters)
-                        #endif
-                        .autocorrectionDisabled(true)
-                        .submitLabel(.done)
-                        .onSubmit(submitTicker)
-                        .alenaField()
-                        .accessibilityIdentifier("alena.market.addTicker.field")
-                    Button("Add", action: submitTicker)
-                        .buttonStyle(.borderedProminent).tint(Alena.cyan)
-                        .disabled(WatchlistSymbol.normalize(newTicker) == nil || store.watchlistBusy)
-                        .frame(minHeight: 44)
-                }
+            AddTickerBar(isOpen: $ui.addingTicker, text: $ui.newTicker, idPrefix: "alena.market") { sym in
+                layout.nav.symbol = sym
+                await store.recordTickerViewed(sym)
             }
-        }
-    }
-
-    private func submitTicker() {
-        guard let sym = WatchlistSymbol.normalize(newTicker) else { return }
-        Task {
-            await store.addWatchlistSymbol(sym)
-            layout.nav.symbol = sym
-            newTicker = ""; addingTicker = false
         }
     }
 
@@ -109,12 +82,13 @@ struct MarketView: View {
         let isSel = sym == selectedSymbol
         let removable = !store.isCoreSymbol(sym) && store.watchlist.contains(sym)
         return HStack(spacing: 4) {
-            Button { layout.nav.symbol = sym } label: {
+            Button { layout.nav.symbol = sym; Task { await store.recordTickerViewed(sym) } } label: {
                 Text(sym).font(.subheadline.weight(.semibold).monospaced()).lineLimit(1)
                     .foregroundStyle(isSel ? Color.black : Alena.text)
                     .padding(.leading, 12).padding(.trailing, removable ? 2 : 12).frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("alena.market.chip.\(sym)")
             .contextMenu {
                 Button { route = TickerRoute(sym) } label: { Label("Open \(sym) details", systemImage: "info.circle") }
             }
@@ -161,6 +135,7 @@ struct MarketView: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(Fmt.price(i.price)).font(.system(size: 28, weight: .semibold, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
                     .lineLimit(1).minimumScaleFactor(0.6)
+                    .priceTickFlash(i.price, enabled: MarketSession.at(Date()).isTrading)
                 Text("\(Fmt.signedPrice(i.dayChange))  \(Fmt.signedPct(i.dayChangePct))")
                     .font(.system(.subheadline, design: .monospaced).monospacedDigit())
                     .foregroundStyle(i.dayChange.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.6)

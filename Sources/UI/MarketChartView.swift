@@ -162,7 +162,7 @@ struct MarketChartView: View {
             #if canImport(Charts)
             VStack(spacing: 4) {
                 priceChart(d).frame(height: compact ? 170 : 230)
-                if showSubPane { subPane(d).frame(height: compact ? 70 : 90) }
+                if showSubPane { subPane(d).padding(.top, 6) }
             }
             #else
             Text("Charts unavailable").foregroundStyle(Alena.textDim)
@@ -214,6 +214,26 @@ struct MarketChartView: View {
         let dom = yDomain(d)
         let barLo = d.bars.map(\.low).min() ?? 0, barHi = d.bars.map(\.high).max() ?? 1
         return Chart {
+            // Round 6: extended-hours / overnight session bands, distinct from regular hours.
+            ForEach(d.sessionBands) { band in
+                RectangleMark(xStart: .value("Session start", band.start), xEnd: .value("Session end", band.end),
+                              yStart: .value("Lo", dom.lowerBound), yEnd: .value("Hi", dom.upperBound))
+                    .foregroundStyle(Self.sessionColor(band.session).opacity(0.10))
+                    .annotation(position: .overlay, alignment: .topLeading, spacing: 2) {
+                        if let t = band.session.chartTag {
+                            Text(t).font(.system(size: 9, weight: .heavy, design: .rounded)).tracking(0.8)
+                                .foregroundStyle(Self.sessionColor(band.session)).padding(.leading, 3).padding(.top, 2)
+                                .accessibilityIdentifier("alena.market.chart.session.\(band.session.rawValue)")
+                        }
+                    }
+            }
+            ForEach(d.flatDeadlines, id: \.self) { t in
+                RuleMark(x: .value("Flat 3:20 PM ET", t))
+                    .foregroundStyle(Alena.amber.opacity(0.8)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .annotation(position: .top, alignment: .center, spacing: 0) {
+                        Text("3:20").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Alena.amber)
+                    }
+            }
             if overlays.contains(.orb), let h = d.overlays.orbHigh, let l = d.overlays.orbLow, let f = d.bars.first, let e = d.bars.last {
                 RectangleMark(xStart: .value("Start", f.ts), xEnd: .value("End", e.ts), yStart: .value("ORB low", l), yEnd: .value("ORB high", h))
                     .foregroundStyle(Alena.cyan.opacity(0.08))
@@ -289,12 +309,39 @@ struct MarketChartView: View {
         .accessibilityIdentifier("alena.market.chart.price")
     }
 
+    static func sessionColor(_ s: MarketSession) -> Color {
+        switch s { case .pre: return Alena.cyan; case .post: return Alena.amber; case .overnight: return Alena.violet; default: return Alena.textDim }
+    }
+
+    /// Round 6: volume and RSI live in two separate panes below the price chart (no shared y-space).
     private func subPane(_ d: MarketBarsResponse) -> some View {
+        VStack(spacing: 6) {
+            volumePane(d).frame(height: 56)
+            rsiPane(d).frame(height: 56)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("alena.market.chart.subpane")
+    }
+
+    private func volumePane(_ d: MarketBarsResponse) -> some View {
         let maxVol = d.bars.map(\.volume).max() ?? 1
         return Chart {
             ForEach(d.bars) { b in
                 BarMark(x: .value("Time", b.ts), y: .value("Volume", b.volume / max(maxVol, 1) * 100))
-                    .foregroundStyle((b.change >= 0 ? Alena.green : Alena.red).opacity(0.35))
+                    .foregroundStyle((b.change >= 0 ? Alena.green : Alena.red).opacity(b.resolvedSession.isExtended ? 0.2 : 0.4))
+            }
+            if let s = scrubbed { RuleMark(x: .value("Scrub", s.ts)).foregroundStyle(Alena.textMuted) }
+        }
+        .chartYScale(domain: 0...100)
+        .chartXAxis(.hidden).chartYAxis(.hidden)
+        .overlay(alignment: .topLeading) { Text("Volume").font(.caption2).foregroundStyle(Alena.textDim).padding(.leading, 2) }
+        .chartOverlay { proxy in scrubLayer(proxy, d) }
+        .accessibilityIdentifier("alena.market.chart.volume")
+    }
+
+    private func rsiPane(_ d: MarketBarsResponse) -> some View {
+        Chart {
+            ForEach(d.bars) { b in
                 if let r = b.rsi14 {
                     LineMark(x: .value("Time", b.ts), y: .value("RSI", r), series: .value("S", "RSI"))
                         .foregroundStyle(Alena.violet).lineStyle(StrokeStyle(lineWidth: 1.2))
@@ -309,13 +356,13 @@ struct MarketChartView: View {
         .chartYAxis { AxisMarks(position: .trailing, values: [30, 70]) { _ in AxisValueLabel().foregroundStyle(Alena.textDim) } }
         .overlay(alignment: .topLeading) {
             HStack(spacing: 4) {
-                Text("Volume · RSI (14)").font(.caption2).foregroundStyle(Alena.textDim)
+                Text("RSI (14)").font(.caption2).foregroundStyle(Alena.textDim)
                 InfoPopoverButton(topicID: "rsi")
             }
             .padding(.leading, 2)
         }
         .chartOverlay { proxy in scrubLayer(proxy, d) }
-        .accessibilityIdentifier("alena.market.chart.subpane")
+        .accessibilityIdentifier("alena.market.chart.rsi")
     }
 
     private func scrubLayer(_ proxy: ChartProxy, _ d: MarketBarsResponse) -> some View {

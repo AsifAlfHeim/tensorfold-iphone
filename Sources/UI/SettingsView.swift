@@ -4,6 +4,9 @@ import UIKit
 struct SettingsView: View {
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var ui: UIState
+    @EnvironmentObject private var theme: ThemeManager
+    /// Desk Display: keep the screen awake while Alena is in front (UIApplication.isIdleTimerDisabled).
+    @AppStorage("alena.deskDisplay") private var deskDisplay = false
     @State private var saved = false
     @State private var saving = false
 
@@ -71,6 +74,44 @@ struct SettingsView: View {
                 .accessibilityIdentifier("alena.settings.refreshInterval")
                 Text("Pull down on any screen to refresh now.").font(.caption).foregroundStyle(Alena.textDim)
             }.alenaCard().id("refresh")
+
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(text: "Theme")
+                ForEach(AlenaProTheme.allCases) { t in
+                    let pal = AlenaPalette.forTheme(t)
+                    Button { theme.theme = t } label: {
+                        HStack(spacing: 10) {
+                            HStack(spacing: 3) {
+                                ForEach([pal.bg, pal.card, pal.cyan, pal.green, pal.red], id: \.self) { c in
+                                    RoundedRectangle(cornerRadius: 3).fill(c).frame(width: 12, height: 22)
+                                        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.white.opacity(0.15), lineWidth: 0.5))
+                                }
+                            }
+                            Text(t.title).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.8)
+                            Spacer(minLength: 4)
+                            if theme.theme == t { Image(systemName: "checkmark.circle.fill").foregroundStyle(Alena.cyan) }
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(theme.theme == t ? .isSelected : [])
+                    .accessibilityIdentifier("alena.settings.theme.\(t.rawValue)")
+                }
+            }.alenaCard().id("theme")
+
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle(text: "Desk Display")
+                Toggle(isOn: $deskDisplay) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Keep screen awake").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
+                        Text("For a phone on a desk stand during the session.").font(.caption).foregroundStyle(Alena.textDim)
+                    }
+                }
+                .tint(Alena.green)
+                .accessibilityIdentifier("alena.settings.deskDisplay")
+                .onChange(of: deskDisplay) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
+                .onAppear { UIApplication.shared.isIdleTimerDisabled = deskDisplay }
+            }.alenaCard().id("deskDisplay")
 
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: "Live Activity")

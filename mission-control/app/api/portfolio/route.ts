@@ -7,6 +7,7 @@ import { parseDecisions, parseThoughtProcess, upsertDecisions } from "@/lib/deci
 import { appendHistory } from "@/lib/portfolioHistory";
 import { loadPortfolio } from "@/lib/portfolioData";
 import { normalizeOpenPosition } from "@/lib/options";
+import { inferAssetClass, safeRecord, type RecordInput } from "@/lib/tickerHistory";
 
 export const dynamic = "force-dynamic";
 
@@ -155,6 +156,18 @@ export async function POST(req: Request) {
         active = EXCLUDED.active, notes = EXCLUDED.notes, updated_at = now()`;
   }
   if (decisions.length) { await ensureDecisionsSchema(); await upsertDecisions(decisions); }
+  const traded: RecordInput[] = [];
+  for (const p of (account && Array.isArray(account.open_positions) ? account.open_positions : []) as O[]) {
+    const legs = Array.isArray(p.legs) ? p.legs : [];
+    const sym = String(p.underlying ?? p.symbol ?? "").toUpperCase();
+    if (!sym) continue;
+    traded.push({ symbol: sym, event_type: "traded", source: "portfolio", legs: legs as RecordInput["legs"],
+      asset_class: inferAssetClass(String(p.symbol ?? sym), { legs, instrumentType: str(p.instrument_type) }),
+      display_label: str(p.strategy_name) ? `${sym} ${p.strategy_name}` : legs.length ? null : sym, price: num(p.avg_entry ?? p.entry_price) });
+  }
+  for (const t of trades as O[]) traded.push({ symbol: String(t.symbol), event_type: "traded", source: "portfolio",
+    display_label: t.strategy ? `${t.symbol} ${t.strategy}` : String(t.symbol), price: (t.entry_price as number | null) ?? null });
+  await safeRecord(traded);
   return NextResponse.json({
     ok: true, snapshot: !!account, snapshot_id,
     ...(account && Array.isArray(account.open_positions) ? { open_positions_upserted: (account.open_positions as O[]).length } : {}),

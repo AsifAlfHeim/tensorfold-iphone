@@ -78,6 +78,8 @@ public final class MissionControlStore: ObservableObject {
     @Published public private(set) var feedback: [TradeFeedbackItem] = []
     @Published public private(set) var feedbackUnreadCount: Int = 0
     @Published public private(set) var feedbackError: String?
+    /// Round 6: Watchlist > Recent History (last 100).
+    @Published public private(set) var tickerHistory: [TickerHistoryEntry] = []
     @Published public private(set) var optionsChains: [String: OptionsChainResponse] = [:]
     private var latestExpiry: [String: String] = [:]
     /// Optional Lock Screen / Dynamic Island Live Activity. Strictly OFF by default.
@@ -132,8 +134,9 @@ public final class MissionControlStore: ObservableObject {
         self.liveActivityEnabled = LiveActivityPreference.isEnabled(defaults)
     }
 
+    private nonisolated static let sharedDemoService = DemoMissionControlService()
     public nonisolated static let defaultFactory: ServiceFactory = { settings, key in
-        settings.usesLive ? try MissionControlClient(endpoint: settings.endpoint, apiKey: key) : DemoMissionControlService()
+        settings.usesLive ? try MissionControlClient(endpoint: settings.endpoint, apiKey: key) : sharedDemoService
     }
 
     public var apiKey: String { secrets.read() ?? "" }
@@ -317,6 +320,31 @@ public final class MissionControlStore: ObservableObject {
         _ = await fetchQuiet({ try await $0.fetchAnalyticsBreakdown() }) { self.analyticsBreakdown = $0 }
         _ = await fetchQuiet({ try await $0.fetchNewsAccuracy() }) { self.newsAccuracy = $0 }
         _ = await fetchFeedback()
+        _ = await fetchTickerHistory()
+    }
+
+    @discardableResult
+    public func fetchTickerHistory() async -> Bool {
+        await fetchQuiet({ try await $0.fetchHistory(limit: TickerHistoryResponse.limit) }) { r in
+            // Keep locally recorded views that the server hasn't echoed yet.
+            let ids = Set(r.items.map(\.id))
+            let pending = self.tickerHistory.filter { p in p.id.hasPrefix("local-") && !ids.contains(p.id)
+                && !r.items.contains(where: { s in s.symbol == p.symbol && s.eventType == p.eventType && abs(s.ts.timeIntervalSince(p.ts)) < 5 }) }
+            self.tickerHistory = TickerHistoryResponse(items: pending + r.items).items
+        }
+    }
+
+    /// Optimistically logs a "viewed" event and POSTs /api/history { symbol, event_type: "viewed", source: "ios" }.
+    public func recordTickerViewed(_ symbol: String, assetClass: HistoryAssetClass? = nil, price: Double? = nil) async {
+        let sym = symbol.uppercased()
+        guard !sym.isEmpty else { return }
+        let now = clock()
+        let cls = assetClass ?? (["SPY", "QQQ", "IWM", "DIA"].contains(sym) ? .etf : (sym.hasSuffix("-USD") || sym == "BTC" || sym == "ETH" ? .crypto : .stock))
+        let px = price ?? snapshot.indicators.first { $0.symbol.uppercased() == sym }?.price
+        let entry = TickerHistoryEntry(id: "local-\(sym)-\(Int(now.timeIntervalSince1970 * 1000))", symbol: sym, eventType: "viewed",
+                                       assetClass: cls, source: "ios", price: px, ts: now)
+        tickerHistory = TickerHistoryResponse(items: [entry] + tickerHistory).items
+        _ = await fetchQuiet({ try await $0.recordHistory(symbol: sym, eventType: "viewed", source: "ios") }) { _ in }
     }
 
     @discardableResult

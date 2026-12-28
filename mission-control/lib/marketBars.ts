@@ -1,13 +1,64 @@
 import { sql } from "./db";
 import { isObj, num, str, ts } from "./http";
-import { addDays, closeSecs, etClock, etInstant, latestSession, OPEN_SECS } from "./marketCalendar";
+import { addDays, closeSecs, etClock, etInstant, isTradingDay, latestSession, OPEN_SECS } from "./marketCalendar";
 import { parseKeyLevels } from "./marketFields";
 import { isOptionPosition, normalizePositionRow } from "./options";
 
 export type Bar = {
   ts: string; open: number; high: number; low: number; close: number; volume: number;
   vwap: number | null; ema9: number | null; ema20: number | null; rsi14: number | null;
+  /** Trading session the bar belongs to (America/New_York clock). Always populated by this module. */
+  session?: BarSession;
 };
+export type BarSession = "pre" | "regular" | "post" | "overnight";
+export type MarketSession = BarSession | "closed";
+const PRE_SECS = 4 * 3600, POST_SECS = 16 * 3600, POST_END_SECS = 20 * 3600;
+
+/** Session for a bar timestamp. Daily ("1d") bars are always "regular". */
+export function barSession(ts: string | Date, timeframe?: string | null): BarSession {
+  if (timeframe === "1d") return "regular";
+  const { secs } = etClock(ts instanceof Date ? ts : new Date(ts));
+  if (secs >= PRE_SECS && secs < OPEN_SECS) return "pre";
+  if (secs >= OPEN_SECS && secs < POST_SECS) return "regular";
+  if (secs >= POST_SECS && secs < POST_END_SECS) return "post";
+  return "overnight";
+}
+
+/** Session right now; "closed" on weekends/holidays (overnight Sunday evening into a trading day still counts as overnight). */
+export function currentSession(now = new Date()): MarketSession {
+  const { date, secs } = etClock(now);
+  const s = barSession(now);
+  if (s === "overnight") {
+    const next = secs >= POST_END_SECS ? addDays(date, 1) : date;
+    return isTradingDay(next) ? "overnight" : "closed";
+  }
+  return isTradingDay(date) ? s : "closed";
+}
+
+export const tagSessions = <T extends { ts: string }>(bars: T[], timeframe?: string | null): (T & { session: BarSession })[] =>
+  bars.map((b) => ({ ...b, session: barSession(b.ts, timeframe) }));
+
+/** Summary of extended-hours activity for the latest session day in `bars`. */
+export function extendedHoursSummary(bars: Bar[], timeframe?: string | null) {
+  const last = bars.at(-1);
+  const empty = { hasPreMarket: false, hasAfterHours: false, hasOvernight: false, regularClose: null as number | null, extendedLast: null as number | null, extendedChangePct: null as number | null };
+  if (!last || timeframe === "1d") return { ...empty, regularClose: last?.close ?? null };
+  const sess = (b: Bar) => b.session ?? barSession(b.ts, timeframe);
+  const lastDay = etClock(new Date(last.ts)).date;
+  const today = bars.filter((b) => etClock(new Date(b.ts)).date === lastDay);
+  const regular = bars.filter((b) => sess(b) === "regular");
+  const regularClose = regular.at(-1)?.close ?? null;
+  const lastRegTs = regular.length ? Date.parse(regular.at(-1)!.ts) : -Infinity;
+  const ext = bars.filter((b) => sess(b) !== "regular" && Date.parse(b.ts) > lastRegTs);
+  const extendedLast = ext.at(-1)?.close ?? null;
+  return {
+    hasPreMarket: today.some((b) => sess(b) === "pre"),
+    hasAfterHours: today.some((b) => sess(b) === "post"),
+    hasOvernight: bars.some((b) => sess(b) === "overnight"),
+    regularClose, extendedLast,
+    extendedChangePct: extendedLast !== null && regularClose ? r(((extendedLast - regularClose) / regularClose) * 100, 2) : null,
+  };
+}
 export type Range = "1d" | "5d" | "1m";
 export const RANGES: Range[] = ["1d", "5d", "1m"];
 export const TIMEFRAMES = ["1m", "5m", "15m", "1d"];
@@ -20,6 +71,8 @@ const YAHOO: Record<Range, { range: string; interval: string }> = {
 };
 export const yahooSymbol = (s: string) => (s.toUpperCase() === "VIX" ? "^VIX" : s.toUpperCase());
 export const yahooUrl = (symbol: string, range: Range, interval: string = YAHOO[range].interval, date?: string | null) =>
+  yahooBaseUrl(symbol, range, interval, date) + (date || range === "1d" || range === "5d" ? "&includePrePost=true" : "");
+const yahooBaseUrl = (symbol: string, range: Range, interval: string, date?: string | null) =>
   `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(symbol))}?${date
     // Reach back a week so the replay has indicator warm-up and the previous close.
     ? `period1=${Math.floor(etInstant(addDays(date, -7), 0) / 1000)}&period2=${Math.floor(etInstant(addDays(date, 1), 0) / 1000)}` : `range=${YAHOO[range].range}`}&interval=${interval}`;
@@ -62,21 +115,21 @@ export function vwap(bars: Pick<Bar, "ts" | "high" | "low" | "close" | "volume">
   return bars.map((b) => {
     const { date: d, secs } = etClock(new Date(b.ts));
     if (resetDaily && d !== day) { pv = 0; v = 0; day = d; }
-    if (resetDaily && secs < OPEN_SECS) return null;
+    if (resetDaily && (secs < OPEN_SECS || secs >= POST_SECS)) return null;
     const tp = (b.high + b.low + b.close) / 3;
     pv += tp * b.volume; v += b.volume;
     return v > 0 ? pv / v : null;
   });
 }
 
-export function withIndicators(raw: Omit<Bar, "vwap" | "ema9" | "ema20" | "rsi14">[], timeframe: string): Bar[] {
+export function withIndicators(raw: Omit<Bar, "vwap" | "ema9" | "ema20" | "rsi14" | "session">[], timeframe: string): Bar[] {
   const bars = [...raw].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
   const closes = bars.map((b) => b.close);
   const vw = vwap(bars, timeframe !== "1d");
   const e9 = ema(closes, 9), e20 = ema(closes, 20), rs = rsi(closes, 14);
   return bars.map((b, i) => ({
     ...b, vwap: vw[i] === null ? null : r(vw[i]!), ema9: e9[i] === null ? null : r(e9[i]!),
-    ema20: e20[i] === null ? null : r(e20[i]!), rsi14: rs[i] === null ? null : r(rs[i]!, 2),
+    ema20: e20[i] === null ? null : r(e20[i]!), rsi14: rs[i] === null ? null : r(rs[i]!, 2), session: barSession(b.ts, timeframe),
   }));
 }
 
@@ -132,7 +185,7 @@ export function parseBar(b: unknown, i: number, defSymbol: string | null, defTf:
     const v = num(b[k]); if (v === null) return `bars[${i}].${k} must be a number`; o[k] = v;
   }
   return { symbol, timeframe, ts: t, open: o.open!, high: o.high!, low: o.low!, close: o.close!, volume: o.volume ?? 0,
-    vwap: o.vwap, ema9: o.ema9, ema20: o.ema20, rsi14: o.rsi14 };
+    vwap: o.vwap, ema9: o.ema9, ema20: o.ema20, rsi14: o.rsi14, session: barSession(t, timeframe) };
 }
 
 /** Parses `{symbol, timeframe, bars:[...]}` or `{bars:[{symbol,...}]}`. */
@@ -160,9 +213,10 @@ export async function upsertBars(bars: ({ symbol: string; timeframe: string } & 
 }
 
 const f = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-export const toBar = (row: Record<string, unknown>): Bar => ({
+export const toBar = (row: Record<string, unknown>, timeframe?: string | null): Bar => ({
   ts: new Date(row.ts as string).toISOString(), open: Number(row.open), high: Number(row.high), low: Number(row.low),
   close: Number(row.close), volume: Number(row.volume ?? 0), vwap: f(row.vwap), ema9: f(row.ema9), ema20: f(row.ema20), rsi14: f(row.rsi14),
+  session: barSession(new Date(row.ts as string), timeframe ?? (typeof row.timeframe === "string" ? row.timeframe : null)),
 });
 
 /** Overlays from latest market snapshot + matching open position. */
@@ -224,10 +278,14 @@ export async function loadBars(symbol: string, range: Range, fetcher: typeof fet
   const since = date ? new Date(etInstant(addDays(date, -7), 0)).toISOString() : new Date(now.getTime() - ({ "1d": 4, "5d": 9, "1m": 40 }[range]) * 86400_000).toISOString();
   const until = new Date(date ? etInstant(addDays(date, 1), 0) : now.getTime() + 86400_000).toISOString();
   const rows = ((await db`SELECT * FROM market_bars WHERE symbol = ${symbol} AND timeframe = ${timeframe} AND ts >= ${since} AND ts < ${until} ORDER BY ts ASC`) ?? []) as Record<string, unknown>[];
-  let bars = rows.map(toBar);
+  let bars = rows.map((row) => toBar(row, timeframe));
   let source = "neon";
   const day = (b: Bar) => etClock(new Date(b.ts)).date;
-  if (date ? !bars.some((b) => day(b) === date) : barFreshness(bars, timeframe, now).is_stale) {
+  // Neon often stores regular-hours bars only. Refresh from Yahoo (includePrePost) when the latest
+  // intraday day has no pre/post/overnight bars, even if the regular tape is still fresh.
+  const latestDay = bars.length ? day(bars[bars.length - 1]) : null;
+  const missingExtended = timeframe !== "1d" && latestDay !== null && !bars.some((b) => day(b) === latestDay && (b.session ?? "regular") !== "regular");
+  if (date ? !bars.some((b) => day(b) === date) : (barFreshness(bars, timeframe, now).is_stale || missingExtended)) {
     try {
       const fresh = await fetchYahooBars(symbol, range, fetcher, timeframe, date);
       if (fresh.length) {
@@ -249,17 +307,20 @@ export async function loadBars(symbol: string, range: Range, fetcher: typeof fet
   if (date) bars = all.filter((b) => day(b) === date);
   else if (range !== "1m") { const keep = new Set(days.slice(range === "1d" ? -1 : -5)); bars = all.filter((b) => keep.has(day(b))); }
   else { const from = etClock(new Date(now.getTime() - 31 * 86400_000)).date; bars = all.filter((b) => day(b) >= from); }
-  const base = { symbol, range, timeframe, source, ...freshness };
+  const ext = { currentSession: currentSession(now), extendedHours: extendedHoursSummary(bars, timeframe) };
+  const base = { symbol, range, timeframe, source, ...freshness, ...ext };
+  // Day stats (change, high/low, prior close) stay on regular-session bars so extended prints don't skew them.
+  const reg = (xs: Bar[]) => (timeframe === "1d" ? xs : xs.filter((b) => (b.session ?? barSession(b.ts, timeframe)) === "regular"));
   if (date) {
     const orb = timeframe === "1d" ? [] : bars.filter((b) => { const m = etClock(new Date(b.ts)).secs; return m >= OPEN_SECS && m < OPEN_SECS + 35 * 60; });
     const overlays = { orb_high: orb.length ? Math.max(...orb.map((b) => b.high)) : null, orb_low: orb.length ? Math.min(...orb.map((b) => b.low)) : null,
       support: [] as number[], resistance: [] as number[], position: null };
-    return { ...base, replay_date: date, overlays, stats: buildStats(bars.length ? all.filter((b) => day(b) <= date) : [], undefined, timeframe), bars };
+    return { ...base, replay_date: date, overlays, stats: buildStats(bars.length ? reg(all.filter((b) => day(b) <= date)) : [], undefined, timeframe), bars };
   }
   const [snaps, positions] = (await Promise.all([
     db`SELECT * FROM market_snapshots WHERE symbol = ${symbol} LIMIT 1`,
     db`SELECT * FROM position_monitors WHERE status = 'open' AND (UPPER(symbol) = ${symbol} OR UPPER(COALESCE(underlying, '')) = ${symbol}) ORDER BY updated_at DESC NULLS LAST`,
   ]).catch(() => [[], []])) as Record<string, any>[][];
   const snap = (snaps ?? [])[0];
-  return { ...base, overlays: buildOverlays(symbol, snap, positions ?? []), stats: buildStats(all, snap, timeframe), bars };
+  return { ...base, overlays: buildOverlays(symbol, snap, positions ?? []), stats: buildStats(reg(all).length ? reg(all) : all, snap, timeframe), bars };
 }

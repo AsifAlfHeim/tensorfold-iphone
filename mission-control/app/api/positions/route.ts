@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { inferAssetClass, safeRecord } from "@/lib/tickerHistory";
 import { sendApnsAlert } from "@/lib/apns";
 import { sql } from "@/lib/db";
 import { bad, guardRead, num, readIngest, str } from "@/lib/http";
@@ -60,6 +61,9 @@ export async function POST(req: Request) {
         data: { event_type: "position", symbol, side, status, instrument_type: opt.instrument_type },
       }).catch(() => null);
     }
+  await safeRecord([{ symbol: isOption ? (opt.underlying ?? baseSymbol) : baseSymbol, event_type: "traded", source: "positions",
+    asset_class: inferAssetClass(baseSymbol, { legs: opt.legs, instrumentType: opt.instrument_type }), legs: opt.legs,
+    display_label: opt.strategy_name ? `${opt.underlying ?? baseSymbol} ${opt.strategy_name}` : isOption ? symbol : null, price: entry || null }]);
     return NextResponse.json({ ok: true, closed: true });
   }
   await db`
@@ -80,6 +84,9 @@ export async function POST(req: Request) {
       initial_cost_recovered = COALESCE(${icr}::boolean, position_monitors.initial_cost_recovered),
       contracts_trimmed = CASE WHEN ${hasCt}::boolean THEN ${ct}::integer ELSE position_monitors.contracts_trimmed END,
       thought_process = COALESCE(EXCLUDED.thought_process, position_monitors.thought_process), updated_at = now()`;
+  await safeRecord([{ symbol: isOption ? (opt.underlying ?? baseSymbol) : baseSymbol, event_type: "traded", source: "positions",
+    asset_class: inferAssetClass(baseSymbol, { legs: opt.legs, instrumentType: opt.instrument_type }), legs: opt.legs,
+    display_label: opt.strategy_name ? `${opt.underlying ?? baseSymbol} ${opt.strategy_name}` : isOption ? symbol : null, price: entry || null }]);
   return NextResponse.json({ ok: true });
 }
 

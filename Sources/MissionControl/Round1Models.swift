@@ -14,9 +14,12 @@ public struct MarketBar: Codable, Sendable, Equatable, Identifiable {
     public var open, high, low, close: Double
     public var volume: Double
     public var vwap, ema9, ema20, rsi14: Double?
+    /// Round 6: "pre" | "regular" | "post" | "overnight" (nil from older servers; derived from the ET clock).
+    public var session: String?
     public var id: Date { ts }
     public init(ts: Date, open: Double, high: Double, low: Double, close: Double, volume: Double = 0,
-                vwap: Double? = nil, ema9: Double? = nil, ema20: Double? = nil, rsi14: Double? = nil) {
+                vwap: Double? = nil, ema9: Double? = nil, ema20: Double? = nil, rsi14: Double? = nil, session: String? = nil) {
+        self.session = session
         self.ts = ts; self.open = open; self.high = high; self.low = low; self.close = close; self.volume = volume
         self.vwap = vwap; self.ema9 = ema9; self.ema20 = ema20; self.rsi14 = rsi14
     }
@@ -28,6 +31,7 @@ public struct MarketBar: Codable, Sendable, Equatable, Identifiable {
         open = c.flexDouble("open", "o") ?? cl; high = c.flexDouble("high", "h") ?? cl; low = c.flexDouble("low", "l") ?? cl
         volume = c.flexDouble("volume", "v") ?? 0
         vwap = c.flexDouble("vwap"); ema9 = c.flexDouble("ema9"); ema20 = c.flexDouble("ema20"); rsi14 = c.flexDouble("rsi14", "rsi")
+        session = MarketSession.parse(c.flexString("session", "market_session", "marketSession"))?.rawValue
     }
     public var change: Double { close - open }
 }
@@ -90,6 +94,9 @@ public struct MarketBarsResponse: Codable, Sendable, Equatable {
     public var overlays: MarketBarOverlays
     public var stats: MarketBarStats
     public var bars: [MarketBar]
+    /// Round 6: session at response time and whether extended-hours bars are included.
+    public var currentSession: String?
+    public var extendedHours: Bool?
     public init(symbol: String, range: ChartRange, timeframe: String? = nil, source: String? = nil,
                 overlays: MarketBarOverlays = MarketBarOverlays(), stats: MarketBarStats = MarketBarStats(), bars: [MarketBar]) {
         self.symbol = symbol; self.range = range; self.timeframe = timeframe ?? range.timeframe; self.source = source
@@ -104,6 +111,13 @@ public struct MarketBarsResponse: Codable, Sendable, Equatable {
         overlays = (try? c.decodeIfPresent(MarketBarOverlays.self, forKey: FlexKey("overlays"))).flatMap { $0 } ?? MarketBarOverlays()
         stats = (try? c.decodeIfPresent(MarketBarStats.self, forKey: FlexKey("stats"))).flatMap { $0 } ?? MarketBarStats()
         bars = (c.flexArray(MarketBar.self, "bars") ?? []).sorted { $0.ts < $1.ts }
+        currentSession = MarketSession.parse(c.flexString("currentSession", "current_session", "session"))?.rawValue
+        if let eh = c.flexNested("extendedHours", "extended_hours") {
+            extendedHours = eh.flexBool("enabled", "included", "active") ?? true
+            if currentSession == nil { currentSession = MarketSession.parse(eh.flexString("session", "currentSession", "current_session"))?.rawValue }
+        } else {
+            extendedHours = c.flexBool("extendedHours", "extended_hours", "includeExtended")
+        }
     }
     /// Close-to-close change across the loaded bars.
     public var rangeChange: Double { guard let f = bars.first, let l = bars.last else { return 0 }; return l.close - f.open }

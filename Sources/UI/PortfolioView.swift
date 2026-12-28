@@ -105,19 +105,14 @@ struct PortfolioView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                SectionTitle(text: "Work glance", trailing: hasExposure ? "\(equities.count + options.count) open" : "Flat")
+                SectionTitle(text: "Work glance")
                 InfoPopoverButton(topicID: "risk_daily_loss_cap")
+                InfoPopoverButton(topicID: "risk_hard_flat")
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 glanceTile(
-                    label: "Balance",
-                    value: hub.account.map { Self.usd($0.totalEquity) } ?? "—",
-                    sub: hub.account.map { "BP \(Self.usd($0.buyingPower))" } ?? "Awaiting sync",
-                    color: Alena.text
-                )
-                glanceTile(
                     label: "Open P&L",
-                    value: openPnL.map(Fmt.money) ?? "—",
+                    value: alenaMoney(openPnL),
                     sub: hasExposure ? "\(equities.count) eq · \(options.count) opt" : "No open exposure",
                     color: openPnL.map(pnlColor) ?? Alena.textDim
                 )
@@ -153,11 +148,7 @@ struct PortfolioView: View {
                         }
                     }()
                     VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 4) {
-                            Text("3:20 PM ET FLAT").font(.caption2.weight(.semibold)).foregroundStyle(Alena.textDim).lineLimit(1)
-                            Spacer(minLength: 0)
-                            InfoPopoverButton(topicID: "risk_hard_flat")
-                        }
+                        Text("Time to Flat").font(.caption2.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).lineLimit(1)
                         Text(val)
                             .font(.system(size: 20, weight: .bold, design: .monospaced).monospacedDigit())
                             .foregroundStyle(c).lineLimit(1).minimumScaleFactor(0.6)
@@ -165,10 +156,16 @@ struct PortfolioView: View {
                             .font(.caption2.monospacedDigit()).foregroundStyle(urgent ? Alena.red : Alena.textMuted).lineLimit(1)
                     }
                     .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: Self.glanceTileHeight, maxHeight: Self.glanceTileHeight, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(urgent ? Alena.red.opacity(0.16) : Alena.cardRaised))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(urgent ? Alena.red.opacity(0.7) : Color.clear, lineWidth: 1))
                 }
+                glanceTile(
+                    label: "Balance",
+                    value: hub.account.map { Self.usd($0.totalEquity) } ?? "—",
+                    sub: hub.account.map { "BP \(Self.usd($0.buyingPower))" } ?? "Awaiting sync",
+                    color: Alena.text
+                )
             }
         }
         .alenaCard(tint: tint)
@@ -185,9 +182,12 @@ struct PortfolioView: View {
             Text(sub).font(.caption2.monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.75)
         }
         .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: Self.glanceTileHeight, maxHeight: Self.glanceTileHeight, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Alena.cardRaised))
     }
+
+    /// Round 6: every 2x2 Work Glance tile is the same height, so the grid is never ragged.
+    static let glanceTileHeight: CGFloat = 72
 
     // MARK: Live positions & risk bar
 
@@ -564,10 +564,7 @@ struct PortfolioView: View {
     static func usdOrDash(_ v: Double?) -> String { v.map(usd) ?? "—" }
 
     static func usd(_ v: Double) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal; f.minimumFractionDigits = 2; f.maximumFractionDigits = 2
-        f.locale = Locale(identifier: "en_US")
-        return (v < 0 ? "-$" : "$") + (f.string(from: NSNumber(value: abs(v))) ?? String(format: "%.2f", abs(v)))
+        Fmt.currency(v, signed: false)
     }
 
     static func pct(_ v: Double) -> String {

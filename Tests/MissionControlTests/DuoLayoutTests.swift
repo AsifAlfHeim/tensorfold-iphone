@@ -48,7 +48,7 @@ final class DuoLayoutTests: XCTestCase {
     @MainActor func testNavigationStatePersistsAcrossLaunches() {
         let d = UserDefaults(suiteName: "alena.nav.\(UUID())")!
         let a = LayoutCoordinator(defaults: d)
-        a.nav.tab = .shadow; a.nav.symbol = "TSLA"; a.setScrollAnchor("leaderboard", for: .shadow)
+        a.nav.tab = .watchlist; a.nav.symbol = "TSLA"; a.setScrollAnchor("leaderboard", for: .shadow)
         let b = LayoutCoordinator(defaults: d)
         XCTAssertEqual(b.nav, a.nav)
         XCTAssertEqual(b.nav.scrollAnchors[.shadow], "leaderboard")

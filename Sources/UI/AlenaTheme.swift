@@ -1,19 +1,79 @@
 import SwiftUI
 
-/// True-black OLED palette: pixels stay off wherever possible; cards are barely lifted, with hairline borders.
+/// Color tokens for one Pro theme. OLED is the original true-black palette (pixels off wherever possible).
+struct AlenaPalette: Equatable {
+    var bg, card, cardRaised, hairline, text, textMuted, textDim, green, red, amber, cyan, violet: Color
+
+    static func forTheme(_ t: AlenaProTheme) -> AlenaPalette {
+        let green = Color(red: 0.188, green: 0.820, blue: 0.345), red = Color(red: 1.0, green: 0.271, blue: 0.227)
+        let amber = Color(red: 1.0, green: 0.690, blue: 0.125), cyan = Color(red: 0.392, green: 0.824, blue: 1.0)
+        let violet = Color(red: 0.749, green: 0.545, blue: 1.0)
+        switch t {
+        case .oled:
+            return AlenaPalette(bg: .black, card: Color(red: 0.043, green: 0.047, blue: 0.055), cardRaised: Color(red: 0.086, green: 0.090, blue: 0.106),
+                                hairline: Color.white.opacity(0.08), text: Color(white: 0.94), textMuted: Color(white: 0.72), textDim: Color(white: 0.58),
+                                green: green, red: red, amber: amber, cyan: cyan, violet: violet)
+        case .obsidian:
+            return AlenaPalette(bg: Color(red: 0.035, green: 0.039, blue: 0.051), card: Color(red: 0.075, green: 0.082, blue: 0.102),
+                                cardRaised: Color(red: 0.118, green: 0.125, blue: 0.153), hairline: Color.white.opacity(0.10),
+                                text: Color(white: 0.95), textMuted: Color(white: 0.74), textDim: Color(white: 0.60),
+                                green: Color(red: 0.25, green: 0.86, blue: 0.48), red: Color(red: 1.0, green: 0.36, blue: 0.36),
+                                amber: amber, cyan: Color(red: 0.45, green: 0.70, blue: 1.0), violet: violet)
+        case .emerald:
+            return AlenaPalette(bg: Color(red: 0.008, green: 0.035, blue: 0.027), card: Color(red: 0.027, green: 0.075, blue: 0.059),
+                                cardRaised: Color(red: 0.047, green: 0.114, blue: 0.090), hairline: Color(red: 0.4, green: 1, blue: 0.75).opacity(0.10),
+                                text: Color(red: 0.92, green: 0.97, blue: 0.94), textMuted: Color(red: 0.68, green: 0.80, blue: 0.74),
+                                textDim: Color(red: 0.55, green: 0.67, blue: 0.61), green: Color(red: 0.20, green: 0.90, blue: 0.55), red: red,
+                                amber: amber, cyan: Color(red: 0.35, green: 0.92, blue: 0.80), violet: violet)
+        case .amber:
+            return AlenaPalette(bg: .black, card: Color(red: 0.055, green: 0.043, blue: 0.020), cardRaised: Color(red: 0.102, green: 0.078, blue: 0.035),
+                                hairline: Color(red: 1, green: 0.66, blue: 0).opacity(0.14), text: Color(red: 1.0, green: 0.80, blue: 0.42),
+                                textMuted: Color(red: 0.86, green: 0.68, blue: 0.38), textDim: Color(red: 0.70, green: 0.56, blue: 0.34),
+                                green: Color(red: 0.30, green: 0.88, blue: 0.40), red: Color(red: 1.0, green: 0.30, blue: 0.22),
+                                amber: Color(red: 1.0, green: 0.62, blue: 0.0), cyan: Color(red: 1.0, green: 0.70, blue: 0.20), violet: Color(red: 0.95, green: 0.60, blue: 0.85))
+        case .slate:
+            return AlenaPalette(bg: Color(red: 0.067, green: 0.082, blue: 0.106), card: Color(red: 0.110, green: 0.129, blue: 0.161),
+                                cardRaised: Color(red: 0.153, green: 0.176, blue: 0.212), hairline: Color.white.opacity(0.12),
+                                text: Color(white: 0.96), textMuted: Color(red: 0.75, green: 0.79, blue: 0.85), textDim: Color(red: 0.62, green: 0.66, blue: 0.72),
+                                green: green, red: red, amber: amber, cyan: Color(red: 0.49, green: 0.78, blue: 1.0), violet: violet)
+        }
+    }
+}
+
+/// Owns the active Pro theme (persisted under `alena.theme`). RootView observes it and re-keys the tree on change, so
+/// every view that reads the static `Alena.*` tokens re-renders immediately.
+@MainActor
+final class ThemeManager: ObservableObject {
+    static let shared = ThemeManager()
+    @Published var theme: AlenaProTheme {
+        didSet {
+            UserDefaults.standard.set(theme.rawValue, forKey: AlenaProTheme.storageKey)
+            Alena.palette = AlenaPalette.forTheme(theme)
+        }
+    }
+    private init() {
+        let t = AlenaProTheme.stored(UserDefaults.standard.string(forKey: AlenaProTheme.storageKey))
+        theme = t
+        Alena.palette = AlenaPalette.forTheme(t)
+    }
+}
+
+/// Color tokens. Dynamic: they read the active theme's palette (see `ThemeManager`).
 enum Alena {
-    static let bg = Color(red: 0, green: 0, blue: 0)                              // #000000
-    static let card = Color(red: 0.043, green: 0.047, blue: 0.055)                // #0B0C0E
-    static let cardRaised = Color(red: 0.086, green: 0.090, blue: 0.106)          // #16171B
-    static let hairline = Color.white.opacity(0.08)
-    static let text = Color(white: 0.94)
-    static let textMuted = Color(white: 0.72)                                     // ~10:1 on #000 / card
-    static let textDim = Color(white: 0.58)                                       // ~6.4:1, WCAG AA for small text
-    static let green = Color(red: 0.188, green: 0.820, blue: 0.345)               // #30D158
-    static let red = Color(red: 1.0, green: 0.271, blue: 0.227)                   // #FF453A
-    static let amber = Color(red: 1.0, green: 0.690, blue: 0.125)                 // #FFB020
-    static let cyan = Color(red: 0.392, green: 0.824, blue: 1.0)                  // #64D2FF
-    static let violet = Color(red: 0.749, green: 0.545, blue: 1.0)                // #BF8BFF
+    nonisolated(unsafe) static var palette = AlenaPalette.forTheme(
+        AlenaProTheme.stored(UserDefaults.standard.string(forKey: AlenaProTheme.storageKey)))
+    static var bg: Color { palette.bg }
+    static var card: Color { palette.card }
+    static var cardRaised: Color { palette.cardRaised }
+    static var hairline: Color { palette.hairline }
+    static var text: Color { palette.text }
+    static var textMuted: Color { palette.textMuted }
+    static var textDim: Color { palette.textDim }
+    static var green: Color { palette.green }
+    static var red: Color { palette.red }
+    static var amber: Color { palette.amber }
+    static var cyan: Color { palette.cyan }
+    static var violet: Color { palette.violet }
     static let radius: CGFloat = 16
 }
 
@@ -251,6 +311,12 @@ struct MetricRow: View {
     }
 }
 
+/// Grouped currency, e.g. "+$1,842.50"; values >= $1,000 drop cents on glance tiles when `glance` is set.
+func alenaMoney(_ v: Double?, glance: Bool = false) -> String {
+    guard let v, v.isFinite else { return "—" }
+    return Fmt.currency(v, signed: true, cents: !(glance && abs(v) >= 1000))
+}
+
 func pnlColor(_ v: Double) -> Color { v > 0 ? Alena.green : (v < 0 ? Alena.red : Alena.textMuted) }
 
 extension Date {
@@ -268,7 +334,18 @@ struct AdaptiveGrid<Content: View>: View {
     }
 }
 
+/// Live viewport width of the enclosing TabScroll, so nested rows can size to it instead of expanding the stack.
+private struct ViewportWidthKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+extension EnvironmentValues {
+    var alenaViewportWidth: CGFloat {
+        get { self[ViewportWidthKey.self] }
+        set { self[ViewportWidthKey.self] = newValue }
+    }
+}
+
 /// Scroll container whose position is stored in `LayoutCoordinator`, so folds and rotations keep the place.
+/// Round 6: the content column is pinned to the live viewport width (GeometryReader), so no child horizontal
+/// ScrollView, badge row or chart can widen the VStack and push cards past the left/right screen edges.
 struct TabScroll<Content: View>: View {
     @EnvironmentObject private var layout: LayoutCoordinator
     @EnvironmentObject private var store: MissionControlStore
@@ -279,20 +356,45 @@ struct TabScroll<Content: View>: View {
         let anchor = Binding<String?>(
             get: { layout.scrollAnchor(for: tab) },
             set: { layout.setScrollAnchor($0, for: tab) })
-        ScrollView {
-            VStack(spacing: 14) {
-                StatusBanner().id("status")
-                content()
+        GeometryReader { geo in
+            let viewport = max(0, geo.size.width)
+            let inset = LayoutMetrics.horizontalInset(width: viewport)
+            let maxColumn: CGFloat = layout.posture == .portrait ? 900 : .infinity
+            let column = max(0, min(viewport, maxColumn) - inset * 2)
+            ScrollView(.vertical) {
+                VStack(spacing: 12) {
+                    StatusBanner().id("status")
+                    content()
+                }
+                .scrollTargetLayout()
+                .frame(width: column, alignment: .top)       // hard clamp: children can never exceed the viewport
+                .clipped()
+                .padding(.vertical, 12)
+                .frame(width: viewport)                      // centred column, equal insets on both edges
+                .environment(\.alenaViewportWidth, column)
             }
-            .scrollTargetLayout()
-            .padding(.horizontal, layout.posture == .compact ? 16 : 22).padding(.vertical, 12)
-            .frame(maxWidth: layout.posture == .portrait ? 900 : .infinity)
-            .frame(maxWidth: .infinity)
+            .scrollPosition(id: anchor, anchor: .top)
+            .refreshable { await store.refresh() }
+            .scrollIndicators(.hidden)
+            // Bottom clearance so the last card never hides behind the tab bar / dock.
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: LayoutMetrics.bottomClearance) }
         }
-        .scrollPosition(id: anchor, anchor: .top)
-        .refreshable { await store.refresh() }
-        .scrollIndicators(.hidden)
         .background(Alena.bg)
+        .accessibilityIdentifier("alena.scroll.\(tab.rawValue)")
+    }
+}
+
+/// Horizontal chip/badge scroller that stays inside the TabScroll column: content margins inset the first item, the
+/// frame is bounded to the available width, and it can never report a wider ideal size to its parent.
+struct InsetHScroll<Content: View>: View {
+    var spacing: CGFloat = 8
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: spacing) { content() }.padding(.horizontal, 1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -386,7 +488,7 @@ struct RefreshButton: View {
                 if showsLabel { Text("Refresh").font(.subheadline.weight(.semibold)) }
             }
             .foregroundStyle(Alena.cyan)
-            .frame(minWidth: 44, minHeight: height)
+            .frame(minWidth: min(44, height), minHeight: height)
             .padding(.horizontal, showsLabel ? 10 : 0)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cyan.opacity(0.14)))
             .contentShape(Rectangle())
@@ -413,6 +515,13 @@ final class UIState: ObservableObject {
     /// Portfolio trade-feed filters.
     @Published var tradeFilter: TradeFeedFilter = .all
     @Published var tradeStrategy: String?
+    /// Round 6: Add Ticker drafts live here (above the posture switch) so 3s polling refreshes, keyboard-driven size
+    /// changes and fold/unfold never collapse the search box mid-typing.
+    @Published var addingTicker = false
+    @Published var newTicker = ""
+    @Published var watchlistAdding = false
+    @Published var watchlistNewTicker = ""
+    @Published var historyFilter: HistoryFilter = .all
     @Published var endpointDraft: String?
     @Published var apiKeyDraft: String?
     @Published private(set) var toastText: String?
@@ -453,7 +562,7 @@ struct GuideHeaderButton: View {
                 if showsLabel { Text("Guide").font(.subheadline.weight(.semibold)) }
             }
             .foregroundStyle(Alena.violet)
-            .frame(minWidth: 44, minHeight: height)
+            .frame(minWidth: min(44, height), minHeight: height)
             .padding(.horizontal, showsLabel ? 10 : 0)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.violet.opacity(0.14)))
             .contentShape(Rectangle())
@@ -472,7 +581,7 @@ struct SettingsGearButton: View {
         Button { ui.showSettings = true } label: {
             Image(systemName: "gearshape.fill")
                 .foregroundStyle(Alena.text)
-                .frame(minWidth: 44, minHeight: height)
+                .frame(minWidth: min(44, height), minHeight: height)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.08)))
                 .contentShape(Rectangle())
         }
@@ -508,5 +617,73 @@ struct ToastOverlay: View {
         }
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: ui.toastText)
+    }
+}
+
+
+// MARK: - Round 6 "feels live" polish
+
+/// Subtle 350ms green/red background flash when a live price ticks up/down.
+struct PriceTickFlash: ViewModifier {
+    let value: Double?
+    var enabled = true
+    @State private var flash: Color = .clear
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(flash).padding(-3))
+            .onChange(of: value) { old, new in
+                guard enabled, let o = old, let n = new, o != n else { return }
+                flash = (n > o ? Alena.green : Alena.red).opacity(0.28)
+                withAnimation(.easeOut(duration: 0.35)) { flash = .clear }
+            }
+    }
+}
+
+extension View {
+    func priceTickFlash(_ value: Double?, enabled: Bool = true) -> some View { modifier(PriceTickFlash(value: value, enabled: enabled)) }
+}
+
+/// LIVE / EXTENDED / OVERNIGHT / CLOSED, recomputed every 30s from the ET clock. Amber dot when on demo data.
+struct SessionPill: View {
+    var isDemo = false
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            let s = MarketSession.at(ctx.date)
+            let c: Color = s == .regular ? Alena.green : (s == .closed ? Alena.textDim : (s == .overnight ? Alena.violet : Alena.amber))
+            HStack(spacing: 5) {
+                Circle().fill(c).frame(width: 6, height: 6)
+                Text(s.pillLabel).font(.system(size: 11, weight: .bold, design: .rounded)).tracking(0.6).foregroundStyle(c)
+                    .lineLimit(1).fixedSize()
+                if isDemo { Circle().fill(Alena.amber).frame(width: 6, height: 6).accessibilityLabel("Demo data") }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Capsule().fill(c.opacity(0.16)))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Session \(s.pillLabel)\(isDemo ? ", demo data" : "")")
+            .accessibilityIdentifier("alena.header.session")
+        }
+    }
+}
+
+/// 8pt fleet health dot: green all heartbeats < 30s, amber degraded/gaming, red leader > 60s or missing. Tap opens Fleet.
+struct FleetHealthDot: View {
+    @EnvironmentObject private var store: MissionControlStore
+    @EnvironmentObject private var layout: LayoutCoordinator
+    var body: some View {
+        let fleet = store.fleet
+        let now = Date()
+        let leaderAge = fleet.leader.flatMap { l in store.snapshot.heartbeats.first { $0.id == l }.map { now.timeIntervalSince($0.lastBeat) } }
+        let ages = store.snapshot.heartbeats.map { now.timeIntervalSince($0.lastBeat) }
+        let color: Color = {
+            if fleet.leader == nil || (leaderAge ?? 0) > 60 { return Alena.red }
+            if ages.contains(where: { $0 >= 30 }) || store.snapshot.heartbeats.contains(where: { $0.gamingMode }) { return Alena.amber }
+            return Alena.green
+        }()
+        Button { layout.select(.fleet) } label: {
+            Circle().fill(color).frame(width: 8, height: 8).frame(width: 28, height: 36).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Fleet health")
+        .accessibilityIdentifier("alena.header.fleetHealth")
     }
 }
