@@ -1,0 +1,202 @@
+/** Round 8: AI fleet pure logic (no I/O). */
+import { todayEt } from "./http";
+
+export type AiAccountStatus = "ok" | "low" | "needs_reauth" | "stale" | "unknown";
+export type AiAccountWindow = { name: string; remaining_pct: number | null; resets_at: string | null };
+export type AiDailyPoint = { date: string; used_pct: number; spend_usd: number; credits_used: number };
+export type AiReauthSession = {
+  id: string; account_id: string; status: string; verification_url: string | null; user_code: string | null;
+  instructions: string | null; collector_machine: string | null; requested_at: string; expires_at: string | null; updated_at: string;
+};
+export type AiFleetAccount = {
+  account_id: string; display_name: string; provider: string; models: string[]; billing_mode: string;
+  monthly_cost_usd: number; status: AiAccountStatus; effective_status?: AiAccountStatus;
+  remaining_pct: number | null; balance_usd: number | null; credits_remaining: number | null;
+  primary_window: string | null; windows: AiAccountWindow[]; resets_at: string | null; source: string;
+  collector_machine: string | null; detail: string | null; is_primary: boolean; last_synced_at: string;
+  updated_at?: string; sparkline?: AiDailyPoint[]; reauth?: AiReauthSession | null;
+};
+export type BestAvailableLane = { account_id: string; display_name: string; reason: string } | null;
+export type AiSpendSummary = {
+  paid_api_month_usd: number; flat_subs_month_usd: number; total_ai_month_usd: number;
+  trading_pnl_month_usd: number | null; net_after_ai_usd: number | null; deepseek_balance_usd: number | null;
+};
+export type AiFleetResponse = {
+  accounts: AiFleetAccount[]; best_lane: BestAvailableLane; spend: AiSpendSummary;
+  sync: { pending: boolean; last_requested_at: string | null; cooldown_remaining_sec: number };
+  pending_reauth: AiReauthSession[]; alerts: AiAlert[]; generated_at: string;
+};
+export type HealthLevel = "green" | "amber" | "red";
+export type HealthJumpTarget = { tab: "Fleet" | "Portfolio"; subtab?: "ai-fleet" | "machines"; account_id?: string; reason: string };
+export type HealthPillar = { name: "Watchers" | "Robinhood Sync" | "AI Accounts"; level: HealthLevel; detail: string; jump_target: HealthJumpTarget | null };
+export type SystemHealthSummary = { overall: HealthLevel; pillars: HealthPillar[]; jump_target: HealthJumpTarget | null; generated_at: string };
+export type AiAlert = { key: string; account_id: string; status: string; title: string; body: string };
+
+export const SYNC_COOLDOWN_SECONDS = 60;
+export const DEEPSEEK_LOW_BALANCE_USD = 5;
+export const PRIMARY_LANE_LOW_PCT = 15;
+export const ACCOUNT_STALE_MINUTES = 90;
+export const ALERT_COOLDOWN_MS = 6 * 3600 * 1000;
+export const HEARTBEAT_STALE_SECONDS = 180;
+export const ROBINHOOD_STALE_MINUTES = 30;
+
+const ms = (v: string | null | undefined) => (v ? Date.parse(v) : NaN);
+const isDeepseek = (a: Pick<AiFleetAccount, "account_id" | "provider">) => a.account_id === "deepseek" || a.provider.toLowerCase() === "deepseek";
+
+export function computeEffectiveStatus(a: AiFleetAccount, now: Date): AiAccountStatus {
+  if (a.status === "needs_reauth") return "needs_reauth";
+  const synced = ms(a.last_synced_at);
+  if (a.status === "ok" && (!Number.isFinite(synced) || now.getTime() - synced > ACCOUNT_STALE_MINUTES * 60000)) return "stale";
+  if (isDeepseek(a) && a.balance_usd != null && a.balance_usd < DEEPSEEK_LOW_BALANCE_USD) return "low";
+  if (a.is_primary && a.remaining_pct != null && a.remaining_pct < PRIMARY_LANE_LOW_PCT) return "low";
+  return a.status;
+}
+
+export function computeBestAvailableLane(accounts: AiFleetAccount[], now: Date): BestAvailableLane {
+  const healthy = accounts.filter((a) => computeEffectiveStatus(a, now) === "ok");
+  const pplx = healthy.find((a) => a.account_id === "perplexity_pro" && ((a.credits_remaining ?? 0) > 0 || (a.remaining_pct ?? 0) >= 20));
+  if (pplx) return { account_id: pplx.account_id, display_name: pplx.display_name, reason: "Perplexity Pro healthy with headroom" };
+  const pct = healthy.filter((a) => a.remaining_pct != null).sort((x, y) => (y.remaining_pct ?? 0) - (x.remaining_pct ?? 0))[0];
+  if (pct) return { account_id: pct.account_id, display_name: pct.display_name, reason: `Highest headroom · ${Math.round(pct.remaining_pct ?? 0)}% left` };
+  const ds = healthy.find((a) => isDeepseek(a) && (a.balance_usd ?? 0) >= 10);
+  if (ds) return { account_id: ds.account_id, display_name: ds.display_name, reason: `Pay-as-you-go · $${(ds.balance_usd ?? 0).toFixed(2)} balance` };
+  return null;
+}
+
+export function computeAlertTriggers(accounts: AiFleetAccount[]): AiAlert[] {
+  const out: AiAlert[] = [];
+  for (const a of accounts) {
+    if (a.status === "needs_reauth") out.push({ key: `${a.account_id}:needs_reauth`, account_id: a.account_id, status: "needs_reauth", title: `${a.display_name} needs re-auth`, body: "Open Alena → Fleet → AI Fleet to re-auth on iPhone." });
+    if (isDeepseek(a) && a.balance_usd != null && a.balance_usd < DEEPSEEK_LOW_BALANCE_USD) out.push({ key: `${a.account_id}:low_balance`, account_id: a.account_id, status: "low_balance", title: "DeepSeek balance low", body: `Balance $${a.balance_usd.toFixed(2)} (< $${DEEPSEEK_LOW_BALANCE_USD}). Top up soon.` });
+    if (a.is_primary && a.remaining_pct != null && a.remaining_pct < PRIMARY_LANE_LOW_PCT) out.push({ key: `${a.account_id}:low_quota`, account_id: a.account_id, status: "low_quota", title: `${a.display_name} quota low`, body: `${Math.round(a.remaining_pct)}% remaining (< ${PRIMARY_LANE_LOW_PCT}%).` });
+  }
+  return out;
+}
+
+export function computeSyncCooldownRemaining(lastRequestedAt: string | Date | null | undefined, now: Date): number {
+  if (!lastRequestedAt) return 0;
+  const t = lastRequestedAt instanceof Date ? lastRequestedAt.getTime() : Date.parse(lastRequestedAt);
+  if (!Number.isFinite(t)) return 0;
+  const left = Math.ceil(SYNC_COOLDOWN_SECONDS - (now.getTime() - t) / 1000);
+  return Math.max(0, Math.min(SYNC_COOLDOWN_SECONDS, left));
+}
+
+type Beat = { machine_id: string; last_seen: string | Date | null; gaming_mode?: boolean | null };
+export function computeSystemHealth(input: { heartbeats: Beat[]; portfolioSyncedAt: string | Date | null; aiAccounts: AiFleetAccount[]; now: Date }): SystemHealthSummary {
+  const { heartbeats, portfolioSyncedAt, aiAccounts, now } = input;
+  const t = now.getTime();
+  const age = (v: string | Date | null) => (v == null ? Infinity : (t - new Date(v).getTime()) / 1000);
+  const fresh = heartbeats.filter((b) => age(b.last_seen) <= HEARTBEAT_STALE_SECONDS);
+  const stale = heartbeats.filter((b) => age(b.last_seen) > HEARTBEAT_STALE_SECONDS);
+  const machinesJump: HealthJumpTarget = { tab: "Fleet", subtab: "machines", reason: "Stale machine heartbeat" };
+  const watchers: HealthPillar = !heartbeats.length || !fresh.length
+    ? { name: "Watchers", level: "red", detail: heartbeats.length ? "All heartbeats stale" : "No heartbeats", jump_target: machinesJump }
+    : stale.length
+      ? { name: "Watchers", level: "amber", detail: `${stale.map((b) => b.machine_id).join(", ")} stale`, jump_target: machinesJump }
+      : { name: "Watchers", level: "green", detail: `${fresh.length} machine${fresh.length === 1 ? "" : "s"} live`, jump_target: null };
+  const rhAge = age(portfolioSyncedAt) / 60;
+  const rhJump: HealthJumpTarget = { tab: "Portfolio", reason: "Robinhood sync stale" };
+  const robinhood: HealthPillar = !Number.isFinite(rhAge)
+    ? { name: "Robinhood Sync", level: "red", detail: "Never synced", jump_target: rhJump }
+    : rhAge > ROBINHOOD_STALE_MINUTES * 4
+      ? { name: "Robinhood Sync", level: "red", detail: `Last sync ${formatRelativeSync(new Date(portfolioSyncedAt as string | Date).toISOString(), now)}`, jump_target: rhJump }
+      : rhAge > ROBINHOOD_STALE_MINUTES
+        ? { name: "Robinhood Sync", level: "amber", detail: `Last sync ${formatRelativeSync(new Date(portfolioSyncedAt as string | Date).toISOString(), now)}`, jump_target: rhJump }
+        : { name: "Robinhood Sync", level: "green", detail: "Synced recently", jump_target: null };
+  const eff = aiAccounts.map((a) => ({ a, s: computeEffectiveStatus(a, now) }));
+  const reauth = eff.find((x) => x.s === "needs_reauth");
+  const dsLow = aiAccounts.find((a) => isDeepseek(a) && a.balance_usd != null && a.balance_usd < DEEPSEEK_LOW_BALANCE_USD);
+  const amberAi = eff.find((x) => x.s === "low" || x.s === "stale");
+  const ai: HealthPillar = reauth
+    ? { name: "AI Accounts", level: "red", detail: `${reauth.a.display_name} needs re-auth`, jump_target: { tab: "Fleet", subtab: "ai-fleet", account_id: reauth.a.account_id, reason: "Re-auth needed" } }
+    : dsLow
+      ? { name: "AI Accounts", level: "red", detail: `DeepSeek $${(dsLow.balance_usd ?? 0).toFixed(2)} left`, jump_target: { tab: "Fleet", subtab: "ai-fleet", account_id: dsLow.account_id, reason: "DeepSeek balance low" } }
+      : amberAi
+        ? { name: "AI Accounts", level: "amber", detail: `${amberAi.a.display_name} ${amberAi.s}`, jump_target: { tab: "Fleet", subtab: "ai-fleet", account_id: amberAi.a.account_id, reason: `AI lane ${amberAi.s}` } }
+        : { name: "AI Accounts", level: aiAccounts.length ? "green" : "amber", detail: aiAccounts.length ? `${aiAccounts.length} accounts OK` : "No accounts synced", jump_target: aiAccounts.length ? null : { tab: "Fleet", subtab: "ai-fleet", reason: "No AI accounts" } };
+  const pillars = [watchers, robinhood, ai];
+  const overall: HealthLevel = pillars.some((p) => p.level === "red") ? "red" : pillars.some((p) => p.level === "amber") ? "amber" : "green";
+  const order = [ai, watchers, robinhood];
+  const jump = order.find((p) => p.level === "red")?.jump_target ?? order.find((p) => p.level === "amber")?.jump_target ?? null;
+  return { overall, pillars, jump_target: jump, generated_at: now.toISOString() };
+}
+
+type UsageRow = { account_id: string; usage_date: string | Date; used_pct?: unknown; spend_usd?: unknown; credits_used?: unknown };
+const dateKey = (d: string | Date) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
+export function buildSevenDaySparkline(rows: UsageRow[], accountId: string, now: Date): AiDailyPoint[] {
+  const by = new Map(rows.filter((r) => r.account_id === accountId).map((r) => [dateKey(r.usage_date), r]));
+  const today = todayEt(now);
+  const base = Date.parse(`${today}T12:00:00Z`);
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = new Date(base - (6 - i) * 86400000).toISOString().slice(0, 10);
+    const r = by.get(date);
+    return { date, used_pct: Number(r?.used_pct ?? 0) || 0, spend_usd: Number(r?.spend_usd ?? 0) || 0, credits_used: Number(r?.credits_used ?? 0) || 0 };
+  });
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+export function computeSpendSummary(accounts: AiFleetAccount[], tradingPnlMonthUsd: number | null): AiSpendSummary {
+  let paid = 0, flat = 0;
+  for (const a of accounts) {
+    const monthSpend = a.sparkline ? a.sparkline.reduce((s, p) => s + p.spend_usd, 0) : 0;
+    if (a.billing_mode === "flat") flat += a.monthly_cost_usd || 0;
+    else paid += Math.max(a.monthly_cost_usd || 0, monthSpend);
+  }
+  const ds = accounts.find(isDeepseek);
+  const total = r2(paid + flat);
+  return {
+    paid_api_month_usd: r2(paid), flat_subs_month_usd: r2(flat), total_ai_month_usd: total,
+    trading_pnl_month_usd: tradingPnlMonthUsd, net_after_ai_usd: tradingPnlMonthUsd == null ? null : r2(tradingPnlMonthUsd - total),
+    deepseek_balance_usd: ds?.balance_usd ?? null,
+  };
+}
+
+export function formatResetCountdown(resetsAt: string | null | undefined, now: Date): string {
+  const t = ms(resetsAt);
+  if (!Number.isFinite(t)) return "Reset unknown";
+  const s = Math.floor((t - now.getTime()) / 1000);
+  if (s <= 0) return "Resetting now";
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `Resets in ${d}d ${h}h` : `Resets in ${h}h ${m}m`;
+}
+
+export function formatRelativeSync(lastSyncedAt: string | null | undefined, now: Date): string {
+  const t = ms(lastSyncedAt);
+  if (!Number.isFinite(t)) return "never";
+  const s = Math.max(0, Math.floor((now.getTime() - t) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+export type ReauthSupport = { supported: true; method: "cli_device_login"; instructions: string } | { supported: false; method: "manual"; verification_url: string | null; instructions: string };
+const CLI = new Set(["perplexity_pro", "claude", "codex_plus", "codex_biz1", "codex_biz2", "agy"]);
+const MANUAL: Record<string, [string, string]> = {
+  deepseek: ["https://platform.deepseek.com/top_up", "DeepSeek is API-key billed. Top up the balance in Safari; no re-login needed."],
+  xultra: ["https://x.com/i/premium_sign_up", "X Premium/Grok must be renewed in Safari; collector cannot log in for you."],
+  gemini: ["https://gemini.google.com/", "Sign in to Gemini in Safari."],
+};
+export function defaultReauthSupport(accountId: string): ReauthSupport {
+  if (CLI.has(accountId)) return { supported: true, method: "cli_device_login", instructions: "Studio collector will start a device/web login. Open the link on iPhone and enter the code." };
+  const m = MANUAL[accountId];
+  return { supported: false, method: "manual", verification_url: m?.[0] ?? null, instructions: m?.[1] ?? "This account must be re-authenticated manually on its provider site." };
+}
+
+/** Normalizes a DB/collector row into an AiFleetAccount. */
+export function toAccount(r: Record<string, unknown>): AiFleetAccount {
+  const n = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
+  const STAT: AiAccountStatus[] = ["ok", "low", "needs_reauth", "stale", "unknown"];
+  return {
+    account_id: String(r.account_id), display_name: String(r.display_name ?? r.account_id), provider: String(r.provider ?? "unknown"),
+    models: Array.isArray(r.models) ? r.models.map(String) : [], billing_mode: String(r.billing_mode ?? "flat"),
+    monthly_cost_usd: n(r.monthly_cost_usd) ?? 0, status: STAT.includes(r.status as AiAccountStatus) ? (r.status as AiAccountStatus) : "unknown",
+    remaining_pct: n(r.remaining_pct), balance_usd: n(r.balance_usd), credits_remaining: n(r.credits_remaining),
+    primary_window: r.primary_window == null ? null : String(r.primary_window),
+    windows: Array.isArray(r.windows) ? (r.windows as AiAccountWindow[]) : [], resets_at: iso(r.resets_at),
+    source: String(r.source ?? "collector"), collector_machine: r.collector_machine == null ? null : String(r.collector_machine),
+    detail: r.detail == null ? null : String(r.detail), is_primary: r.is_primary !== false,
+    last_synced_at: iso(r.last_synced_at) ?? new Date(0).toISOString(), updated_at: iso(r.updated_at) ?? undefined,
+  };
+}

@@ -1,3 +1,6 @@
+"use client";
+import { useEffect, useState } from "react";
+import { AiFleetPanel } from "./AiFleetPanel";
 import { CHAIN, LABEL, type MachineId } from "@/lib/failover";
 import { n, tempC, ago, type Row } from "./format";
 
@@ -15,10 +18,10 @@ const power = (b: Row) => {
 };
 const THERMAL = ["nominal", "fair", "serious", "critical"];
 
-export function FleetCards({ beats, states }: { beats: Row[]; states: Record<string, string> }) {
+export function MachineCards({ beats, states }: { beats: Row[]; states: Record<string, string> }) {
   const by = new Map(beats.map((b) => [b.machine_id, b]));
   return (
-    <section className="card" id="fleet"><h2>Fleet</h2><div className="fleet">
+    <div className="fleet">
       {CHAIN.map((id: MachineId, i) => {
         const b = by.get(id), st = states[id] ?? "offline";
         const th = b ? String(tv(b, "thermal_state") ?? "").toLowerCase() : "";
@@ -43,6 +46,32 @@ export function FleetCards({ beats, states }: { beats: Row[]; states: Record<str
             </>)}
           </div>);
       })}
-    </div></section>
+    </div>
+  );
+}
+
+export type FleetSubtab = "ai-fleet" | "machines";
+
+export function FleetCards({ beats, states }: { beats: Row[]; states: Record<string, string> }) {
+  const [sub, setSub] = useState<FleetSubtab>("ai-fleet");
+  const [focus, setFocus] = useState<string | null>(null);
+  useEffect(() => {
+    const jump = (e: Event) => {
+      const d = (e as CustomEvent<{ tab?: string; subtab?: string; account_id?: string }>).detail;
+      if (d?.subtab === "ai-fleet" || d?.subtab === "machines") setSub(d.subtab);
+      setFocus(d?.account_id ?? null);
+    };
+    window.addEventListener("alena:health-jump", jump);
+    return () => window.removeEventListener("alena:health-jump", jump);
+  }, []);
+  return (
+    <section className="card" id="fleet"><h2>Fleet</h2>
+      <div className="fleet-seg" role="group" aria-label="Fleet view">
+        {(["ai-fleet", "machines"] as const).map((k) => (
+          <button key={k} type="button" className="hdr-btn" aria-pressed={sub === k} onClick={() => setSub(k)}>{k === "ai-fleet" ? "AI Fleet" : "Machines"}</button>
+        ))}
+      </div>
+      {sub === "ai-fleet" ? <AiFleetPanel focusAccount={focus} /> : <MachineCards beats={beats} states={states} />}
+    </section>
   );
 }

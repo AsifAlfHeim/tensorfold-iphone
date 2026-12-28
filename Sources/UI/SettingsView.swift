@@ -76,6 +76,28 @@ struct SettingsView: View {
         .accessibilityIdentifier(id)
     }
 
+    /// Round 8: active APNs / ntfy thresholds for the AI fleet (server-defined; shown read-only).
+    private var aiAlertsSection: some View {
+        let t = store.aiFleet?.alertThresholds ?? .default
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(text: "AI Fleet Alerts", trailing: "APNs + ntfy")
+            aiAlertRow("DeepSeek balance", "< \(AiFleetFormatting.usd(t.deepseekMinUsd))")
+            aiAlertRow("Primary AI Lane", "< \(Int(t.primaryLaneMinPct.rounded()))%")
+            aiAlertRow("Re-auth needed", t.reauthAlertEnabled ? "On" : "Off")
+        }
+        .alenaCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("alena.settings.aiAlerts")
+    }
+
+    private func aiAlertRow(_ k: String, _ v: String) -> some View {
+        HStack {
+            Text(k).font(.footnote).foregroundStyle(Alena.text).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(v).font(.footnote.monospacedDigit().weight(.semibold)).foregroundStyle(Alena.cyan).lineLimit(1)
+        }
+    }
+
     private var chimesSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionTitle(text: "Trade Chimes")
@@ -197,6 +219,7 @@ struct SettingsView: View {
             displaySection.id("display")
             sectionsEditor.id("sections")
             chimesSection.id("tradeChimes")
+            aiAlertsSection.id("aiAlerts")
 
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: "Live Activity")

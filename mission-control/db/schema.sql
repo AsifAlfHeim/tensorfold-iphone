@@ -258,3 +258,32 @@ CREATE TABLE IF NOT EXISTS daily_control (
   updated_by TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Round 8: AI fleet (additive; also auto-applied by lib/migrate.ts)
+CREATE TABLE IF NOT EXISTS ai_fleet_accounts (
+  account_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, provider TEXT NOT NULL,
+  models JSONB NOT NULL DEFAULT '[]'::jsonb, billing_mode TEXT NOT NULL DEFAULT 'flat',
+  monthly_cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'unknown',
+  remaining_pct DOUBLE PRECISION, balance_usd DOUBLE PRECISION, credits_remaining DOUBLE PRECISION,
+  primary_window TEXT, windows JSONB NOT NULL DEFAULT '[]'::jsonb, resets_at TIMESTAMPTZ,
+  source TEXT NOT NULL DEFAULT 'collector', collector_machine TEXT, detail TEXT,
+  is_primary BOOLEAN NOT NULL DEFAULT true, last_synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+
+CREATE TABLE IF NOT EXISTS ai_fleet_daily_usage (
+  account_id TEXT NOT NULL, usage_date DATE NOT NULL, used_pct DOUBLE PRECISION NOT NULL DEFAULT 0,
+  spend_usd DOUBLE PRECISION NOT NULL DEFAULT 0, credits_used DOUBLE PRECISION NOT NULL DEFAULT 0,
+  samples INTEGER NOT NULL DEFAULT 1, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (account_id, usage_date));
+
+CREATE TABLE IF NOT EXISTS ai_fleet_sync_requests (
+  id BIGSERIAL PRIMARY KEY, requested_by TEXT NOT NULL DEFAULT 'dashboard', status TEXT NOT NULL DEFAULT 'pending',
+  requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), completed_at TIMESTAMPTZ, claimed_by TEXT);
+
+CREATE TABLE IF NOT EXISTS ai_fleet_reauth_sessions (
+  id TEXT PRIMARY KEY, account_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  verification_url TEXT, user_code TEXT, instructions TEXT, collector_machine TEXT,
+  requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), expires_at TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+
+CREATE TABLE IF NOT EXISTS ai_fleet_alert_state (
+  alert_key TEXT PRIMARY KEY, last_status TEXT NOT NULL, last_alerted_at TIMESTAMPTZ NOT NULL DEFAULT NOW());

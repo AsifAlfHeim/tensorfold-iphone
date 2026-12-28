@@ -8,6 +8,7 @@ from pathlib import Path
 import time
 from datetime import datetime, timezone, timedelta, time as dtime
 import httpx
+import ai_fleet
 from core import rich_indicators, Indicators, Shadow, Packet, PRIORITY, Tick, ET, SHADOW_SYMBOLS, shadow_allowed
 from feeds import feed, fetch_watchlist, CORE_WATCHLIST
 import feeds
@@ -498,6 +499,7 @@ class Daemon:
         self._telemetry = None
         self._telemetry_task = None
         self._telemetry_at = float('-inf')
+        self.ai_fleet_state = {}
 
     def watched_symbols(self):
         """core_symbols | Mission Control watchlist | open MCP position symbols; SPY, QQQ first then sorted."""
@@ -989,10 +991,35 @@ class Daemon:
                 except Exception as e: print('News accuracy error', type(e).__name__, flush=True)
             await asyncio.sleep(float(os.getenv('FOCUS_SECONDS', '60')))
 
+    def ai_fleet_enabled(self):
+        return (self.active() or self.machine in ('studio', 'rogster')) and os.getenv('AI_FLEET', '1') != '0'
+
+    async def ai_fleet_once(self, now=None, force=False):
+        """Zero-token AI fleet usage sync. Blocking CLI/file work runs in a thread."""
+        headers = {'Authorization': 'Bearer ' + os.environ['ALENA_TOKEN']}
+        async def get(path):
+            r = await self.client.get(self.base + path, headers=headers); r.raise_for_status(); return r.json()
+        async def post(path, payload):
+            r = await self.client.post(self.base + path, headers=headers, json={**payload, 'machine_id': self.machine}); r.raise_for_status(); return r.json()
+        async def notify(url, msg):
+            r = await self.client.post(url, content=msg.encode(), headers={'Title': 'Alena AI Fleet'}); r.raise_for_status()
+        return await ai_fleet.poll_and_push_ai_fleet(
+            get, post, self.machine, self.ai_fleet_state, now=now, force=force,
+            collect=lambda m, now=None: asyncio.to_thread(ai_fleet.collect_ai_fleet_snapshot, m, now),
+            reauth=lambda req, now=None: asyncio.to_thread(ai_fleet.handle_reauth_request, req, now),
+            notify=notify)
+
+    async def ai_fleet(self):
+        while True:
+            if self.ai_fleet_enabled() and not gaming(self.machine):
+                try: await self.ai_fleet_once()
+                except Exception as e: print('AI fleet error', type(e).__name__, flush=True)
+            await asyncio.sleep(float(os.getenv('AI_FLEET_TICK_SECONDS', '5')))
+
     async def run(self):
         try:
             async with asyncio.TaskGroup() as tasks:
-                for work in (self.heartbeat, self.market, self.publish, self.news, self.poll_positions, self.poll_watchlist, self.rest_quotes, self.focus, self.sync_bars): tasks.create_task(work())
+                for work in (self.heartbeat, self.market, self.publish, self.news, self.poll_positions, self.poll_watchlist, self.rest_quotes, self.focus, self.sync_bars, self.ai_fleet): tasks.create_task(work())
         finally: self.deadline = 0
 
 async def main():

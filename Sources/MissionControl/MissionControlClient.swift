@@ -124,6 +124,14 @@ public protocol MissionControlService: Sendable {
     func recordHistory(symbol: String, eventType: String, source: String) async throws
     /// GET /api/market/sparklines?symbols=A,B,C (Round 7). One batched call for every visible row.
     func fetchSparklines(symbols: [String]) async throws -> SparklinesResponse
+    /// GET /api/ai-fleet (Round 8)
+    func aiFleet() async throws -> AiFleetResponse
+    /// POST /api/ai-fleet/sync (Round 8). A 429 cooldown answers `ok: false` with `cooldownRemainingSec`.
+    func triggerAiFleetSync() async throws -> AiFleetSyncResult
+    /// POST /api/ai-fleet/reauth { account_id } (Round 8)
+    func startAiFleetReauth(accountId: String) async throws -> AiFleetReauthResult
+    /// GET /api/health-summary (Round 8). Older servers 404; the store computes it locally.
+    func healthSummary() async throws -> SystemHealthSummary
 }
 
 public extension MissionControlService {
@@ -154,6 +162,10 @@ public extension MissionControlService {
     func fetchHistory(limit: Int) async throws -> TickerHistoryResponse { throw MissionControlError.http(404) }
     func recordHistory(symbol: String, eventType: String, source: String) async throws { throw MissionControlError.http(404) }
     func fetchSparklines(symbols: [String]) async throws -> SparklinesResponse { throw MissionControlError.http(404) }
+    func aiFleet() async throws -> AiFleetResponse { throw MissionControlError.http(404) }
+    func triggerAiFleetSync() async throws -> AiFleetSyncResult { throw MissionControlError.http(404) }
+    func startAiFleetReauth(accountId: String) async throws -> AiFleetReauthResult { throw MissionControlError.http(404) }
+    func healthSummary() async throws -> SystemHealthSummary { throw MissionControlError.http(404) }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -268,6 +280,17 @@ public struct MissionControlClient: MissionControlService {
             }
         }
         throw lastError
+    }
+
+    /// Single attempt that returns the status + body for any HTTP answer (used where 4xx bodies carry meaning, e.g. 429 cooldown).
+    private func sendRaw(_ req: URLRequest) async throws -> (Int, Data) {
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.data(for: req) }
+        catch where isCancellationError(error) { throw CancellationError() }
+        catch { throw MissionControlError.transport((error as NSError).localizedDescription) }
+        guard let http = response as? HTTPURLResponse else { throw MissionControlError.transport("No HTTP response.") }
+        if http.statusCode == 401 || http.statusCode == 403 { throw MissionControlError.unauthorized }
+        return (http.statusCode, data)
     }
 
     private func sendOnce(_ req: URLRequest) async throws -> Data {
@@ -546,6 +569,47 @@ public struct MissionControlClient: MissionControlService {
     static func decode<T: Decodable>(_ t: T.Type, _ data: Data) throws -> T {
         do { return try MissionControlCoding.decoder().decode(T.self, from: data) }
         catch { throw MissionControlError.decoding(describe(error)) }
+    }
+
+    // MARK: Round 8: AI fleet + system health
+
+    public func aiFleet() async throws -> AiFleetResponse {
+        try Self.decode(AiFleetResponse.self, try await send(request(path: "/api/ai-fleet")))
+    }
+
+    public func triggerAiFleetSync() async throws -> AiFleetSyncResult {
+        var req = request(path: "/api/ai-fleet/sync", method: "POST")
+        req.httpBody = Data("{}".utf8)
+        let (status, data) = try await sendRaw(req)
+        return try Self.decodeSyncResult(status: status, data: data)
+    }
+
+    /// 2xx -> decoded result; 429 -> `ok: false` with the server's cooldown (never thrown); anything else throws.
+    static func decodeSyncResult(status: Int, data: Data) throws -> AiFleetSyncResult {
+        if (200..<300).contains(status) { return try decode(AiFleetSyncResult.self, data) }
+        if status == 429 {
+            var r = (try? MissionControlCoding.decoder().decode(AiFleetSyncResult.self, from: data))
+                ?? AiFleetSyncResult(ok: false, cooldownRemainingSec: AiFleetLogic.syncCooldownSeconds, error: "Sync cooldown active")
+            r.ok = false
+            if r.cooldownRemainingSec <= 0 { r.cooldownRemainingSec = AiFleetLogic.syncCooldownSeconds }
+            if r.error == nil { r.error = "Sync cooldown active" }
+            return r
+        }
+        throw MissionControlError.http(status)
+    }
+
+    public func startAiFleetReauth(accountId: String) async throws -> AiFleetReauthResult {
+        var req = request(path: "/api/ai-fleet/reauth", method: "POST")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["account_id": accountId], options: [.sortedKeys])
+        let (status, data) = try await sendRaw(req)
+        if let r = try? MissionControlCoding.decoder().decode(AiFleetReauthResult.self, from: data), (200..<300).contains(status) || !r.ok {
+            return r
+        }
+        throw MissionControlError.http(status)
+    }
+
+    public func healthSummary() async throws -> SystemHealthSummary {
+        try Self.decode(SystemHealthSummary.self, try await send(request(path: "/api/health-summary")))
     }
 
     /// POSTs `/api/devices` to upsert this device's APNs token on Mission Control.

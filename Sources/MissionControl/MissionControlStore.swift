@@ -91,6 +91,13 @@ public final class MissionControlStore: ObservableObject {
     }
     @Published public private(set) var lastTradeTransitions: [TradeTransition] = []
     private var chimeEngine = TradeChimeEngine()
+    // MARK: Round 8 state (AI fleet + system health)
+    @Published public var aiFleet: AiFleetResponse?
+    @Published public var healthSummary: SystemHealthSummary?
+    @Published public var fleetSegment: FleetSegment = .aiFleet
+    @Published public var syncCooldownRemaining: Int = 0
+    @Published public var activeReauth: AiReauthSession?
+    @Published public var aiFleetError: String?
     /// Optional Lock Screen / Dynamic Island Live Activity. Strictly OFF by default.
     @Published public var liveActivityEnabled: Bool = false {
         didSet { defaults.set(liveActivityEnabled, forKey: LiveActivityPreference.key) }
@@ -178,6 +185,7 @@ public final class MissionControlStore: ObservableObject {
         portfolioCalendar = .empty; catalystCalendar = .empty; marketInternals = .empty; priceAlerts = []; priceAlertError = nil
         analyticsBreakdown = .empty; newsAccuracy = .empty; feedback = []; feedbackUnreadCount = 0; feedbackError = nil; optionsChains = [:]; latestExpiry = [:]
         sparklines = [:]; chimeEngine = TradeChimeEngine(); lastTradeTransitions = []
+        aiFleet = nil; healthSummary = nil; syncCooldownRemaining = 0; activeReauth = nil; aiFleetError = nil
     }
 
     /// Runs a Round 1 fetch; ignores CancellationError / URLError.cancelled and stale generations.
@@ -255,6 +263,7 @@ public final class MissionControlStore: ObservableObject {
             await refreshRound3()
             await refreshRound4()
             await refreshRound5()
+            await refreshRound8()
         } catch {
             // Pull-to-refresh cancels its task when the gesture ends; that is not an error. Keep data, no banner.
             if isCancellationError(error) || Task.isCancelled { return }
@@ -269,6 +278,58 @@ public final class MissionControlStore: ObservableObject {
         guard let hub = try? await svc.portfolio(), hub.isLive else { return .unsynced }
         return hub
     }
+
+    // MARK: Round 8: AI fleet + system health
+
+    /// Soft-fail: older servers 404 these; trading tabs are never affected and health is computed locally.
+    public func refreshRound8() async {
+        let ok = await fetchQuiet({ try await $0.aiFleet() }) { f in
+            self.aiFleet = f
+            self.syncCooldownRemaining = max(self.syncCooldownRemaining, f.sync.cooldownRemainingSec)
+            if let a = self.activeReauth, let s = f.account(a.accountId)?.reauth, s.id == a.id { self.activeReauth = s }
+        }
+        if ok { aiFleetError = nil }
+        let server = await fetchQuiet({ try await $0.healthSummary() }) { self.healthSummary = $0 }
+        if !server { healthSummary = localHealth() }
+    }
+
+    public func localHealth() -> SystemHealthSummary {
+        AiFleetLogic.computeLocalHealth(heartbeats: snapshot.heartbeats, portfolioSyncedAt: portfolio.isLive ? lastSuccessAt : nil,
+                                        aiFleet: aiFleet, now: clock())
+    }
+
+    /// Metadata-only sync request (60s cooldown, enforced client + server side).
+    public func triggerAiFleetSync() async {
+        guard syncCooldownRemaining <= 0 else { return }
+        let gen = generation
+        do {
+            let r = try await makeService(settings, apiKey).triggerAiFleetSync()
+            guard gen == generation else { return }
+            syncCooldownRemaining = r.cooldownRemainingSec > 0 ? r.cooldownRemainingSec : (r.ok ? AiFleetLogic.syncCooldownSeconds : 0)
+            aiFleetError = r.ok ? nil : (r.error ?? "Sync failed")
+            if r.ok { await refreshRound8() }
+        } catch {
+            if isCancellationError(error) { return }
+            aiFleetError = error.localizedDescription
+        }
+    }
+
+    public func startReauth(for accountId: String) async {
+        let gen = generation
+        do {
+            let r = try await makeService(settings, apiKey).startAiFleetReauth(accountId: accountId)
+            guard gen == generation else { return }
+            if let s = r.session { activeReauth = s; aiFleetError = nil } else { aiFleetError = r.error ?? "Re-auth unavailable" }
+        } catch {
+            if isCancellationError(error) { return }
+            aiFleetError = error.localizedDescription
+        }
+    }
+
+    public func dismissReauth() { activeReauth = nil }
+
+    /// Called once per second by the UI timer while cooling down.
+    public func tickSyncCooldown() { if syncCooldownRemaining > 0 { syncCooldownRemaining -= 1 } }
 
     // MARK: Round 3: briefs, daily control, ticker detail
 

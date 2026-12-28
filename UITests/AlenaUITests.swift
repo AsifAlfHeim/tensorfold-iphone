@@ -85,7 +85,7 @@ final class AlenaUITests: XCTestCase {
             let a = app.alerts.firstMatch
             (a.buttons["OK"].exists ? a.buttons["OK"] : a.buttons.firstMatch).tap()
         }
-        for id in ["alena.ambient.close", "alena.quickSearch.done"] {
+        for id in ["alena.ambient.close", "alena.quickSearch.done", "alena.health.close", "alena.aifleet.reauth.done", "alena.guide.done", "alena.settings.done"] {
             let b = app.buttons[id].firstMatch
             if b.exists && b.isHittable { b.tap() }
         }
@@ -107,6 +107,11 @@ final class AlenaUITests: XCTestCase {
         }
         if app.descendants(matching: .any)["alena.confluence.detail"].firstMatch.exists {
             app.swipeDown(velocity: .fast)
+        }
+        if app.keyboards.firstMatch.exists {
+            if app.keyboards.buttons["Done"].firstMatch.exists { app.keyboards.buttons["Done"].firstMatch.tap() }
+            else if app.keyboards.buttons["return"].firstMatch.exists { app.keyboards.buttons["return"].firstMatch.tap() }
+            else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap() }
         }
         let other = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         if other.otherElements["ActivityListView"].exists { app.swipeDown(velocity: .fast) }
@@ -368,7 +373,7 @@ final class AlenaUITests: XCTestCase {
     func testTabAndButtonSweep() throws {
         let refresh = NSPredicate(format: "identifier CONTAINS[c] 'refresh' OR label CONTAINS[c] 'Refresh'")
         let actions = NSPredicate(format: """
-            identifier BEGINSWITH 'alena.' AND NOT identifier BEGINSWITH 'alena.tab.' AND NOT identifier BEGINSWITH 'alena.optionsChain.' AND NOT identifier BEGINSWITH 'alena.confluence.' AND NOT identifier BEGINSWITH 'alena.feedback.' AND NOT identifier BEGINSWITH 'alena.button.settings' AND NOT identifier BEGINSWITH 'alena.ambient.' AND NOT identifier BEGINSWITH 'alena.quickSearch.' \
+            identifier BEGINSWITH 'alena.' AND NOT identifier BEGINSWITH 'alena.tab.' AND NOT identifier BEGINSWITH 'alena.optionsChain.' AND NOT identifier BEGINSWITH 'alena.confluence.' AND NOT identifier BEGINSWITH 'alena.feedback.' AND NOT identifier BEGINSWITH 'alena.button.settings' AND NOT identifier BEGINSWITH 'alena.ambient.' AND NOT identifier BEGINSWITH 'alena.quickSearch.' AND NOT identifier BEGINSWITH 'alena.health.' AND NOT identifier ENDSWITH '.addTicker' AND NOT identifier BEGINSWITH 'alena.guide.' AND NOT identifier BEGINSWITH 'alena.aifleet.reauth.' AND NOT identifier BEGINSWITH 'alena.priceAlert.' \
             OR label CONTAINS[c] 'Copy' OR label CONTAINS[c] 'Export' OR label CONTAINS[c] 'Filter' \
             OR label CONTAINS[c] 'All' OR label CONTAINS[c] 'Markdown' OR label CONTAINS[c] 'JSON'
             """)
@@ -929,6 +934,86 @@ final class AlenaUITests: XCTestCase {
         let d2 = scrollTo("alena.settings.density", maxSwipes: 8)
         if d2.buttons["Spacious"].exists { d2.buttons["Spacious"].tap() } else { app.buttons["Spacious"].firstMatch.tap() }
         find("alena.settings.done", timeout: 3).tap()
+        assertAlive()
+    }
+
+    // MARK: Round 8: AI Fleet + System Health
+
+    private func openAiFleet() {
+        openTab("alena.tab.fleet", "Fleet")
+        let seg = find("alena.fleet.segment", timeout: 5)
+        XCTAssertTrue(seg.exists, "Missing Fleet segmented control")
+        let ai = seg.buttons["AI Fleet"].exists ? seg.buttons["AI Fleet"] : app.buttons["AI Fleet"].firstMatch
+        if ai.exists && !ai.isSelected { ai.tap() }
+    }
+
+    func testRound8AiFleetAndSyncCooldown() throws {
+        openAiFleet()
+        XCTAssertTrue(find("alena.aifleet.bestLane").exists, "Missing Best Available Lane")
+        XCTAssertTrue(find("alena.aifleet.spend", timeout: 3).exists, "Missing spend strip")
+        let sync = find("alena.aifleet.syncNow", timeout: 3)
+        XCTAssertTrue(sync.exists)
+        XCTAssertTrue(sync.label.contains("Sync Now") || sync.label.contains("Cooldown"), sync.label)
+        if sync.label.contains("Sync Now") { sync.tap() }
+        let cooling = NSPredicate(format: "label BEGINSWITH 'Cooldown'")
+        expectation(for: cooling, evaluatedWith: sync)
+        waitForExpectations(timeout: 5)
+        let first = sync.label
+        sleep(2)
+        XCTAssertNotEqual(sync.label, first, "Cooldown should tick down every second")
+        let card = scrollTo("alena.aifleet.card.claude")
+        XCTAssertTrue(card.exists, "Missing Claude account card")
+        XCTAssertTrue(find("alena.aifleet.sparkline.claude", timeout: 2).exists, "Missing 7-day sparkline")
+        let win = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(card.frame.minX, win.minX - 0.5, "AI card clipped left: \(card.frame)")
+        XCTAssertLessThanOrEqual(card.frame.maxX, win.maxX + 0.5, "AI card clipped right: \(card.frame)")
+        // Machines segment still shows the classic fleet.
+        let machines = app.buttons["Machines"].firstMatch
+        XCTAssertTrue(machines.waitForExistence(timeout: 3) || { app.swipeDown(); app.swipeDown(); return machines.waitForExistence(timeout: 3) }())
+        machines.tap()
+        XCTAssertTrue(app.staticTexts["Failover leader"].firstMatch.waitForExistence(timeout: 3)
+                      || app.staticTexts["FAILOVER LEADER"].firstMatch.waitForExistence(timeout: 2), "Machines segment missing leader card")
+        assertAlive()
+    }
+
+    func testRound8SystemHealthDotAndJump() throws {
+        openTab("alena.tab.market", "Market")
+        let dot = find("alena.health.dot", timeout: 5)
+        XCTAssertTrue(dot.exists, "Missing system health dot")
+        let win = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(dot.frame.minX, win.minX - 0.5, "Health dot clipped left: \(dot.frame)")
+        XCTAssertLessThanOrEqual(dot.frame.maxX, win.maxX + 0.5, "Health dot clipped right: \(dot.frame)")
+        let settings = find("alena.button.settings", timeout: 2)
+        if settings.exists { XCTAssertLessThanOrEqual(dot.frame.maxX, settings.frame.minX + 0.5, "Dot overlaps settings") }
+        dot.tap()
+        XCTAssertTrue(find("alena.health.sheet", timeout: 5).exists, "Health sheet did not open")
+        for name in ["Watchers", "Robinhood Sync", "AI Accounts"] {
+            XCTAssertTrue(app.staticTexts[name].firstMatch.waitForExistence(timeout: 2), "Missing pillar \(name)")
+        }
+        let jump = find("alena.health.jump", timeout: 3)
+        XCTAssertTrue(jump.exists, "Demo health is red; Jump to Issue must show")
+        jump.tap()
+        XCTAssertFalse(find("alena.health.sheet", timeout: 2).exists && find("alena.health.jump", timeout: 1).isHittable, "Sheet should dismiss")
+        XCTAssertTrue(find("alena.fleet.segment", timeout: 5).exists, "Jump should land on Fleet")
+        XCTAssertTrue(find("alena.aifleet.bestLane", timeout: 5).exists, "Jump should select AI Fleet segment")
+        assertAlive()
+    }
+
+    func testRound8MobileReauthCard() throws {
+        openAiFleet()
+        let reauth = scrollIntoView("alena.aifleet.reauth.codex_biz1")
+        XCTAssertTrue(reauth.exists, "Missing Re-auth on iPhone button")
+        reauth.tap()
+        let card = scrollIntoView("alena.aifleet.reauthSheet")
+        XCTAssertTrue(card.exists, "Re-auth card did not appear")
+        XCTAssertTrue(app.staticTexts["ALENA-8421"].firstMatch.waitForExistence(timeout: 3), "Missing user code")
+        XCTAssertTrue(app.links["Open in Safari"].firstMatch.exists || app.buttons["Open in Safari"].firstMatch.exists, "Missing Safari link")
+        let copy = find("alena.aifleet.reauth.copy", timeout: 3)
+        XCTAssertTrue(copy.exists)
+        copy.tap()
+        XCTAssertTrue(app.buttons["Copied"].firstMatch.waitForExistence(timeout: 2), "Copy did not confirm")
+        find("alena.aifleet.reauth.done", timeout: 2).tap()
+        XCTAssertFalse(find("alena.aifleet.reauthSheet", timeout: 2).exists, "Done should dismiss the re-auth card")
         assertAlive()
     }
 }

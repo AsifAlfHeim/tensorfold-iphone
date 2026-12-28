@@ -6,11 +6,21 @@ struct FleetView: View {
     var body: some View {
         let fleet = store.fleet
         TabScroll(tab: .fleet) {
-            leaderCard(fleet).id("leader")
-            AdaptiveGrid {
-                ForEach(fleet.entries) { MachineCard(entry: $0) }
-            }.id("machines")
-            keepaliveCard(fleet).id("keepalive")
+            Picker("Fleet", selection: $store.fleetSegment) {
+                ForEach(FleetSegment.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("alena.fleet.segment")
+            .id("segment")
+            if store.fleetSegment == .aiFleet {
+                AiFleetView(store: store).id("aifleet")
+            } else {
+                leaderCard(fleet).id("leader")
+                AdaptiveGrid {
+                    ForEach(fleet.entries) { MachineCard(entry: $0) }
+                }.id("machines")
+                keepaliveCard(fleet).id("keepalive")
+            }
         }
         .monospacedDigit()
     }

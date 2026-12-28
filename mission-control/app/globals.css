@@ -201,3 +201,26 @@ html[data-density="spacious"] .card{padding:16px}
 .ambient-hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.ambient-hero>div{display:grid;gap:2px}
 .ambient-hero b{font-size:24px;font-variant-numeric:tabular-nums}.ambient-hero .ambient-px{font-size:56px;line-height:1.05}
 .ambient .mchart{min-height:50vh}
+
+/* Round 8: system health + AI fleet */
+.health-wrap{position:relative;display:inline-flex}
+.health-btn{display:inline-flex;align-items:center;justify-content:center;min-width:32px}
+.health-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#888;flex:none}
+.health-dot.green{background:#22c55e}.health-dot.amber{background:#f59e0b}.health-dot.red{background:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,.25)}
+.health-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:60;min-width:260px;display:grid;gap:8px;padding:12px;border-radius:10px;background:var(--card,#111);border:1px solid rgba(127,127,127,.3);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.health-row{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center}
+.health-row span{display:grid}.health-jump{width:100%}
+.fleet-seg{display:inline-flex;gap:4px;margin:0 0 10px}.fleet-seg button[aria-pressed=true]{outline:2px solid currentColor}
+.ai-fleet{display:grid;gap:10px}
+.ai-best{display:grid;padding:10px;border-radius:10px;border:1px solid rgba(34,197,94,.45)}.ai-best.warn{border-color:rgba(245,158,11,.6)}
+.ai-spend{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}.ai-spend div{display:grid}
+.ai-toolbar{gap:8px;align-items:center;flex-wrap:wrap}
+.ai-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.ai-card{display:grid;gap:6px}.ai-card.focus{outline:2px solid #f59e0b}
+.ai-bar{position:relative;height:14px;border-radius:7px;background:rgba(127,127,127,.2);overflow:hidden}
+.ai-bar span{position:absolute;inset:0 auto 0 0;background:#22c55e}.ai-low .ai-bar span{background:#f59e0b}
+.ai-bar em{position:relative;font-size:11px;padding-left:6px;font-style:normal}
+.ai-spark{display:flex;align-items:flex-end;gap:3px;height:28px}.ai-spark span{flex:1;background:rgba(99,102,241,.7);border-radius:2px 2px 0 0}
+.tag.ai-ok{color:#22c55e}.tag.ai-low,.tag.ai-stale{color:#f59e0b}.tag.ai-needs_reauth{color:#ef4444}
+.ai-reauth{display:grid;gap:8px;padding:12px;border-radius:10px;border:1px solid rgba(99,102,241,.5)}
+.ai-code{font-size:18px;letter-spacing:2px}

@@ -8,6 +8,7 @@ import { ThemeSelector } from "./ThemeSelector";
 import { SessionPill } from "./LiveBits";
 import { CommandSearch, MARKET_SYMBOL_EVENT, WATCHLIST_EVENT } from "./CommandSearch";
 import { AmbientMode } from "./AmbientMode";
+import { SystemHealthDot, HEALTH_JUMP_EVENT } from "./SystemHealthDot";
 import { DisplayPrefs, SectionLayoutStyle, useUiPrefs } from "./DisplayPrefs";
 import { diffTradeEvents } from "@/lib/round7";
 import { playChime } from "@/lib/tradeChimes";
@@ -108,11 +109,21 @@ export function DashboardShell({account,risk,children}:{account:Row|null;risk:Ro
     if(location.hash&&!document.getElementById(location.hash.slice(1)))mount.observe(document.body,{childList:true,subtree:true});
     window.addEventListener("hashchange",navigate);
     window.addEventListener("alena:payoff-preview",preview);
-    return ()=>{clearInterval(timer);mount.disconnect();resize.disconnect();window.removeEventListener("hashchange",navigate);window.removeEventListener("alena:payoff-preview",preview)};
+    const healthJump=(e:Event)=>{
+      const tab=(e as CustomEvent<{tab?:string}>).detail?.tab;
+      if(tab!=="Fleet"&&tab!=="Portfolio")return;
+      setActive(tab);
+      const id=tabs[tab][0];
+      if(location.hash!=="#"+id)history.replaceState(null,"","#"+id);
+      requestAnimationFrame(()=>document.getElementById(id)?.scrollIntoView());
+    };
+    window.addEventListener(HEALTH_JUMP_EVENT,healthJump);
+    return ()=>{window.removeEventListener(HEALTH_JUMP_EVENT,healthJump);clearInterval(timer);mount.disconnect();resize.disconnect();window.removeEventListener("hashchange",navigate);window.removeEventListener("alena:payoff-preview",preview)};
   },[router]);
   return <>
     <SectionLayoutStyle prefs={prefs}/>
     <header className="workspace" ref={header}><Glance account={account} risk={risk} tools={<span className="hdr-tools">
+      <SystemHealthDot/>
       <button type="button" className="hdr-btn" aria-label="Search symbols (⌘K)" title="Search symbols (⌘K / Ctrl+K)" onClick={()=>setSearchOpen(true)}>⌘K</button>
       <button type="button" className="hdr-btn" aria-label="Ambient desk mode" onClick={()=>setAmbient("SPY")}>Ambient</button>
       <DisplayPrefs/></span>}/>

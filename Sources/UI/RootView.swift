@@ -146,6 +146,10 @@ struct RootView: View {
                     Text("Alena").font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
                         .lineLimit(1)
                     Spacer(minLength: 4)
+                    SystemHealthDotView(store: store) { target in
+                        layout.select(target.missionControlTab)
+                        if let seg = target.fleetSegment { store.fleetSegment = seg }
+                    }
                     SettingsGearButton()
                 }
                 .padding(.bottom, 6)
@@ -184,6 +188,10 @@ struct RootView: View {
             HStack(spacing: 8) {
                 ForEach(MissionControlTab.primary) { tab in
                     NavItemButton(tab: tab, selected: layout.nav.tab == tab, style: .tile) { layout.select(tab) }
+                }
+                SystemHealthDotView(store: store) { target in
+                    layout.select(target.missionControlTab)
+                    if let seg = target.fleetSegment { store.fleetSegment = seg }
                 }
                 QuickSearchPill(compact: true, height: 52)
                 AmbientOpenButton(height: 52)
@@ -257,7 +265,10 @@ struct HeaderBar: View {
             .layoutPriority(2)
             SessionPill(isDemo: store.isDemo, lastUpdate: store.lastQuoteAt, compact: !roomy).layoutPriority(1)
             Spacer(minLength: 2)
-            FleetHealthDot()
+            SystemHealthDotView(store: store) { target in
+                layout.select(target.missionControlTab)
+                if let seg = target.fleetSegment { store.fleetSegment = seg }
+            }
             QuickSearchPill(compact: !roomy, height: 36)
             if roomy { AmbientOpenButton(height: 36) }
             if !narrow {
