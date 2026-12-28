@@ -6,9 +6,11 @@ export type OptionChainRow = { contract_symbol: string; strike: number; kind: "c
   price_source?: "quote" | "last" | "model" | null };
 export type OptionChain = { symbol: string; underlying_price: number | null; expiry: string | null; expirations: string[]; calls: OptionChainRow[]; puts: OptionChainRow[]; source: string; updated_at: string;
   /** ok = provider quotes; estimated = Black-Scholes prices, not tradable quotes; empty = provider lists nothing; unavailable = no usable data. */
-  status: ChainStatus; error: ChainError | null };
+  status: ChainStatus; error: ChainError | null;
+  /** Human-readable status line for empty/fallback states. */
+  note?: string | null };
 export type ChainStatus = "ok" | "estimated" | "empty" | "unavailable";
-export type ChainError = { code: "upstream_unavailable" | "missing_spot" | "expiry_not_listed" | "expired" | "expirations_unavailable" | "internal"; message: string; retryable: boolean };
+export type ChainError = { code: "upstream_unavailable" | "missing_spot" | "expiry_not_listed" | "expired" | "expirations_unavailable" | "no_options" | "internal"; message: string; retryable: boolean };
 type O = Record<string, any>;
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -94,12 +96,21 @@ function listedExpirations(symbol: string, today: string): string[] {
   return (hits[0]?.[1].v.expirations ?? []).filter((e) => e >= today);
 }
 
+/** Crypto pairs, FX and indices without listed equity options. */
+export const hasNoListedOptions = (symbol: string) => /-(USD|USDT|EUR|BTC)$/.test(symbol.toUpperCase()) || /=X$/.test(symbol.toUpperCase());
+export const noOptionsChain = (symbol: string, spot: number | null = null, now = Date.now()): OptionChain =>
+  ({ ...unavailableChain(symbol, null, { code: "no_options", message: `${symbol} has no listed options`, retryable: false }, { underlying_price: spot, source: "none" }, now), status: "empty", note: `${symbol} has no listed options. Charts and quotes still work.` });
+/** True when Yahoo answered for the symbol but lists zero expirations (no options market). */
+export const yahooListsNoOptions = (data: O) => { const res = data?.optionChain?.result?.[0]; return !!res && (!Array.isArray(res.expirationDates) || !res.expirationDates.length) && !res.options?.[0]?.calls?.length; };
+const withNote = (c: OptionChain): OptionChain => ({ ...c, note: c.note ?? (c.error ? c.error.message : null) });
+
 /** Yahoo query2 -> query1 -> labelled model estimate or structured error. Never throws. */
 export async function loadOptionsChain(symbol: string, expiry: string | null, opts: { fetcher?: Fetch; spot?: number | null; iv?: number | null; now?: number } = {}): Promise<OptionChain> {
   const sym = symbol.toUpperCase(), key = chainKey(sym, expiry), now = opts.now ?? Date.now();
   const hit = cache.get(key);
   if (hit && now - hit.at < (hit.v.source === "yahoo" ? CACHE_MS : FAIL_CACHE_MS)) return hit.v;
-  const put = (v: OptionChain) => {
+  const put = (raw: OptionChain) => {
+    const v = withNote(raw);
     cache.set(key, { at: now, v });
     // A default request resolves to a concrete expiry; share it so tapping that expiry is instant and consistent.
     if (!expiry && v.expiry && v.source === "yahoo") cache.set(chainKey(sym, v.expiry), { at: now, v });
@@ -108,13 +119,16 @@ export async function loadOptionsChain(symbol: string, expiry: string | null, op
   const listed = listedExpirations(sym, etClock(new Date(now)).date);
   if (expiry && daysToExpiry(expiry, new Date(now)) <= 0)
     return put(unavailableChain(sym, expiry, { code: "expired", message: `${expiry} has expired`, retryable: false }, { underlying_price: opts.spot ?? null, expirations: listed }, now));
+  if (hasNoListedOptions(sym)) return put(noOptionsChain(sym, opts.spot ?? null, now));
   const f: Fetch = opts.fetcher ?? ((u, i) => fetch(u, i));
   const qs = expiry ? `?date=${dateToUnix(expiry)}` : "";
   for (const host of ["query2", "query1"]) {
     try {
       const r = await f(`https://${host}.finance.yahoo.com/v7/finance/options/${encodeURIComponent(sym)}${qs}`, { headers: { "User-Agent": "Mozilla/5.0" }, cache: "no-store", signal: AbortSignal.timeout(5000) });
       if (!r.ok) continue;
-      const chain = parseYahooOptions(await r.json(), sym, now);
+      const data = await r.json();
+      if (yahooListsNoOptions(data)) return put(noOptionsChain(sym, n(data?.optionChain?.result?.[0]?.quote?.regularMarketPrice) ?? opts.spot ?? null, now));
+      const chain = parseYahooOptions(data, sym, now);
       if (!chain) continue;
       if (expiry && chain.expiry !== expiry)
         return put(unavailableChain(sym, expiry, { code: "expiry_not_listed", message: `${sym} has no contracts for ${expiry}`, retryable: false }, { underlying_price: chain.underlying_price, expirations: chain.expirations }, now));

@@ -10,7 +10,10 @@ struct MarketView: View {
 
     /// Core (SPY, QQQ, VIX) first, then watchlist customs, then anything else the market feed returned.
     private var symbols: [String] {
-        MarketWatchlist.chips(watchlist: store.watchlist, core: store.coreSymbols, marketSymbols: store.marketOrdered.map(\.symbol))
+        let base = MarketWatchlist.chips(watchlist: store.watchlist, core: store.coreSymbols, marketSymbols: store.marketOrdered.map(\.symbol))
+        // Round 7: a symbol picked from Quick Search / History (NVDA, AMD, PLTR, BTC-USD...) is always selectable.
+        if let n = layout.nav.symbol.flatMap(WatchlistSymbol.normalize), !base.contains(n) { return base + [n] }
+        return base
     }
     /// The persisted chip if still present, otherwise SPY (never VIX by default).
     private var selectedSymbol: String? {
@@ -31,15 +34,18 @@ struct MarketView: View {
             tickerBar.id("picker")
             if let i = selected {
                 headerCard(i).id("header")
-                HStack { OptionsChainLauncher(symbol: i.symbol); Spacer(minLength: 0) }.id("optionsChain")
+                HStack(spacing: 8) { OptionsChainLauncher(symbol: i.symbol); Spacer(minLength: 0); AmbientOpenButton() }.id("optionsChain")
                 MarketChartView(symbol: i.symbol, compact: layout.posture == .tabletop || layout.posture == .compact).id("chart-\(i.symbol)")
                 AdaptiveGrid {
                     vwap(i); orb(i); ema(i); rvol(i); atr(i)
                     dayRange(i); volume(i); rsi(i); macd(i); trend(i); levels(i)
                 }.id("indicators")
-            } else if let s = selectedSymbol, !store.snapshot.indicators.isEmpty {
-                EmptyState(icon: "hourglass", title: "Waiting for \(s)",
-                           detail: "Indicators appear once the watcher publishes a snapshot for this ticker.").id("empty")
+            } else if let s = selectedSymbol {
+                // Round 7: any custom ticker still gets a live price, its own chart and its options chain; the
+                // watcher's indicator grid simply joins once it publishes this symbol.
+                customHeader(s).id("header")
+                HStack(spacing: 8) { OptionsChainLauncher(symbol: s); Spacer(minLength: 0); AmbientOpenButton() }.id("optionsChain")
+                MarketChartView(symbol: s, compact: layout.posture == .tabletop || layout.posture == .compact).id("chart-\(s)")
             } else {
                 EmptyState(icon: "chart.xyaxis.line", title: "No market data yet",
                            detail: "Indicators appear once the first snapshot arrives.").id("empty")
@@ -57,6 +63,29 @@ struct MarketView: View {
             }
         }
         .tickerDetailSheet($route)
+    }
+
+    private func customHeader(_ s: String) -> some View {
+        let px = store.quotePrice(s)
+        let spark = store.sparkline(s)
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(s).font(.system(size: 22, weight: .semibold, design: .monospaced)).foregroundStyle(Alena.text).lineLimit(1).fixedSize()
+            Text(Fmt.price(px)).font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(Alena.text)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .priceTickFlash(px, enabled: MarketSession.at(Date()).isTrading)
+            Spacer(minLength: 0)
+            if let c = spark?.changePct {
+                Text(Fmt.signedPct(c)).font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit())
+                    .foregroundStyle(pnlColor(c)).lineLimit(1).fixedSize()
+            }
+        }
+        .alenaCard()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("alena.market.customHeader.\(s)")
+        .task(id: s) {
+            _ = await store.loadMarketBars(symbol: s, range: .oneDay)
+            await store.loadSparklines(for: [s])
+        }
     }
 
     // MARK: Ticker chips + add

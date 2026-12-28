@@ -89,39 +89,39 @@ async function Sections() {
   return (
     <>
       <div data-space="Trade">
-      <PositionsRisk lastClose={plain(Object.fromEntries((closes as Row[]).map(r=>[String(r.symbol).toUpperCase(),{price:Number(r.close),ts:r.ts}])))} initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} />
-      <DailyBriefs initial={plain(briefs)} />
-      <DailyControlPanel initial={plain(control)} />
-      <FocusSection items={focusItems} market={plain(market)} catalysts={plain(catalysts)} />
+      <div data-section="positions"><PositionsRisk lastClose={plain(Object.fromEntries((closes as Row[]).map(r=>[String(r.symbol).toUpperCase(),{price:Number(r.close),ts:r.ts}])))} initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} /></div>
+      <div data-section="briefs"><DailyBriefs initial={plain(briefs)} /></div>
+      <div data-section="control"><DailyControlPanel initial={plain(control)} /></div>
+      <div data-section="focus"><FocusSection items={focusItems} market={plain(market)} catalysts={plain(catalysts)} /></div>
       </div>
       <div data-space="Portfolio">
-      <section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /><AnalyticsBreakdown /></section>
-      <RiskPreservationLadder initialAccount={plain(pf.account)} />
-      <TradeFeed trades={plain(pf.trades)} />
-      <DecisionLog initial={plain(pf.decisions ?? [])} />
-      <SessionRecap pf={plain(pf)} openCount={mergePositions(positions,pf.open_positions??[]).length} />
+      <div data-section="portfolio"><section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /><AnalyticsBreakdown /></section></div>
+      <div data-section="ladder"><RiskPreservationLadder initialAccount={plain(pf.account)} /></div>
+      <div data-section="feed"><TradeFeed trades={plain(pf.trades)} /></div>
+      <div data-section="decisions"><DecisionLog initial={plain(pf.decisions ?? [])} /></div>
+      <div data-section="recap"><SessionRecap pf={plain(pf)} openCount={mergePositions(positions,pf.open_positions??[]).length} /></div>
       </div>
       <div data-space="Lab">
-      <OptionsPayoffVisualizer initialEquity={pf.account?.total_equity} initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} />
-      <StrategyScorecard initial={plain(scorecard)} />
-      <ShadowLab history={plain(history as Row[]|null)} board={plain(board.filter((r) => !isVix(r)))} />
+      <div data-section="payoff"><OptionsPayoffVisualizer initialEquity={pf.account?.total_equity} initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} /></div>
+      <div data-section="scorecard"><StrategyScorecard initial={plain(scorecard)} /></div>
+      <div data-section="shadow"><ShadowLab history={plain(history as Row[]|null)} board={plain(board.filter((r) => !isVix(r)))} /></div>
       </div>
       <div data-space="Watchlist">
-      <WatchlistTab rows={plain(orderQuotes(market))} watchlist={watchlist} />
+      <div data-section="watchlist"><WatchlistTab rows={plain(orderQuotes(market))} watchlist={watchlist} /></div>
       </div>
       <div data-space="Market">
-      <MarketView rows={plain(orderQuotes(market))} watchlist={watchlist} positions={plain(positions)} openPositions={plain(pf.open_positions)} />
-      <section className="card" id="news"><h2>News &amp; catalysts</h2>
+      <div data-section="market"><MarketView rows={plain(orderQuotes(market))} watchlist={watchlist} positions={plain(positions)} openPositions={plain(pf.open_positions)} /></div>
+      <div data-section="news"><section className="card" id="news"><h2>News &amp; catalysts</h2>
         <NewsAccuracyPanel initial={plain(catalysts)} />
         <h3>Event packets</h3>
         {packets.map((p) => (<div className="pk" key={p.id}><span>{formatLabel(p.title)}<small>{p.symbol ?? "MKT"} · {ago(p.created_at)}</small></span>
           <CopyButtons md={p.packet_md} json={JSON.stringify(p.packet_json, null, 2)} /></div>))}
-        {!packets.length && <span className="dim">No packets</span>}</section>
+        {!packets.length && <span className="dim">No packets</span>}</section></div>
       </div>
       <div data-space="Fleet">
-      <div className="hd"><h1>Alena: Trade Companion</h1>
+      <div data-section="fleet"><div className="hd"><h1>Alena: Trade Companion</h1>
         <span className="dim">{fo.leader ? `Leader: ${LABEL[fo.leader]}` : "No leader"}{fo.degraded && fo.leader ? " (failover)" : ""}</span></div>
-      <FleetCards beats={plain(beats)} states={fo.states as Record<string, string>} />
+      <FleetCards beats={plain(beats)} states={fo.states as Record<string, string>} /></div>
       </div>
     </>
   );

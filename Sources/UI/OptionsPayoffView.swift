@@ -24,6 +24,7 @@ struct OptionsPayoffView: View {
     @State private var netPremium: Double = 1.00
     @State private var showPct = false
     @State private var scrubPrice: Double?
+    @State private var haptics = HapticScrubController()
 
     private var vix: Double? { store.livePrice("VIX") }
     private var isWhatIf: Bool { whatIf || positions.isEmpty }
@@ -265,10 +266,14 @@ struct OptionsPayoffView: View {
                             .onChanged { v in
                                 if let frame = proxy.plotFrame {
                                     let x = v.location.x - geo[frame].origin.x
-                                    if let p: Double = proxy.value(atX: x) { scrubPrice = p }
+                                    if let p: Double = proxy.value(atX: x) {
+                                        scrubPrice = p
+                                        // Round 7: one crisp tick per curve sample (~0.25 steps), never faster than 45ms.
+                                        if let near = pts.min(by: { abs($0.price - p) < abs($1.price - p) }) { haptics.tick(near.price) }
+                                    }
                                 }
                             }
-                            .onEnded { _ in scrubPrice = nil })
+                            .onEnded { _ in scrubPrice = nil; haptics.end() })
                 }
             }
             .frame(height: layout.posture == .tabletop ? 170 : (layout.posture == .compact ? 200 : 230))

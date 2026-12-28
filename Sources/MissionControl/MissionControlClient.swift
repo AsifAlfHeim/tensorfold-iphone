@@ -122,6 +122,8 @@ public protocol MissionControlService: Sendable {
     func fetchHistory(limit: Int) async throws -> TickerHistoryResponse
     /// POST /api/history { symbol, event_type, source } (Round 6)
     func recordHistory(symbol: String, eventType: String, source: String) async throws
+    /// GET /api/market/sparklines?symbols=A,B,C (Round 7). One batched call for every visible row.
+    func fetchSparklines(symbols: [String]) async throws -> SparklinesResponse
 }
 
 public extension MissionControlService {
@@ -151,6 +153,7 @@ public extension MissionControlService {
     func fetchOptionsChain(symbol: String, expiry: String?) async throws -> OptionsChainResponse { throw MissionControlError.http(404) }
     func fetchHistory(limit: Int) async throws -> TickerHistoryResponse { throw MissionControlError.http(404) }
     func recordHistory(symbol: String, eventType: String, source: String) async throws { throw MissionControlError.http(404) }
+    func fetchSparklines(symbols: [String]) async throws -> SparklinesResponse { throw MissionControlError.http(404) }
 
     func registerDevice(token: String, environment: APNsEnvironment, label: String?) async throws -> DeviceRegistrationResult {
         DeviceRegistrationResult(ok: true, registered: false, environment: environment.rawValue, tokenPrefix: String(token.prefix(8)))
@@ -409,6 +412,15 @@ public struct MissionControlClient: MissionControlService {
     static func historyBody(symbol: String, eventType: String, source: String) throws -> Data {
         try JSONSerialization.data(withJSONObject: ["symbol": symbol.uppercased(), "event_type": eventType, "source": source],
                                    options: [.sortedKeys])
+    }
+
+    // MARK: Round 7: batched sparklines
+
+    public func fetchSparklines(symbols: [String]) async throws -> SparklinesResponse {
+        let syms = SparklinesResponse.batchSymbols(symbols)
+        guard !syms.isEmpty else { return .empty }
+        let q = [URLQueryItem(name: "symbols", value: syms.joined(separator: ","))]
+        return try Self.decode(SparklinesResponse.self, try await send(request(path: "/api/market/sparklines", query: q)))
     }
 
     // MARK: Round 1: bars, equity history, decisions

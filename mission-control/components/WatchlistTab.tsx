@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CORE_SYMBOLS, isCoreSymbol, normalizeTicker, watchlistSymbols } from "@/lib/watchlist";
-import { FlashValue, useSession } from "./LiveBits";
+import { FlashValue, InlineSparkline, useSession } from "./LiveBits";
+import { baseSymbol } from "@/lib/round7";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
 const FILTERS = [["all", "All"], ["viewed", "Viewed"], ["traded", "Traded"], ["options", "Options"], ["equities", "Stocks & ETFs"], ["crypto", "Crypto"]] as const;
@@ -26,18 +27,26 @@ export function sparkPath(vals: number[], w = 96, h = 28) {
   return v.map((x, i) => `${i ? "L" : "M"}${((i / (v.length - 1)) * w).toFixed(1)},${(h - 2 - ((x - lo) / sp) * (h - 4)).toFixed(1)}`).join("");
 }
 
-function Spark({ symbol }: { symbol: string }) {
-  const [d, setD] = useState<{ path: string; up: boolean; ext: number | null } | null>(null);
+type SparkMap = Record<string, { points: number[]; price: number | null; changePct: number | null; session: string; updatedAt: string | null }>;
+/** Unique base symbols across watchlist + history (option contracts -> underlying), capped at the endpoint's 60. */
+export function sparkSymbols(list: string[], hist: Row[] | null): string[] {
+  const out: string[] = [];
+  for (const raw of [...list, ...(hist ?? []).map((r) => String(r.underlying ?? r.symbol ?? ""))]) { const s = normalizeTicker(baseSymbol(raw)); if (s && !out.includes(s)) out.push(s); }
+  return out.slice(0, 60);
+}
+/** One batched sparkline fetch for every row; refreshes each minute. */
+function useSparklines(symbols: string[]) {
+  const [map, setMap] = useState<SparkMap>({});
+  const key = symbols.join(",");
   useEffect(() => {
+    if (!key) return;
     let live = true;
-    fetch(`/api/market/bars?symbol=${encodeURIComponent(symbol)}&range=1d`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => {
-      if (!live || !j?.bars?.length) return;
-      const c = (j.bars as Row[]).map((b) => Number(b.close)).filter((x) => x > 0);
-      setD({ path: sparkPath(c), up: c.at(-1)! >= c[0], ext: num(j.extendedHours?.extendedChangePct) });
-    }).catch(() => {});
-    return () => { live = false; };
-  }, [symbol]);
-  return <svg className="wl-spark" viewBox="0 0 96 28" aria-hidden>{d?.path && <path d={d.path} fill="none" stroke={d.up ? "var(--ok)" : "var(--bad)"} strokeWidth={1.5} />}</svg>;
+    const load = () => fetch(`/api/market/sparklines?symbols=${encodeURIComponent(key)}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (live && j?.sparklines) setMap((m) => ({ ...m, ...j.sparklines })); }).catch(() => {});
+    void load(); const id = setInterval(() => { if (!document.hidden) void load(); }, 60_000);
+    return () => { live = false; clearInterval(id); };
+  }, [key]);
+  return map;
 }
 
 export function WatchlistTab({ rows, watchlist = [...CORE_SYMBOLS] }: { rows: Row[]; watchlist?: string[] }) {
@@ -72,6 +81,13 @@ export function WatchlistTab({ rows, watchlist = [...CORE_SYMBOLS] }: { rows: Ro
     router.push("/ticker/" + encodeURIComponent(symbol));
   };
   const shown = useMemo(() => (hist ?? []).filter((r) => matchesHistoryFilter(r, filter)), [hist, filter]);
+  const symbols = useMemo(() => sparkSymbols(list, hist), [list, hist]);
+  const sparks = useSparklines(symbols);
+  const histBase = (r: Row) => normalizeTicker(baseSymbol(String(r.underlying ?? r.symbol ?? ""))) ?? "";
+  useEffect(() => {
+    const pin = (e: Event) => { const s = (e as CustomEvent<{ symbols?: string[] }>).detail?.symbols; if (Array.isArray(s)) setList(s); };
+    window.addEventListener("alena:watchlist", pin); return () => window.removeEventListener("alena:watchlist", pin);
+  }, []);
 
   return <>
     <section className="card" id="watchlist">
@@ -82,13 +98,13 @@ export function WatchlistTab({ rows, watchlist = [...CORE_SYMBOLS] }: { rows: Ro
       </form>
       {err && <div className="down small" role="alert">{err}</div>}
       <ul className="wl-list">{list.map((s) => {
-        const r = q(s), px = num(r?.price ?? r?.last);
-        const reg = num(r?.change_pct ?? r?.day_change_pct), ext = num(r?.extended_change_pct ?? r?.ext_change_pct);
+        const r = q(s), sp = sparks[s], px = num(r?.price ?? r?.last) ?? sp?.price ?? null;
+        const reg = num(r?.change_pct ?? r?.day_change_pct) ?? sp?.changePct ?? null, ext = num(r?.extended_change_pct ?? r?.ext_change_pct);
         const chg = extended && ext != null ? ext : reg;
         return <li key={s} className="wl-row">
           <button type="button" className="wl-open" onClick={() => open(s, px)} aria-label={`Open ${s}`}>
             <span className="wl-sym"><b>{s}</b>{isCoreSymbol(s) && <small className="chip dim">Core</small>}</span>
-            <Spark symbol={s} />
+            <InlineSparkline points={sp?.points} width={96} height={28} className="wl-spark" />
             <span className="wl-px"><FlashValue value={px} closed={closed} text={px == null ? "—" : n(px)} /></span>
             <span className={`chgpill ${pnlCls(chg) || "flat"}`}>{extended && ext != null ? (session === "overnight" ? "OVN " : session === "pre" ? "PRE " : "AH ") : ""}{pct(chg)}</span>
           </button>
@@ -103,13 +119,14 @@ export function WatchlistTab({ rows, watchlist = [...CORE_SYMBOLS] }: { rows: Ro
         <ul className="hist-list">{shown.map((r, i) => {
           const legs = Array.isArray(r.legs) ? (r.legs as Row[]) : [];
           return <li key={r.id ?? `${r.symbol}-${i}`} className="hist-row">
-            <button type="button" className="wl-open" onClick={() => open(String(r.symbol).split(" ")[0])}>
+            <button type="button" className="wl-open" onClick={() => open(histBase(r) || String(r.symbol).split(" ")[0])}>
               <span className="hist-main"><b>{String(r.symbol)}</b> <span className="dim">{r.display_label && r.display_label !== r.symbol ? String(r.display_label) : ""}</span>
                 <span className="chips">
                   {r.asset_class && <span className={`chip ac-${r.asset_class}`}>{String(r.asset_class).replace("_", "-").toUpperCase()}</span>}
                   <span className={`chip ${r.event_type === "traded" ? "ok" : "acc"}`}>{r.event_type === "traded" ? "Traded" : "Viewed"}</span>
                   {legs.map((l, j) => <span key={j} className="chip leg">{[l.side ?? l.action, l.qty ?? l.quantity, l.strike, l.option_type ?? l.right, l.expiry ?? l.expiration].filter((x) => x != null && x !== "").join(" ") || "Leg"}</span>)}
                 </span></span>
+              <InlineSparkline points={sparks[histBase(r)]?.points} className="hist-spark" />
               <span className="hist-meta"><b>{num(r.price) == null ? "—" : usd(r.price)}</b><small className="dim">{etStamp(r.created_at ?? r.occurred_at ?? r.ts)}</small></span>
             </button>
           </li>;

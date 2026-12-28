@@ -1,7 +1,8 @@
 "use client";
 import { formatLabel, metric } from "./format";
 import { InfoPopover } from "./PlaybookGuide";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { MARKET_SYMBOL_EVENT, WATCHLIST_EVENT } from "./CommandSearch";
 import { activeUiOptions as activeOptionStrategies } from "./positionDisplay";
 import { underlyingOf } from "@/lib/options";
 import { CORE_SYMBOLS, isCoreSymbol, normalizeTicker, watchlistSymbols } from "@/lib/watchlist";
@@ -29,6 +30,12 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
   const [input, setInput] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const pick = (e: Event) => { const s = normalizeTicker((e as CustomEvent<{ symbol?: string }>).detail?.symbol); if (!s) return; setList((l) => (l.includes(s) ? l : [...l, s])); setSel(s); };
+    const wl = (e: Event) => { const s = (e as CustomEvent<{ symbols?: string[] }>).detail?.symbols; if (Array.isArray(s)) setList((l) => [...new Set([...s, ...l.filter((x) => x === sel)])]); };
+    window.addEventListener(MARKET_SYMBOL_EVENT, pick); window.addEventListener(WATCHLIST_EVENT, wl);
+    return () => { window.removeEventListener(MARKET_SYMBOL_EVENT, pick); window.removeEventListener(WATCHLIST_EVENT, wl); };
+  }, [sel]);
   const m = rows.find((r) => String(r.symbol).toUpperCase() === sel);
   const macd = obj(m?.macd);
   const kl = obj(m?.key_levels);
@@ -73,7 +80,8 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
         </form></div>
       {err && <div className="down" role="alert">{err}</div>}
       <div className="row small"><TickerLink symbol={sel}><b className="sym">{sel}</b></TickerLink>
-        <TickerLink symbol={sel} className="tlink dim">Open {sel} info page →</TickerLink></div>
+        <span className="btns"><button type="button" className="hdr-btn" onClick={() => window.dispatchEvent(new CustomEvent("alena:ambient", { detail: { symbol: sel } }))}>Ambient</button>
+        <TickerLink symbol={sel} className="tlink dim">Open {sel} info page →</TickerLink></span></div>
       <MarketChart key={sel} symbol={sel} tradeMarkers={markers} />
       {!m ? <div className="dim small">No {sel} snapshot yet. Live indicators appear after the watcher&apos;s next quote.</div> : (
         <div className="statstrip sub">

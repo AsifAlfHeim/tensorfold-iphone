@@ -106,11 +106,13 @@ describe("GET /api/ticker/[symbol]", () => {
   });
 
   it("core symbols are always in_watchlist and empty data stays honest", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); })); // live-quote fallback unavailable -> no fabricated snapshot
     const j = await (await ticker.GET(req("/api/ticker/spy"), params("spy"))).json();
     expect(j).toMatchObject({ symbol: "SPY", in_watchlist: true, is_core: true, snapshot: null, news: [], positions: [] });
     expect(j.shadow).toEqual({ symbol: "SPY", strategies: [], total_trades: 0, total_pnl: 0, win_rate: null });
     const k = await (await ticker.GET(req("/api/ticker/TSLA"), params("TSLA"))).json();
     expect(k).toMatchObject({ in_watchlist: false, is_core: false });
+    vi.unstubAllGlobals();
   });
 
   it("accepts a dashboard session cookie and pure helpers ignore other symbols", async () => {

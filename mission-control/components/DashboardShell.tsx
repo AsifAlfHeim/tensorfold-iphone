@@ -6,6 +6,14 @@ import { PlaybookGuideModal, InfoPopover } from "./PlaybookGuide";
 import { usd, pnlCls, type Row } from "./format";
 import { ThemeSelector } from "./ThemeSelector";
 import { SessionPill } from "./LiveBits";
+import { CommandSearch, MARKET_SYMBOL_EVENT, WATCHLIST_EVENT } from "./CommandSearch";
+import { AmbientMode } from "./AmbientMode";
+import { DisplayPrefs, SectionLayoutStyle, useUiPrefs } from "./DisplayPrefs";
+import { diffTradeEvents } from "@/lib/round7";
+import { playChime } from "@/lib/tradeChimes";
+import { CORE_SYMBOLS } from "@/lib/watchlist";
+
+export const AMBIENT_EVENT = "alena:ambient";
 
 const tabs = {
   Trade:["positions","briefs","control","focus"],
@@ -23,7 +31,7 @@ export function flatTime(now:Date) {
   return left===0?"Be flat":[Math.floor(left/3600),Math.floor(left/60)%60,left%60].map(x=>String(x).padStart(2,"0")).join(":");
 }
 
-function Glance({account,risk}:{account:Row|null;risk:Row|null}) {
+function Glance({account,risk,tools}:{account:Row|null;risk:Row|null;tools?:ReactNode}) {
   const [now,setNow]=useState<Date|null>(null);
   const time=now?flatTime(now):"—";
   const session=now?flatClock(now):null;
@@ -37,7 +45,7 @@ function Glance({account,risk}:{account:Row|null;risk:Row|null}) {
   const slots=unavailable?null:risk?.daily_trades?.remaining;
   const pnl=stale||risk?.missing_fields?.includes("day_unrealized_pnl")?null:account?.day_unrealized_pnl;
   return <>
-    <div className="brand-bar"><span className="brand"><img src="/icon.png" alt="" width={28} height={28}/><strong>Alena</strong></span><SessionPill/><span className="brand-sp"/><ThemeSelector/></div>
+    <div className="brand-bar"><span className="brand"><img src="/icon.png" alt="" width={28} height={28}/><strong>Alena</strong></span><SessionPill/><span className="brand-sp"/>{tools}<ThemeSelector/></div>
     <div className="glance-title"><strong>Work Glance</strong><small>{account?.updated_at?(stale?"Stale · ":"As of ")+new Date(account.updated_at).toLocaleString("en-US",{timeZone:"America/New_York",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" ET":"No sync time"}</small><PlaybookGuideModal label="Playbook ?"/></div>
     <div className="glance">
       <div><small>Account equity</small><b>{usd(account?.total_equity)}</b></div>
@@ -50,17 +58,36 @@ function Glance({account,risk}:{account:Row|null;risk:Row|null}) {
 }
 export function DashboardShell({account,risk,children}:{account:Row|null;risk:Row|null;children:ReactNode}) {
   const router=useRouter();
-  const search=useRef<HTMLDialogElement>(null);
-  const [ticker,setTicker]=useState("");
+  const [searchOpen,setSearchOpen]=useState(false);
+  const [ambient,setAmbient]=useState<string|null>(null);
+  const [watched,setWatched]=useState<string[]>([...CORE_SYMBOLS]);
+  const [prefs]=useUiPrefs();
   useEffect(()=>{
     const key=(event:KeyboardEvent)=>{
+      const cmdK=(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k";
+      if(cmdK){event.preventDefault();setSearchOpen(o=>!o);return}
       if(document.querySelector("dialog[open]")||(event.target as HTMLElement)?.closest("input,select,textarea,[contenteditable]"))return;
-      if(event.key==="/"||((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k")){
-        event.preventDefault();search.current?.showModal();
-      }
+      if(event.key==="/"){event.preventDefault();setSearchOpen(true)}
     };
-    window.addEventListener("keydown",key);return()=>window.removeEventListener("keydown",key)
+    const list=(e:Event)=>{const s=(e as CustomEvent<{symbols?:string[]}>).detail?.symbols;if(Array.isArray(s))setWatched(s)};
+    const amb=(e:Event)=>setAmbient((e as CustomEvent<{symbol?:string}>).detail?.symbol??"SPY");
+    fetch("/api/watchlist",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{if(Array.isArray(j?.symbols))setWatched(j.symbols)}).catch(()=>{});
+    window.addEventListener("keydown",key);window.addEventListener(WATCHLIST_EVENT,list);window.addEventListener(AMBIENT_EVENT,amb);
+    return()=>{window.removeEventListener("keydown",key);window.removeEventListener(WATCHLIST_EVENT,list);window.removeEventListener(AMBIENT_EVENT,amb)}
   },[]);
+  // Trade chimes: diff live trade snapshots; the first load only seeds state.
+  const lastTrades=useRef<Row[]|null>(null);
+  useEffect(()=>{
+    if(!prefs.chimes){lastTrades.current=null;return}
+    let live=true;
+    const poll=()=>fetch("/api/portfolio",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{
+      if(!live||!Array.isArray(j?.trades))return;
+      const events=diffTradeEvents(lastTrades.current,j.trades);lastTrades.current=j.trades;
+      events.slice(0,3).forEach((e,i)=>setTimeout(()=>playChime(e.kind),i*450));
+    }).catch(()=>{});
+    void poll();const id=setInterval(()=>{if(!document.hidden)void poll()},15000);
+    return()=>{live=false;clearInterval(id)};
+  },[prefs.chimes]);
   const [active,setActive]=useState<Tab>("Trade");
   const header=useRef<HTMLElement>(null);
   useEffect(()=>{
@@ -84,15 +111,15 @@ export function DashboardShell({account,risk,children}:{account:Row|null;risk:Ro
     return ()=>{clearInterval(timer);mount.disconnect();resize.disconnect();window.removeEventListener("hashchange",navigate);window.removeEventListener("alena:payoff-preview",preview)};
   },[router]);
   return <>
-    <header className="workspace" ref={header}><Glance account={account} risk={risk}/>
+    <SectionLayoutStyle prefs={prefs}/>
+    <header className="workspace" ref={header}><Glance account={account} risk={risk} tools={<span className="hdr-tools">
+      <button type="button" className="hdr-btn" aria-label="Search symbols (⌘K)" title="Search symbols (⌘K / Ctrl+K)" onClick={()=>setSearchOpen(true)}>⌘K</button>
+      <button type="button" className="hdr-btn" aria-label="Ambient desk mode" onClick={()=>setAmbient("SPY")}>Ambient</button>
+      <DisplayPrefs/></span>}/>
       <nav aria-label="Workspaces">{names.map(t=><a key={t} href={"#"+tabs[t][0]} aria-current={active===t?"page":undefined} onClick={()=>setActive(t)}>{t}</a>)}<PlaybookGuideModal/></nav>
     </header>
-    <dialog className="playbook" ref={search} aria-label="Open ticker">
-      <form className="guide-body row" onSubmit={event=>{event.preventDefault();if(/^[A-Z][A-Z0-9.-]{0,9}$/.test(ticker))router.push("/ticker/"+encodeURIComponent(ticker))}}>
-        <input autoFocus aria-label="Ticker symbol" value={ticker} placeholder="Ticker symbol" onChange={e=>setTicker(e.target.value.toUpperCase())}/>
-        <button type="submit">Open ticker</button><button type="button" onClick={()=>search.current?.close()}>Cancel</button>
-      </form>
-    </dialog>
+    <CommandSearch open={searchOpen} onClose={()=>setSearchOpen(false)} watched={watched}/>
+    <AmbientMode open={ambient!=null} initial={ambient??"SPY"} onClose={()=>setAmbient(null)} symbols={watched} account={account}/>
     <div className="workspace-content" data-active={active}>{children}</div>
   </>;
 }

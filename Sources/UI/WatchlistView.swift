@@ -143,7 +143,12 @@ struct WatchlistView: View {
         }
         .tickerDetailSheet($route)
         .task { await store.fetchTickerHistory() }
+        // Round 7: ONE batched sparkline request for every unique base symbol across Watchlist + History.
+        .task(id: sparklineKey) { await store.loadSparklines(for: sparklineSymbols) }
     }
+
+    private var sparklineSymbols: [String] { SparklinesResponse.batchSymbols(symbols + store.tickerHistory.map(\.symbol)) }
+    private var sparklineKey: String { sparklineSymbols.joined(separator: ",") }
 
     private func open(_ sym: String) {
         layout.nav.symbol = sym
@@ -162,6 +167,7 @@ struct WatchlistRow: View {
     var body: some View {
         let ind = store.snapshot.indicators.first { $0.symbol.uppercased() == symbol }
         let bars = store.bars(for: symbol, range: .oneDay)
+        let price = ind?.price ?? store.quotePrice(symbol)
         let session = MarketSession.at(Date())
         let removable = !store.isCoreSymbol(symbol) && store.watchlist.contains(symbol)
         HStack(spacing: 10) {
@@ -180,12 +186,13 @@ struct WatchlistRow: View {
                         }
                     }
                     Spacer(minLength: 4)
-                    Sparkline(values: (bars?.bars.suffix(60).map(\.close)) ?? [], baseline: bars?.bars.first?.open)
-                        .frame(width: 60, height: 24)
-                    Text(ind.map { Fmt.price($0.price) } ?? "—")
+                    InlineSparklineView(points: store.sparkline(symbol)?.points ?? (bars?.bars.suffix(60).map(\.close)) ?? [])
+                        .frame(width: 56, height: 22)
+                        .accessibilityIdentifier("alena.watchlist.sparkline.\(symbol)")
+                    Text(Fmt.price(price))
                         .font(.system(size: 17, weight: .semibold, design: .monospaced).monospacedDigit())
                         .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.7)
-                        .priceTickFlash(ind?.price, enabled: session.isTrading)
+                        .priceTickFlash(price, enabled: session.isTrading)
                         .frame(minWidth: 64, alignment: .trailing)
                 }
                 .contentShape(Rectangle())
@@ -204,11 +211,10 @@ struct WatchlistRow: View {
         }
         .frame(minHeight: 52)
         .contextMenu { Button(action: onDetail) { Label("Open \(symbol) details", systemImage: "info.circle") } }
-        .task(id: symbol) { if bars == nil { _ = await store.loadMarketBars(symbol: symbol, range: .oneDay) } }
     }
 
     private func changePill(_ ind: MarketIndicators?) -> some View {
-        let pct = ind?.dayChangePct, dollars = ind?.dayChange
+        let pct = ind?.dayChangePct ?? store.sparkline(symbol)?.changePct, dollars = ind?.dayChange
         let v = showDollar ? dollars : pct
         let c = v.map(pnlColor) ?? Alena.textDim
         return Button { showDollar.toggle() } label: {
@@ -306,6 +312,7 @@ struct RecentHistorySection: View {
 }
 
 struct HistoryRow: View {
+    @EnvironmentObject private var store: MissionControlStore
     let entry: TickerHistoryEntry
     var body: some View {
         let e = entry
@@ -315,6 +322,9 @@ struct HistoryRow: View {
                 Badge(text: e.assetClass.label, color: assetColor(e.assetClass))
                 Badge(text: e.eventType, color: e.eventType == "traded" ? Alena.green : Alena.textMuted)
                 Spacer(minLength: 4)
+                InlineSparklineView(points: store.sparkline(e.symbol)?.points ?? [])
+                    .frame(width: 44, height: 18)
+                    .accessibilityIdentifier("alena.history.sparkline.\(e.id)")
                 if let p = e.price {
                     Text(e.assetClass == .crypto ? Fmt.currency(p, signed: false) : Fmt.price(p))
                         .font(.system(.subheadline, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)

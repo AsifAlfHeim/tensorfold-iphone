@@ -23,6 +23,14 @@ export function sessionBands(bars: { session?: string }[]) {
     if (last && last.session === s && last.to === i - 1) last.to = i; else out.push({ session: s in SESS ? s : "regular", from: i, to: i }); });
   return out;
 }
+/** Sessions present in `bars`, in chronological first-seen order, for the compact legend. */
+export const sessionsPresent = (bars: { session?: string }[]) => [...new Set(bars.map((b) => (b.session && b.session in SESS ? b.session : "regular")))] as (keyof typeof SESS)[];
+function SessionLegend({ bars }: { bars: { session?: string }[] }) {
+  const ss = sessionsPresent(bars);
+  if (ss.length < 2 && ss[0] === "regular") return null;
+  return <div className="mc-legend" aria-label="Session shading legend">{ss.map((k) => { const [lab, col] = SESS[k];
+    return <span key={k}><i style={{ background: col || "var(--line)" }} />{lab}</span>; })}<span className="dim">ET</span></div>;
+}
 /** Index of the first bar at/after 3:20 PM ET on its session day, when present among intraday bars. */
 export function flatIndex(bars: { ts: string }[]) {
   const et = (ts: string) => { const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date(ts));
@@ -189,6 +197,7 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest }:
       {err && !bars.length ? <div className="banner">{err}</div>
         : loading && !bars.length ? <div className="banner">Loading {symbol} chart…</div>
         : !bars.length || !geo ? <div className="banner">{replayDate ? `No matching 5m bars for ${symbol} on ${replayDate}.` : `No bars for ${symbol} yet.`}</div> : (<>
+        {!daily && <SessionLegend bars={bars} />}
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label={`${symbol} price chart`}
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
           onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)} onClick={(e) => !replayDate&&pick(e.clientY)} style={{ cursor: "crosshair" }}>

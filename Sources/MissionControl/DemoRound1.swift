@@ -46,7 +46,7 @@ extension DemoMissionControlService {
     public func marketBars(symbol: String, range: ChartRange) async throws -> MarketBarsResponse {
         let sym = symbol.uppercased()
         let m = try await market()
-        let ind = m.first { $0.symbol == sym } ?? m[0]
+        let ind = m.first { $0.symbol == sym } ?? Self.referenceIndicator(sym, asOf: demoNow)
         let (n0, step) = Self.bucket(range)
         let end = demoNow
         // Round 6: 1D spans the full extended day (4:00 AM - 8:00 PM ET) so pre/post shading shows in the Simulator.

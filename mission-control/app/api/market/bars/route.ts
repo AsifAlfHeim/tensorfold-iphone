@@ -21,7 +21,14 @@ export async function GET(req: Request) {
   const allowed = date ? ["1m", "5m", "15m"] : RANGE_INTERVALS[range];
   if (interval && !allowed.includes(interval)) return bad(`interval must be ${allowed.join("|")} for ${date ? "a replay date" : `range ${range}`}`);
   await Promise.all([ensureMarketBarsSchema(), ensureMarketSchema(), ensurePositionsSchema()]);
-  return NextResponse.json(await loadBars(symbol, range, fetch, { interval, date }));
+  try {
+    return NextResponse.json(await loadBars(symbol, range, fetch, { interval, date }));
+  } catch (e) {
+    console.error("[bars] load failed", symbol, e instanceof Error ? e.message : e);
+    // Structured empty state, never a 500: the chart shows a readable banner and retries on the next refresh.
+    return NextResponse.json({ symbol, range, timeframe: interval ?? null, source: "none", fallback: null, bars: [], overlays: { orb_high: null, orb_low: null, support: [], resistance: [], position: null },
+      stats: {}, last_bar_at: null, session_date: null, is_stale: true, note: `Bars for ${symbol} are temporarily unavailable.` });
+  }
 }
 
 /** POST { symbol, timeframe?, bars:[...] } or { bars:[{ symbol, timeframe?, ... }] } */

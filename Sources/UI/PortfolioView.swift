@@ -18,13 +18,24 @@ struct PortfolioView: View {
             p.side == .long && (p.houseMoney() != nil || p.scaledOut == true || p.initialCostRecovered == true)
         }
         TabScroll(tab: .portfolio) {
+            // Round 7: user-ordered, user-hideable sections (Settings > Dashboard Sections).
+            ForEach(store.displayPreferences.visibleSections) { sec in
+                section(sec, hub: hub, equities: equities, options: options, hasExposure: hasExposure, scaleOuts: scaleOuts)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ sec: DashboardSectionID, hub: PortfolioHub, equities: [PositionMonitor], options: [OptionStrategyView],
+                         hasExposure: Bool, scaleOuts: [PositionMonitor]) -> some View {
+        switch sec {
+        case .workGlance:
             // 3-Second Work Glance hero: Balance + Open P&L + Daily Risk Remaining + 3:20 PM ET Hard-Flat countdown.
             workGlanceHero(hub: hub, equities: equities, options: options, hasExposure: hasExposure).id("workGlance")
-
+        case .liveRisk:
             // Live positions & risk bar: includes ALL open positions (options, spreads, and equities).
             liveRiskBar(equities: equities, options: options, hub: hub).id("live")
-
-            // Active options + Greeks + House-Money above historical briefs/calendar.
+        case .options:
             if !options.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionTitle(text: "Options & strategies", trailing: "\(options.count) active")
@@ -38,7 +49,7 @@ struct PortfolioView: View {
                     ForEach(options) { o in GreeksMeterView(title: o.strategyName, underlying: o.underlying, legs: o.legs, dteDays: o.dte.map(Double.init)) }
                 }.id("greeks")
             }
-
+        case .houseMoney:
             if !scaleOuts.isEmpty {
                 AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
                     ForEach(scaleOuts) { p in
@@ -50,7 +61,7 @@ struct PortfolioView: View {
                     }
                 }.id("houseMoney")
             }
-
+        case .account:
             if hub.isLive, let account = hub.account {
                 if let ladder = store.preservationLadder { RiskPreservationLadderView(state: ladder).id("ladder") }
                 AdaptiveGrid(columns: min(layout.posture.columns, 2)) {
@@ -72,12 +83,10 @@ struct PortfolioView: View {
             } else {
                 awaitingSync.id("awaiting")
             }
-
-            // Secondary tools, historical calendar, daily controls & briefs below active trading state.
-            OptionsPayoffView(positions: options).id("payoff")
-            PortfolioCalendarView().id("pnlCalendar")
-            DailyControlPanelView().id("dailyControl")
-            DailyBriefsView().id("dailyBriefs")
+        case .payoff: OptionsPayoffView(positions: options).id("payoff")
+        case .calendar: PortfolioCalendarView().id("pnlCalendar")
+        case .dailyControl: DailyControlPanelView().id("dailyControl")
+        case .briefs: DailyBriefsView().id("dailyBriefs")
         }
     }
 
@@ -114,7 +123,8 @@ struct PortfolioView: View {
                     label: "Open P&L",
                     value: alenaMoney(openPnL),
                     sub: hasExposure ? "\(equities.count) eq · \(options.count) opt" : "No open exposure",
-                    color: openPnL.map(pnlColor) ?? Alena.textDim
+                    color: openPnL.map(pnlColor) ?? Alena.textDim,
+                    tick: openPnL
                 )
                 glanceTile(
                     label: "Daily Risk Left",
@@ -173,12 +183,13 @@ struct PortfolioView: View {
         .accessibilityIdentifier("alena.portfolio.glance")
     }
 
-    private func glanceTile(label: String, value: String, sub: String, color: Color) -> some View {
+    private func glanceTile(label: String, value: String, sub: String, color: Color, tick: Double? = nil) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.caption2.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).lineLimit(1)
             Text(value)
                 .font(.system(size: 20, weight: .bold, design: .monospaced).monospacedDigit())
                 .foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.6)
+                .priceTickFlash(tick, enabled: tick != nil)
             Text(sub).font(.caption2.monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.75)
         }
         .padding(10)
@@ -623,7 +634,7 @@ struct LivePositionRow: View {
             HStack {
                 Text("Entry \(Fmt.price(p.entry))")
                 Spacer()
-                Text("Last \(p.lastIsLive ? Fmt.price(p.last) : "—")")
+                Text("Last \(p.lastIsLive ? Fmt.price(p.last) : "—")").priceTickFlash(p.lastIsLive ? p.last : nil)
             }
             .font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted)
             GeometryReader { g in

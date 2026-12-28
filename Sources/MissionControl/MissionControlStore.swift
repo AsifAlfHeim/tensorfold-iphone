@@ -82,6 +82,15 @@ public final class MissionControlStore: ObservableObject {
     @Published public private(set) var tickerHistory: [TickerHistoryEntry] = []
     @Published public private(set) var optionsChains: [String: OptionsChainResponse] = [:]
     private var latestExpiry: [String: String] = [:]
+    /// Round 7: batched sparklines keyed by base symbol (never fetched per row).
+    @Published public private(set) var sparklines: [String: SparklinePointSet] = [:]
+    @Published public private(set) var sparklineRequests = 0
+    /// Round 7: density, dashboard section order/visibility and trade chimes (persisted in UserDefaults).
+    @Published public var displayPreferences: AlenaDisplayPreferences = .default {
+        didSet { displayPreferences.save(defaults) }
+    }
+    @Published public private(set) var lastTradeTransitions: [TradeTransition] = []
+    private var chimeEngine = TradeChimeEngine()
     /// Optional Lock Screen / Dynamic Island Live Activity. Strictly OFF by default.
     @Published public var liveActivityEnabled: Bool = false {
         didSet { defaults.set(liveActivityEnabled, forKey: LiveActivityPreference.key) }
@@ -132,6 +141,7 @@ public final class MissionControlStore: ObservableObject {
         }
         self.deviceLabel = defaults.string(forKey: Self.deviceLabelKey)
         self.liveActivityEnabled = LiveActivityPreference.isEnabled(defaults)
+        self.displayPreferences = AlenaDisplayPreferences.load(defaults)
     }
 
     private nonisolated static let sharedDemoService = DemoMissionControlService()
@@ -167,6 +177,7 @@ public final class MissionControlStore: ObservableObject {
         briefs = .empty; dailyControl = .defaultToday; tickerDetails = [:]; controlError = nil; isUpdatingControl = false
         portfolioCalendar = .empty; catalystCalendar = .empty; marketInternals = .empty; priceAlerts = []; priceAlertError = nil
         analyticsBreakdown = .empty; newsAccuracy = .empty; feedback = []; feedbackUnreadCount = 0; feedbackError = nil; optionsChains = [:]; latestExpiry = [:]
+        sparklines = [:]; chimeEngine = TradeChimeEngine(); lastTradeTransitions = []
     }
 
     /// Runs a Round 1 fetch; ignores CancellationError / URLError.cancelled and stale generations.
@@ -236,6 +247,7 @@ public final class MissionControlStore: ObservableObject {
             let w = await wl
             guard gen == generation, !Task.isCancelled else { return }
             snapshot = snap
+            observeTrades(snap.positions)
             portfolio = p
             if let w { applyWatchlist(w) }
             lastError = nil
@@ -445,6 +457,56 @@ public final class MissionControlStore: ObservableObject {
             if gen == generation { priceAlerts = previous; priceAlertError = error.localizedDescription }
             return false
         }
+    }
+
+    // MARK: Round 7: sparklines, live quotes for any ticker, trade chimes
+
+    /// One batched `/api/market/sparklines` call for every unique base symbol. Non-fatal: on error or an empty answer it
+    /// falls back to already-loaded 1D bars, so rows render a sparkline (or a flat line) and never an error.
+    @discardableResult
+    public func loadSparklines(for symbols: [String]) async -> Bool {
+        let syms = SparklinesResponse.batchSymbols(symbols)
+        guard !syms.isEmpty else { return false }
+        sparklineRequests += 1
+        let gen = generation
+        let got = try? await makeService(settings, apiKey).fetchSparklines(symbols: syms)
+        guard gen == generation, !Task.isCancelled else { return false }
+        var merged = sparklines
+        for s in syms {
+            if let set = got?[s], set.points.count >= 2 { merged[s] = set; continue }
+            if let bars = marketBars[Self.barsKey(s, .oneDay)], bars.bars.count >= 2 {
+                merged[s] = SparklinePointSet(symbol: s, points: bars.bars.suffix(60).map(\.close))
+            }
+        }
+        sparklines = merged
+        return got.map { !$0.isEmpty } ?? false
+    }
+    public func sparkline(_ symbol: String) -> SparklinePointSet? { sparklines[SymbolSearchEngine.baseSymbol(symbol)] }
+
+    /// Best available live price for any ticker: market feed, then latest 1D bar, then last sparkline point.
+    public func quotePrice(_ symbol: String) -> Double? {
+        let s = symbol.uppercased()
+        if let p = livePrice(s) { return p }
+        if let c = marketBars[Self.barsKey(s, .oneDay)]?.bars.last?.close { return c }
+        return sparklines[s]?.points.last
+    }
+
+    /// Timestamp of the newest quote (feed `asOf`, else the last successful refresh) for the session pulse.
+    public var lastQuoteAt: Date? {
+        let feed = snapshot.indicators.map(\.asOf).max()
+        switch (feed, lastSuccessAt) {
+        case let (f?, l?): return max(f, l)
+        case let (f?, nil): return f
+        default: return lastSuccessAt
+        }
+    }
+
+    private func observeTrades(_ positions: [PositionMonitor]) {
+        var q: [String: Double] = [:]
+        for p in positions { q[p.id, default: 0] += abs(p.quantity) }
+        let t = chimeEngine.observe(q)
+        lastTradeTransitions = t
+        if displayPreferences.tradeChimesEnabled, let first = t.first { TradeChimeEngine.play(first) }
     }
 
     /// Like fetchExtra but never touches chartError (older servers 404 these endpoints).

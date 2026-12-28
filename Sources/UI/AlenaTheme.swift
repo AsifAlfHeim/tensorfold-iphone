@@ -79,9 +79,10 @@ enum Alena {
 
 struct CardModifier: ViewModifier {
     var tint: Color? = nil
+    @Environment(\.alenaDensity) private var density
     func body(content: Content) -> some View {
         content
-            .padding(14)
+            .padding(CGFloat(density.cardPadding))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Alena.radius, style: .continuous).fill(Alena.card))
             .overlay(RoundedRectangle(cornerRadius: Alena.radius, style: .continuous)
@@ -336,7 +337,13 @@ struct AdaptiveGrid<Content: View>: View {
 
 /// Live viewport width of the enclosing TabScroll, so nested rows can size to it instead of expanding the stack.
 private struct ViewportWidthKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+private struct DensityKey: EnvironmentKey { static let defaultValue: AlenaDensity = .spacious }
 extension EnvironmentValues {
+    /// Round 7: Compact vs. Spacious density, injected by RootView from `store.displayPreferences`.
+    var alenaDensity: AlenaDensity {
+        get { self[DensityKey.self] }
+        set { self[DensityKey.self] = newValue }
+    }
     var alenaViewportWidth: CGFloat {
         get { self[ViewportWidthKey.self] }
         set { self[ViewportWidthKey.self] = newValue }
@@ -362,7 +369,7 @@ struct TabScroll<Content: View>: View {
             let maxColumn: CGFloat = layout.posture == .portrait ? 900 : .infinity
             let column = max(0, min(viewport, maxColumn) - inset * 2)
             ScrollView(.vertical) {
-                VStack(spacing: 12) {
+                VStack(spacing: CGFloat(store.displayPreferences.density.sectionSpacing)) {
                     StatusBanner().id("status")
                     content()
                 }
@@ -522,6 +529,11 @@ final class UIState: ObservableObject {
     @Published var watchlistAdding = false
     @Published var watchlistNewTicker = ""
     @Published var historyFilter: HistoryFilter = .all
+    /// Round 7: Ambient desk + Quick Search + Payoff Lab preview.
+    @Published var showAmbient = false
+    @Published var showQuickSearch = false
+    @Published var quickSearchText = ""
+    @Published var payoffPreviewSymbol: String?
     @Published var endpointDraft: String?
     @Published var apiKeyDraft: String?
     @Published private(set) var toastText: String?
@@ -623,18 +635,27 @@ struct ToastOverlay: View {
 
 // MARK: - Round 6 "feels live" polish
 
-/// Subtle 350ms green/red background flash when a live price ticks up/down.
+/// Round 7: crisp 300ms green/red flash when a live price ticks up/down (Portfolio, Watchlist, Market, Ambient).
 struct PriceTickFlash: ViewModifier {
+    static let duration: Double = 0.30
     let value: Double?
     var enabled = true
     @State private var flash: Color = .clear
+    @State private var token = 0
     func body(content: Content) -> some View {
         content
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(flash).padding(-3))
             .onChange(of: value) { old, new in
                 guard enabled, let o = old, let n = new, o != n else { return }
-                flash = (n > o ? Alena.green : Alena.red).opacity(0.28)
-                withAnimation(.easeOut(duration: 0.35)) { flash = .clear }
+                token &+= 1
+                let mine = token
+                // Snap on (no fade-in), then a single 300ms ease-out back to clear; a newer tick supersedes.
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { flash = (n > o ? Alena.green : Alena.red).opacity(0.32) }
+                DispatchQueue.main.async {
+                    guard mine == token else { return }
+                    withAnimation(.easeOut(duration: Self.duration)) { flash = .clear }
+                }
             }
     }
 }
@@ -643,23 +664,30 @@ extension View {
     func priceTickFlash(_ value: Double?, enabled: Bool = true) -> some View { modifier(PriceTickFlash(value: value, enabled: enabled)) }
 }
 
-/// LIVE / EXTENDED / OVERNIGHT / CLOSED, recomputed every 30s from the ET clock. Amber dot when on demo data.
+/// Round 7 session pulse: `● LIVE · Xs ago` / `EXTENDED · Xs ago` / `OVERNIGHT · Xs ago` / `CLOSED`, ticking every
+/// second from the store's newest quote timestamp. `compact` (Duo closed) drops the "ago" suffix so it never clips.
 struct SessionPill: View {
     var isDemo = false
+    var lastUpdate: Date? = nil
+    var compact = false
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let s = MarketSession.at(ctx.date)
             let c: Color = s == .regular ? Alena.green : (s == .closed ? Alena.textDim : (s == .overnight ? Alena.violet : Alena.amber))
+            let full = QuoteFreshness.label(session: s, lastUpdate: lastUpdate, now: ctx.date)
+            let text = compact ? full.replacingOccurrences(of: " ago", with: "").replacingOccurrences(of: "● ", with: "") : full.replacingOccurrences(of: "● ", with: "")
+            let pulse = s.isTrading && Int(ctx.date.timeIntervalSince1970) % 2 == 0
             HStack(spacing: 5) {
                 Circle().fill(c).frame(width: 6, height: 6)
-                Text(s.pillLabel).font(.system(size: 11, weight: .bold, design: .rounded)).tracking(0.6).foregroundStyle(c)
+                    .opacity(pulse ? 1 : 0.35).animation(.easeInOut(duration: 0.5), value: pulse)
+                Text(text).font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit()).tracking(0.4).foregroundStyle(c)
                     .lineLimit(1).fixedSize()
                 if isDemo { Circle().fill(Alena.amber).frame(width: 6, height: 6).accessibilityLabel("Demo data") }
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Capsule().fill(c.opacity(0.16)))
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Session \(s.pillLabel)\(isDemo ? ", demo data" : "")")
+            .accessibilityLabel("Session \(full)\(isDemo ? ", demo data" : "")")
             .accessibilityIdentifier("alena.header.session")
         }
     }

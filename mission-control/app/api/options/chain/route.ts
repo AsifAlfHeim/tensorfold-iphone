@@ -28,6 +28,6 @@ export async function GET(req: Request) {
   try {
     return NextResponse.json(await loadOptionsChain(symbol, e, { spot, iv: defaultIv(vix) }));
   } catch {
-    return NextResponse.json(unavailableChain(symbol, e, { code: "internal", message: "Chain temporarily unavailable", retryable: true }, { underlying_price: spot }));
+    return NextResponse.json({ ...unavailableChain(symbol, e, { code: "internal", message: "Chain temporarily unavailable", retryable: true }, { underlying_price: spot }), note: "Options chain temporarily unavailable. Retrying shortly." });
   }
 }

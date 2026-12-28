@@ -25,6 +25,9 @@ struct MarketChartView: View {
     @State private var overlays: Set<ChartOverlay> = [.vwap, .ema9, .orb, .position]
     @State private var showSubPane = true
     @State private var scrubbed: MarketBar?
+    /// Round 7: true once a load for the current symbol/range has failed (shows Retry instead of an endless spinner).
+    @State private var loadFailed = false
+    @State private var haptics = HapticScrubController()
     @State private var showMarkers = true
     @State private var selectedMarker: TradeReplayMarker?
     /// Explicit replay markers (e.g. a calendar day drill-down); nil = derive from portfolio trades.
@@ -59,7 +62,8 @@ struct MarketChartView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.market.chart")
         .task(id: "\(symbol)|\(range.rawValue)|\(store.isDemo)|\(store.lastSuccessAt?.timeIntervalSince1970 ?? 0)") {
-            await store.loadMarketBars(symbol: symbol, range: range)
+            let ok = await store.loadMarketBars(symbol: symbol, range: range)
+            loadFailed = !ok && data == nil
         }
     }
 
@@ -162,14 +166,52 @@ struct MarketChartView: View {
             #if canImport(Charts)
             VStack(spacing: 4) {
                 priceChart(d).frame(height: compact ? 170 : 230)
+                if !d.sessionBands.isEmpty { sessionLegend(d) }
                 if showSubPane { subPane(d).padding(.top, 6) }
             }
             #else
             Text("Charts unavailable").foregroundStyle(Alena.textDim)
             #endif
+        } else if loadFailed {
+            VStack(spacing: 8) {
+                Image(systemName: "chart.line.downtrend.xyaxis").font(.title2).foregroundStyle(Alena.textDim)
+                Text("\(symbol.uppercased()) chart unavailable right now").font(.footnote.weight(.semibold)).foregroundStyle(Alena.textMuted)
+                    .lineLimit(2).multilineTextAlignment(.center)
+                Button {
+                    loadFailed = false
+                    Task { let ok = await store.loadMarketBars(symbol: symbol, range: range); loadFailed = !ok && data == nil }
+                } label: {
+                    Text("Retry").font(.subheadline.weight(.bold)).foregroundStyle(.black)
+                        .padding(.horizontal, 16).frame(minHeight: 36).background(Capsule().fill(Alena.cyan))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("alena.market.chart.retry")
+            }
+            .frame(maxWidth: .infinity, minHeight: compact ? 170 : 230)
         } else {
             ZStack { ProgressView().tint(Alena.cyan) }.frame(maxWidth: .infinity, minHeight: compact ? 170 : 230)
         }
+    }
+
+    /// Compact PRE · RTH · AH · OVN swatch legend; wraps via flow layout so it never overflows 466pt Duo closed.
+    private func sessionLegend(_ d: MarketBarsResponse) -> some View {
+        let present = Set(d.bars.map(\.resolvedSession))
+        let items: [(String, MarketSession)] = [("PRE", .pre), ("RTH", .regular), ("AH", .post), ("OVN", .overnight)]
+        return AlenaFlowLayout(spacing: 10) {
+            ForEach(items.filter { present.contains($0.1) }, id: \.0) { label, s in
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2).fill(s == .regular ? Alena.hairline : Self.sessionColor(s).opacity(0.35))
+                        .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(s == .regular ? Alena.textDim : Self.sessionColor(s), lineWidth: 0.5))
+                        .frame(width: 10, height: 8)
+                    Text(label).font(.system(size: 9, weight: .heavy, design: .rounded)).tracking(0.6)
+                        .foregroundStyle(s == .regular ? Alena.textMuted : Self.sessionColor(s)).lineLimit(1).fixedSize()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Session legend")
+        .accessibilityIdentifier("alena.market.chart.legend")
     }
 
     #if canImport(Charts)
@@ -374,10 +416,14 @@ struct MarketChartView: View {
                         guard abs(v.translation.width) >= abs(v.translation.height) else { return }
                         if let frame = proxy.plotFrame {
                             let origin = geo[frame].origin
-                            if let date: Date = proxy.value(atX: v.location.x - origin.x) { scrubbed = d.bar(nearest: date) }
+                            if let date: Date = proxy.value(atX: v.location.x - origin.x) {
+                                let b = d.bar(nearest: date)
+                                scrubbed = b
+                                if let b { haptics.tick(b.ts) }   // Round 7: rate-limited (45ms) selection tick
+                            }
                         }
                     }
-                    .onEnded { _ in scrubbed = nil })
+                    .onEnded { _ in scrubbed = nil; haptics.end() })
         }
     }
     #endif
@@ -396,7 +442,7 @@ struct MarketChartView: View {
         }()
         return HStack(spacing: 6) {
             ForEach(ChartRange.allCases) { r in
-                Button { range = r; scrubbed = nil } label: {
+                Button { range = r; scrubbed = nil; loadFailed = false } label: {
                     Text(r.label).font(.subheadline.weight(.bold)).frame(minWidth: 44, minHeight: 36)
                         .foregroundStyle(range == r ? Color.black : Alena.textMuted)
                         .background(Capsule().fill(range == r ? activeColor : Color.clear))

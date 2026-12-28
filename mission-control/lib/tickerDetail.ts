@@ -4,6 +4,7 @@ import { isObj, num, str } from "./http";
 import { confidenceFraction, parseKeyLevels, parseMacd } from "./marketFields";
 import { lastCloses, withUnderlyingPrices } from "./underlyingPrice";
 import { isOptionPosition, mergePositions, normalizeOpenPosition, normalizePositionRow, underlyingOf } from "./options";
+import { currentSession, fetchLiveQuote, type LiveQuote } from "./marketBars";
 import { isVixStrategy } from "./queries";
 import { tradeStats } from "./scorecard";
 import { isCoreSymbol, normalizeTicker } from "./watchlist";
@@ -87,7 +88,15 @@ export function buildPositions(symbol: string, monitors: Row[], openPositions: u
   });
 }
 
-export async function loadTickerDetail(symbol: string) {
+/** Snapshot-shaped object from a live Yahoo quote, for symbols the watcher has not snapshotted yet. Indicators stay null. */
+export function snapshotFromQuote(q: LiveQuote): NonNullable<ReturnType<typeof toSnapshot>> {
+  return { symbol: q.symbol, price: q.price, open: q.open, prev_close: q.prev_close, day_change: q.day_change, day_change_pct: q.day_change_pct,
+    day_high: q.day_high, day_low: q.day_low, volume: q.volume, rvol: null, atr: null, rsi_14: null, macd: null, macd_signal: null, macd_hist: null,
+    trend_strength: null, vwap: null, ema9: null, ema20: null, orb_high: null, orb_low: null, support: [], resistance: [], key_levels: null, regime: null,
+    updated_at: q.quote_as_of, quote_as_of: q.quote_as_of };
+}
+
+export async function loadTickerDetail(symbol: string, fetcher: typeof fetch = fetch) {
   await Promise.all([ensureMarketSchema(), ensureMarketBarsSchema(), ensureWatchlistSchema(), ensurePositionsSchema(), ensureShadowClean()]);
   const db = sql();
   const like = `%${symbol}%`;
@@ -103,11 +112,17 @@ export async function loadTickerDetail(symbol: string) {
   ])) as Row[][];
   const meta = parseJson(pf?.[0]?.meta);
   const open = isObj(meta) && Array.isArray(meta.open_positions) ? meta.open_positions : [];
-  const core = isCoreSymbol(symbol), snapshot = toSnapshot(snaps?.[0]);
-  const close = snapshot?.price ? null : (await lastCloses([symbol])).get(symbol) ?? null;
+  const core = isCoreSymbol(symbol), dbSnap = toSnapshot(snaps?.[0]);
+  // Custom tickers (NVDA, BTC-USD, BRK.B…) often have no snapshot yet: fill in a live Yahoo quote instead of nulls.
+  const live = dbSnap?.price ? null : await fetchLiveQuote(symbol, fetcher);
+  const snapshot = live ? { ...snapshotFromQuote(live), ...Object.fromEntries(Object.entries(dbSnap ?? {}).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length))) } as NonNullable<typeof dbSnap> : dbSnap;
+  const close = snapshot?.price ? null : await lastCloses([symbol]).then((m) => m.get(symbol) ?? null).catch(() => null);
   return {
     symbol, in_watchlist: core || (wl ?? []).length > 0, is_core: core,
     snapshot,
+    quote: snapshot?.price ? { price: snapshot.price, prev_close: snapshot.prev_close, day_change: snapshot.day_change, day_change_pct: snapshot.day_change_pct,
+      day_high: snapshot.day_high, day_low: snapshot.day_low, as_of: snapshot.quote_as_of ?? snapshot.updated_at, source: live ? "yahoo" : "snapshot" } : null,
+    session: live?.session ?? currentSession(),
     /** Latest stored bar close, only when the snapshot has no price. Label it "Last close", not live. */
     last_close: close,
     news: (news ?? []).map((r) => toNews(r, symbol)),

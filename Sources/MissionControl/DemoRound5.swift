@@ -48,7 +48,7 @@ extension DemoMissionControlService {
     /// Deterministic Black-Scholes chain around a fixed spot so strikes, Greeks and spreads are realistic.
     static func demoChain(symbol: String, expiry: String?, now: Date) -> OptionsChainResponse {
         let sym = symbol.uppercased()
-        let spot: Double = ["SPY": 612.40, "QQQ": 538.60, "NVDA": 188.20, "TSLA": 412.50][sym] ?? 100
+        let spot: Double = ["SPY": 612.40, "QQQ": 538.60, "NVDA": 188.20, "TSLA": 412.50][sym] ?? ReferenceQuotes.price(sym)
         let step: Double = spot > 300 ? 5 : (spot > 100 ? 2.5 : 1)
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
         f.timeZone = TimeZone(identifier: "America/New_York")

@@ -69,7 +69,13 @@ export const INTERVAL_MS: Record<string, number> = { "1m": 60_000, "5m": 300_000
 const YAHOO: Record<Range, { range: string; interval: string }> = {
   "1d": { range: "1d", interval: "5m" }, "5d": { range: "5d", interval: "15m" }, "1m": { range: "1mo", interval: "1d" },
 };
-export const yahooSymbol = (s: string) => (s.toUpperCase() === "VIX" ? "^VIX" : s.toUpperCase());
+/** Dashboard ticker -> Yahoo symbol: VIX -> ^VIX, share classes BRK.B -> BRK-B; crypto pairs (BTC-USD) and ^indices pass through. */
+export function yahooSymbol(s: string) {
+  const u = s.trim().toUpperCase();
+  if (u === "VIX") return "^VIX";
+  if (u.startsWith("^")) return u;
+  return /^[A-Z]{1,5}\.[A-Z]{1,2}$/.test(u) ? u.replace(".", "-") : u;
+}
 export const yahooUrl = (symbol: string, range: Range, interval: string = YAHOO[range].interval, date?: string | null) =>
   yahooBaseUrl(symbol, range, interval, date) + (date || range === "1d" || range === "5d" ? "&includePrePost=true" : "");
 const yahooBaseUrl = (symbol: string, range: Range, interval: string, date?: string | null) =>
@@ -166,6 +172,50 @@ export async function fetchYahooBars(symbol: string, range: Range, fetcher: type
   });
   if (!res.ok) throw new Error(`yahoo ${res.status}`);
   return withIndicators(parseYahoo(await res.json()), interval);
+}
+
+/** Yahoo bars with fallbacks for empty windows (weekends, holidays, thin custom tickers): requested range -> 5d (last session) -> 1mo daily.
+ *  Returns the first non-empty series plus which attempt served it. Throws only when every attempt failed. */
+export async function fetchYahooBarsWithFallback(symbol: string, range: Range, fetcher: typeof fetch = fetch, interval: string = RANGE_TIMEFRAME[range], date?: string | null): Promise<{ bars: Bar[]; fallback: string | null; interval: string }> {
+  const attempts: [Range, string, string | null][] = [[range, interval, null]];
+  if (!date && range === "1d") attempts.push(["5d", interval === "1m" ? "5m" : interval === "15m" ? "15m" : "5m", "5d"]);
+  if (!date && range !== "1m") attempts.push(["1m", "1d", "1mo-daily"]);
+  let lastErr: unknown = null, anyOk = false;
+  for (const [rg, iv, tag] of attempts) {
+    try {
+      let bars = await fetchYahooBars(symbol, rg, fetcher, iv, date);
+      anyOk = true;
+      if (!bars.length) continue;
+      if (tag === "5d" && range === "1d") { const lastDay = etClock(new Date(bars.at(-1)!.ts)).date; bars = bars.filter((b) => etClock(new Date(b.ts)).date === lastDay); }
+      return { bars, fallback: tag, interval: iv };
+    } catch (e) { lastErr = e; }
+  }
+  if (!anyOk && lastErr) throw lastErr;
+  return { bars: [], fallback: null, interval };
+}
+
+export type LiveQuote = { symbol: string; price: number | null; prev_close: number | null; day_change: number | null; day_change_pct: number | null;
+  day_high: number | null; day_low: number | null; open: number | null; volume: number | null; currency: string | null; quote_as_of: string | null; session: MarketSession; source: "yahoo" };
+/** Live quote from Yahoo v8 chart meta (+ regular-session bars for high/low). Never throws: returns null on any failure. */
+export async function fetchLiveQuote(symbol: string, fetcher: typeof fetch = fetch, now = new Date()): Promise<LiveQuote | null> {
+  try {
+    const res = await fetcher(yahooUrl(symbol, "1d", "5m"), { headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" }, cache: "no-store" });
+    if (!res.ok) return null;
+    const j = await res.json();
+    const meta = (j as any)?.chart?.result?.[0]?.meta ?? {};
+    const bars = tagSessions(parseYahoo(j), "5m");
+    const reg = bars.filter((b) => b.session === "regular");
+    const price = f(meta.regularMarketPrice) ?? bars.at(-1)?.close ?? null;
+    const prev = f(meta.chartPreviousClose) ?? f(meta.previousClose);
+    if (price === null || price <= 0) return null;
+    const hi = f(meta.regularMarketDayHigh) ?? (reg.length ? Math.max(...reg.map((b) => b.high)) : bars.length ? Math.max(...bars.map((b) => b.high)) : null);
+    const lo = f(meta.regularMarketDayLow) ?? (reg.length ? Math.min(...reg.map((b) => b.low)) : bars.length ? Math.min(...bars.map((b) => b.low)) : null);
+    const change = prev ? r(price - prev) : null;
+    const t = f(meta.regularMarketTime);
+    return { symbol: symbol.toUpperCase(), price: r(price), prev_close: prev, day_change: change, day_change_pct: change !== null && prev ? r((change / prev) * 100, 2) : null,
+      day_high: hi, day_low: lo, open: (reg[0] ?? bars[0])?.open ?? null, volume: f(meta.regularMarketVolume), currency: typeof meta.currency === "string" ? meta.currency : null,
+      quote_as_of: t ? new Date(t * 1000).toISOString() : bars.at(-1)?.ts ?? null, session: /-USD$/.test(symbol.toUpperCase()) ? "regular" : currentSession(now), source: "yahoo" };
+  } catch { return null; }
 }
 
 /** Validates an ingest bar. Returns error string on failure. */
@@ -279,7 +329,7 @@ export async function loadBars(symbol: string, range: Range, fetcher: typeof fet
   const until = new Date(date ? etInstant(addDays(date, 1), 0) : now.getTime() + 86400_000).toISOString();
   const rows = ((await db`SELECT * FROM market_bars WHERE symbol = ${symbol} AND timeframe = ${timeframe} AND ts >= ${since} AND ts < ${until} ORDER BY ts ASC`) ?? []) as Record<string, unknown>[];
   let bars = rows.map((row) => toBar(row, timeframe));
-  let source = "neon";
+  let source = "neon", fallback: string | null = null;
   const day = (b: Bar) => etClock(new Date(b.ts)).date;
   // Neon often stores regular-hours bars only. Refresh from Yahoo (includePrePost) when the latest
   // intraday day has no pre/post/overnight bars, even if the regular tape is still fresh.
@@ -287,13 +337,16 @@ export async function loadBars(symbol: string, range: Range, fetcher: typeof fet
   const missingExtended = timeframe !== "1d" && latestDay !== null && !bars.some((b) => day(b) === latestDay && (b.session ?? "regular") !== "regular");
   if (date ? !bars.some((b) => day(b) === date) : (barFreshness(bars, timeframe, now).is_stale || missingExtended)) {
     try {
-      const fresh = await fetchYahooBars(symbol, range, fetcher, timeframe, date);
+      const got = await fetchYahooBarsWithFallback(symbol, range, fetcher, timeframe, date);
+      // A daily fallback cannot be merged into an intraday series; only use it when nothing else exists.
+      const fresh = got.interval === timeframe ? got.bars : bars.length ? [] : got.bars;
+      if (got.fallback && fresh.length) fallback = got.fallback;
       if (fresh.length) {
         const byTs = new Map(bars.map((b) => [b.ts, b]));
         for (const b of fresh) byTs.set(b.ts, { ...b, vwap: b.vwap ?? byTs.get(b.ts)?.vwap ?? null });
         // Recompute over the merged series so EMAs and RSI are continuous across the seam.
         bars = bars.length ? withIndicators([...byTs.values()], timeframe) : fresh;
-        await upsertBars(fresh.map((b) => ({ ...b, symbol, timeframe }))).catch(() => 0);
+        if (!fallback || fallback === "5d") await upsertBars(fresh.map((b) => ({ ...b, symbol, timeframe }))).catch(() => 0);
       }
       if (fresh.length || !bars.length) source = "yahoo";
     } catch (e) {
@@ -308,7 +361,7 @@ export async function loadBars(symbol: string, range: Range, fetcher: typeof fet
   else if (range !== "1m") { const keep = new Set(days.slice(range === "1d" ? -1 : -5)); bars = all.filter((b) => keep.has(day(b))); }
   else { const from = etClock(new Date(now.getTime() - 31 * 86400_000)).date; bars = all.filter((b) => day(b) >= from); }
   const ext = { currentSession: currentSession(now), extendedHours: extendedHoursSummary(bars, timeframe) };
-  const base = { symbol, range, timeframe, source, ...freshness, ...ext };
+  const base = { symbol, range, timeframe, source, fallback, ...freshness, ...ext };
   // Day stats (change, high/low, prior close) stay on regular-session bars so extended prints don't skew them.
   const reg = (xs: Bar[]) => (timeframe === "1d" ? xs : xs.filter((b) => (b.session ?? barSession(b.ts, timeframe)) === "regular"));
   if (date) {

@@ -85,6 +85,10 @@ final class AlenaUITests: XCTestCase {
             let a = app.alerts.firstMatch
             (a.buttons["OK"].exists ? a.buttons["OK"] : a.buttons.firstMatch).tap()
         }
+        for id in ["alena.ambient.close", "alena.quickSearch.done"] {
+            let b = app.buttons[id].firstMatch
+            if b.exists && b.isHittable { b.tap() }
+        }
         let confluenceDone = app.buttons["alena.confluence.done"].firstMatch
         if confluenceDone.exists {
             confluenceDone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -364,7 +368,7 @@ final class AlenaUITests: XCTestCase {
     func testTabAndButtonSweep() throws {
         let refresh = NSPredicate(format: "identifier CONTAINS[c] 'refresh' OR label CONTAINS[c] 'Refresh'")
         let actions = NSPredicate(format: """
-            identifier BEGINSWITH 'alena.' AND NOT identifier BEGINSWITH 'alena.tab.' AND NOT identifier BEGINSWITH 'alena.optionsChain.' AND NOT identifier BEGINSWITH 'alena.confluence.' AND NOT identifier BEGINSWITH 'alena.feedback.' AND NOT identifier BEGINSWITH 'alena.button.settings' \
+            identifier BEGINSWITH 'alena.' AND NOT identifier BEGINSWITH 'alena.tab.' AND NOT identifier BEGINSWITH 'alena.optionsChain.' AND NOT identifier BEGINSWITH 'alena.confluence.' AND NOT identifier BEGINSWITH 'alena.feedback.' AND NOT identifier BEGINSWITH 'alena.button.settings' AND NOT identifier BEGINSWITH 'alena.ambient.' AND NOT identifier BEGINSWITH 'alena.quickSearch.' \
             OR label CONTAINS[c] 'Copy' OR label CONTAINS[c] 'Export' OR label CONTAINS[c] 'Filter' \
             OR label CONTAINS[c] 'All' OR label CONTAINS[c] 'Markdown' OR label CONTAINS[c] 'JSON'
             """)
@@ -735,6 +739,14 @@ final class AlenaUITests: XCTestCase {
             XCTAssertFalse(title.label.contains("…") || title.label.contains("..."), "Header title truncated on \(t.label)")
             XCTAssertGreaterThanOrEqual(title.frame.minX, win.minX - 0.5, "Header title clipped on left on \(t.label): \(title.frame)")
             XCTAssertLessThanOrEqual(title.frame.maxX, win.maxX + 0.5, "Header title clipped on right on \(t.label): \(title.frame)")
+            // Round 7: Quick-Search pill + live freshness pulse must sit fully inside the 466pt cover.
+            for hid in ["alena.quickSearch.pill", "alena.header.session", "alena.button.settings"] {
+                let h = find(hid, timeout: 2)
+                XCTAssertTrue(h.exists, "Missing \(hid) on \(t.label)")
+                XCTAssertGreaterThanOrEqual(h.frame.minX, win.minX - 0.5, "\(hid) clipped on left on \(t.label): \(h.frame)")
+                XCTAssertLessThanOrEqual(h.frame.maxX, win.maxX + 0.5, "\(hid) clipped on right on \(t.label): \(h.frame)")
+                XCTAssertLessThanOrEqual(title.frame.maxX, h.frame.minX + 0.5, "Header title overlaps \(hid) on \(t.label)")
+            }
             let brand = find("alena.brand", timeout: 2)
             if brand.exists {
                 XCTAssertGreaterThanOrEqual(brand.frame.minX, win.minX - 0.5, "Brand clipped on left on \(t.label): \(brand.frame)")
@@ -815,6 +827,108 @@ final class AlenaUITests: XCTestCase {
         snapshot("round6-themes")
         let done = find("alena.settings.done", timeout: 3)
         if done.exists { done.tap() }
+        assertAlive()
+    }
+
+    // MARK: Round 7
+
+    private func assertInsideWindow(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let win = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(e.frame.minX, win.minX - 0.5, "\(what) clipped on left: \(e.frame)", file: file, line: line)
+        XCTAssertLessThanOrEqual(e.frame.maxX, win.maxX + 0.5, "\(what) clipped on right: \(e.frame)", file: file, line: line)
+    }
+
+    func testRound7AmbientModeOpensAndClosesCleanly() throws {
+        openTab("alena.tab.market", "Market")
+        let open = scrollTo("alena.ambient.open", maxSwipes: 3)
+        XCTAssertTrue(open.exists, "Ambient button missing on Market")
+        assertInsideWindow(open, "Ambient button")
+        open.tap()
+        let view = find("alena.ambient.view", timeout: 6)
+        XCTAssertTrue(view.exists, "Ambient Desk did not open")
+        for id in ["alena.ambient.price", "alena.ambient.openPnL", "alena.ambient.todayPnL", "alena.ambient.countdown", "alena.header.session"] {
+            let e = find(id, timeout: 4)
+            XCTAssertTrue(e.exists, "Ambient missing \(id)")
+            assertInsideWindow(e, id)
+        }
+        XCTAssertTrue(find("alena.ambient.countdown").label.contains("3:20"), "Hard-close countdown should reference 3:20 PM ET")
+        let qqq = find("alena.ambient.symbol.QQQ", timeout: 3)
+        if qqq.exists && qqq.isHittable { qqq.tap(); assertAlive() }
+        XCTAssertTrue(scrollTo("alena.market.chart", maxSwipes: 3).exists, "Ambient chart missing")
+        snapshot("round7-ambient")
+        app.swipeDown(); app.swipeDown()
+        let close = find("alena.ambient.close", timeout: 4)
+        XCTAssertTrue(close.exists && close.isHittable, "Ambient close button missing")
+        close.tap()
+        XCTAssertTrue(find("alena.ambient.view", timeout: 1).waitForNonExistence(timeout: 5), "Ambient Desk did not close")
+        XCTAssertTrue(find("alena.button.settings", timeout: 4).exists)
+        assertAlive()
+    }
+
+    func testRound7QuickSearchPillAndActions() throws {
+        let pill = find("alena.quickSearch.pill", timeout: 5)
+        XCTAssertTrue(pill.exists && pill.isHittable, "Quick-Search pill missing from header")
+        assertInsideWindow(pill, "Quick-Search pill")
+        pill.tap()
+        XCTAssertTrue(find("alena.quickSearch.sheet", timeout: 5).exists, "Quick-Search sheet did not open")
+        let field = find("alena.quickSearch.field", timeout: 3)
+        XCTAssertTrue(field.exists)
+        field.tap(); field.typeText("PLT")
+        XCTAssertTrue(find("alena.quickSearch.result.PLTR", timeout: 4).exists, "PLTR autocomplete missing")
+        let pin = find("alena.quickSearch.pin.PLTR", timeout: 3)
+        XCTAssertTrue(pin.exists); pin.tap(); assertAlive()
+        let jump = find("alena.quickSearch.jump.PLTR", timeout: 3)
+        XCTAssertTrue(jump.exists); jump.tap()
+        XCTAssertTrue(isSelected("alena.tab.market", "Market"), "Jump to Chart did not switch to Market")
+        XCTAssertTrue(find("alena.market.chip.PLTR", timeout: 6).exists, "PLTR not selectable on Market")
+        XCTAssertTrue(scrollTo("alena.market.chart", maxSwipes: 3).exists, "PLTR chart missing")
+
+        find("alena.quickSearch.pill", timeout: 3).tap()
+        let f2 = find("alena.quickSearch.field", timeout: 3)
+        f2.tap(); f2.typeText("NVDA")
+        let payoff = find("alena.quickSearch.payoff.NVDA", timeout: 4)
+        XCTAssertTrue(payoff.exists, "Payoff Lab action missing")
+        payoff.tap()
+        XCTAssertTrue(find("alena.optionsChain", timeout: 6).exists, "Payoff Lab preview did not open")
+        snapshot("round7-quicksearch-payoff")
+        dismissSheets()
+        assertAlive()
+    }
+
+    func testRound7DensityAndSectionPreferences() throws {
+        let gear = find("alena.button.settings", timeout: 5)
+        XCTAssertTrue(gear.exists); gear.tap()
+        let density = scrollTo("alena.settings.density", maxSwipes: 8)
+        XCTAssertTrue(density.exists, "Density picker missing")
+        assertInsideWindow(density, "Density picker")
+        let compact = density.buttons["Compact"]
+        if compact.exists { compact.tap() } else { app.buttons["Compact"].firstMatch.tap() }
+        assertAlive()
+        let sections = scrollTo("alena.settings.sections", maxSwipes: 6)
+        XCTAssertTrue(sections.exists, "Dashboard Sections editor missing")
+        let up = scrollTo("alena.settings.sections.up.payoff", maxSwipes: 4)
+        XCTAssertTrue(up.exists); for _ in 0..<3 where up.isHittable { up.tap() }
+        let toggle = scrollTo("alena.settings.sections.toggle.briefs", maxSwipes: 4)
+        XCTAssertTrue(toggle.exists); if toggle.isHittable { toggle.tap() }
+        assertInsideWindow(toggle, "Section toggle")
+        let chimes = scrollTo("alena.settings.tradeChimes", maxSwipes: 4)
+        XCTAssertTrue(chimes.exists, "Trade chimes toggle missing")
+        XCTAssertEqual(chimes.value as? String, "0", "Trade chimes must be OFF by default")
+        XCTAssertTrue(scrollTo("alena.settings.tradeChimes.test", maxSwipes: 2).exists, "Test Chime button missing")
+        snapshot("round7-settings-density")
+        let reset = scrollTo("alena.settings.sections.reset", maxSwipes: 0)
+        if !reset.exists { app.swipeDown(); app.swipeDown() }
+        let r = scrollTo("alena.settings.sections.reset", maxSwipes: 4)
+        if r.exists && r.isHittable { r.tap() }
+        let done = find("alena.settings.done", timeout: 3)
+        if done.exists { done.tap() }
+        openTab("alena.tab.portfolio", "Portfolio")
+        XCTAssertTrue(find("alena.button.settings", timeout: 4).exists)
+        // Back to Spacious for the remaining tests.
+        find("alena.button.settings", timeout: 3).tap()
+        let d2 = scrollTo("alena.settings.density", maxSwipes: 8)
+        if d2.buttons["Spacious"].exists { d2.buttons["Spacious"].tap() } else { app.buttons["Spacious"].firstMatch.tap() }
+        find("alena.settings.done", timeout: 3).tap()
         assertAlive()
     }
 }

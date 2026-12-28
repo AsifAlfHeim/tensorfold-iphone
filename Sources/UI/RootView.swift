@@ -55,6 +55,24 @@ struct RootView: View {
                     .environmentObject(ui).environmentObject(store).environmentObject(layout).environmentObject(theme)
                     .preferredColorScheme(.dark)
             }
+            .sheet(isPresented: $ui.showQuickSearch) {
+                QuickSearchSheetView()
+                    .environmentObject(ui).environmentObject(store).environmentObject(layout).environmentObject(theme)
+                    .presentationDetents([.large])
+                    .preferredColorScheme(.dark)
+            }
+            .sheet(item: Binding(get: { ui.payoffPreviewSymbol.map(TickerRoute.init) }, set: { ui.payoffPreviewSymbol = $0?.symbol })) { r in
+                NavigationStack { OptionsChainSandboxView(symbol: r.symbol) }
+                    .environmentObject(ui).environmentObject(store).environmentObject(layout).environmentObject(theme)
+                    .presentationDetents([.large])
+                    .preferredColorScheme(.dark)
+            }
+            .fullScreenCover(isPresented: $ui.showAmbient) {
+                AmbientDeskView()
+                    .environmentObject(ui).environmentObject(store).environmentObject(layout).environmentObject(theme)
+                    .environment(\.alenaDensity, store.displayPreferences.density)
+            }
+            .environment(\.alenaDensity, store.displayPreferences.density)
             .environmentObject(ui)
             .environmentObject(theme)
             #if canImport(ActivityKit) && os(iOS)
@@ -136,6 +154,11 @@ struct RootView: View {
                     GuideHeaderButton()
                 }
                 .padding(.bottom, 6)
+                HStack(spacing: 6) {
+                    QuickSearchPill(compact: false, height: 40)
+                    AmbientOpenButton(height: 40)
+                }
+                .padding(.bottom, 6)
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 4) {
                         ForEach(MissionControlTab.primary) { tab in
@@ -162,6 +185,8 @@ struct RootView: View {
                 ForEach(MissionControlTab.primary) { tab in
                     NavItemButton(tab: tab, selected: layout.nav.tab == tab, style: .tile) { layout.select(tab) }
                 }
+                QuickSearchPill(compact: true, height: 52)
+                AmbientOpenButton(height: 52)
                 GuideHeaderButton(height: 52)
                 RefreshButton(height: 52)
                 SettingsGearButton(height: 52)
@@ -208,16 +233,19 @@ struct NavItemButton: View {
     }
 }
 
-/// Top header for tab-bar layouts: `[Title] [Session pill] ······ [Fleet dot] [Guide] [Refresh] [⚙]`.
+/// Top header for tab-bar layouts: `[Title] [Session pill] ······ [Fleet dot] [Search] [Ambient] [Guide] [Refresh] [⚙]`.
 /// Narrow (< 420pt, Duo closed): no brand eyebrow, no guide/refresh (pull-to-refresh covers it) so the tab title
-/// never truncates; icon buttons are 36pt.
+/// never truncates; icon buttons are 36pt and the Search pill is icon-only.
 struct HeaderBar: View {
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var layout: LayoutCoordinator
     let tab: MissionControlTab
     var body: some View {
         let narrow = layout.isCompactHeader
-        HStack(spacing: 8) {
+        // Round 7: phones (< 600pt) get the icon-only Search pill and a compact freshness pulse; Ambient joins the
+        // header only when there is room (it is always on Market + Settings).
+        let roomy = layout.windowWidth >= 600
+        HStack(spacing: roomy ? 8 : 6) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(AlenaBrand.name).font(.system(size: narrow ? 10 : 11, weight: .semibold)).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
                     .accessibilityIdentifier("alena.brand")
@@ -227,9 +255,11 @@ struct HeaderBar: View {
                     .accessibilityIdentifier("alena.header.title")
             }
             .layoutPriority(2)
-            SessionPill(isDemo: store.isDemo).layoutPriority(1)
-            Spacer(minLength: 4)
+            SessionPill(isDemo: store.isDemo, lastUpdate: store.lastQuoteAt, compact: !roomy).layoutPriority(1)
+            Spacer(minLength: 2)
             FleetHealthDot()
+            QuickSearchPill(compact: !roomy, height: 36)
+            if roomy { AmbientOpenButton(height: 36) }
             if !narrow {
                 GuideHeaderButton(height: 36)
                 RefreshButton(height: 36)

@@ -18,6 +18,86 @@ struct SettingsView: View {
         Binding(get: { ui.apiKeyDraft ?? store.apiKey }, set: { ui.apiKeyDraft = $0 })
     }
 
+    // MARK: Round 7: density, dashboard sections, trade chimes
+
+    private var displaySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(text: "Density")
+            Picker("Density", selection: $store.displayPreferences.density) {
+                ForEach(AlenaDensity.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).frame(minHeight: 44)
+            .accessibilityIdentifier("alena.settings.density")
+        }.alenaCard()
+    }
+
+    private var sectionsEditor: some View {
+        let prefs = store.displayPreferences
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                SectionTitle(text: "Dashboard Sections")
+                Spacer(minLength: 4)
+                Button("Reset Layout") { store.displayPreferences.resetLayout(); ui.toast("Layout reset") }
+                    .font(.caption.weight(.semibold)).foregroundStyle(Alena.cyan).lineLimit(1).fixedSize()
+                    .frame(minHeight: 36)
+                    .accessibilityIdentifier("alena.settings.sections.reset")
+            }
+            ForEach(Array(prefs.sectionOrder.enumerated()), id: \.element) { idx, sec in
+                HStack(spacing: 6) {
+                    Toggle(isOn: Binding(get: { store.displayPreferences.isVisible(sec) },
+                                         set: { store.displayPreferences.setVisible(sec, $0) })) {
+                        Text(sec.title).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .tint(Alena.green)
+                    .accessibilityIdentifier("alena.settings.sections.toggle.\(sec.rawValue)")
+                    arrow("chevron.up", disabled: idx == 0, id: "alena.settings.sections.up.\(sec.rawValue)") {
+                        store.displayPreferences.move(sec, by: -1)
+                    }
+                    arrow("chevron.down", disabled: idx == prefs.sectionOrder.count - 1, id: "alena.settings.sections.down.\(sec.rawValue)") {
+                        store.displayPreferences.move(sec, by: 1)
+                    }
+                }
+                .frame(minHeight: 44)
+            }
+        }
+        .alenaCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("alena.settings.sections")
+    }
+
+    private func arrow(_ icon: String, disabled: Bool, id: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: icon).font(.caption.weight(.bold)).foregroundStyle(disabled ? Alena.textDim : Alena.text)
+                .frame(width: 36, height: 36)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Alena.cardRaised))
+        }
+        .buttonStyle(.plain).disabled(disabled)
+        .accessibilityIdentifier(id)
+    }
+
+    private var chimesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(text: "Trade Chimes")
+            Toggle(isOn: $store.displayPreferences.tradeChimesEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Subtle chimes on open / trim / close").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Text("Off by default. Respects the silent switch.").font(.caption).foregroundStyle(Alena.textDim)
+                }
+            }
+            .tint(Alena.green)
+            .accessibilityIdentifier("alena.settings.tradeChimes")
+            Button { TradeChimeEngine.play(.open) } label: {
+                Label("Test Chime", systemImage: "bell.badge").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    .foregroundStyle(Alena.cyan).padding(.horizontal, 12).frame(minHeight: 40)
+                    .background(Capsule().fill(Alena.cardRaised))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("alena.settings.tradeChimes.test")
+        }.alenaCard()
+    }
+
     var body: some View {
         TabScroll(tab: .settings) {
             VStack(alignment: .leading, spacing: 12) {
@@ -111,7 +191,12 @@ struct SettingsView: View {
                 .accessibilityIdentifier("alena.settings.deskDisplay")
                 .onChange(of: deskDisplay) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
                 .onAppear { UIApplication.shared.isIdleTimerDisabled = deskDisplay }
+                AmbientOpenButton(height: 44, showsLabel: true)
             }.alenaCard().id("deskDisplay")
+
+            displaySection.id("display")
+            sectionsEditor.id("sections")
+            chimesSection.id("tradeChimes")
 
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: "Live Activity")
