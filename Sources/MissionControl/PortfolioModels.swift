@@ -205,11 +205,15 @@ public struct PortfolioHub: Codable, Sendable, Equatable {
     public var openPositions: [PortfolioOpenPosition] = []
     /// Spot quotes for every open-position underlying (including tickers outside the watchlist, e.g. SOXL), keyed by uppercase symbol.
     public var underlyingQuotes: [String: Double] = [:]
+    /// Server-computed Grok bot trade P&L (`grok_bot_pnl`). nil for older servers; use `effectiveGrokBotPnL`.
+    public var grokBotPnL: GrokBotPnL? = nil
 
     public init(synced: Bool, account: PortfolioAccount? = nil, risk: PortfolioRiskMeters? = nil, trades: [PortfolioTrade] = [],
                 strategies: [PortfolioStrategy] = [], realVsShadow: RealVsShadowComparison? = nil,
-                predictionScorecard: [PredictionScoreItem] = [], openPositions: [PortfolioOpenPosition] = []) {
+                predictionScorecard: [PredictionScoreItem] = [], openPositions: [PortfolioOpenPosition] = [],
+                grokBotPnL: GrokBotPnL? = nil) {
         self.openPositions = openPositions
+        self.grokBotPnL = grokBotPnL
         self.synced = synced; self.account = account; self.risk = risk; self.trades = trades; self.strategies = strategies
         self.realVsShadow = realVsShadow; self.predictionScorecard = predictionScorecard
     }
@@ -219,6 +223,83 @@ public struct PortfolioHub: Codable, Sendable, Equatable {
 
     /// The hub only shows numbers when the server says synced AND an account snapshot exists.
     public var isLive: Bool { synced && account != nil }
+}
+
+/// The response type of GET /api/portfolio.
+public typealias PortfolioResponse = PortfolioHub
+
+// MARK: - Grok Bot Trade P&L (trades only, excludes deposits)
+
+public struct GrokBotPnL: Codable, Sendable, Equatable {
+    public var totalPnL: Double
+    public var realizedPnL: Double
+    public var unrealizedPnL: Double
+    public var closedTradesCount: Int
+    public var openPositionsCount: Int
+    public var wins: Int
+    public var losses: Int
+    public var winRatePct: Double?
+    public var excludesDeposits: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case totalPnL = "total_pnl", realizedPnL = "realized_pnl", unrealizedPnL = "unrealized_pnl"
+        case closedTradesCount = "closed_trades_count", openPositionsCount = "open_positions_count"
+        case wins, losses, winRatePct = "win_rate_pct", excludesDeposits = "excludes_deposits"
+    }
+
+    public init(totalPnL: Double, realizedPnL: Double, unrealizedPnL: Double, closedTradesCount: Int, openPositionsCount: Int,
+                wins: Int, losses: Int, winRatePct: Double? = nil, excludesDeposits: Bool = true) {
+        self.totalPnL = totalPnL; self.realizedPnL = realizedPnL; self.unrealizedPnL = unrealizedPnL
+        self.closedTradesCount = closedTradesCount; self.openPositionsCount = openPositionsCount
+        self.wins = wins; self.losses = losses; self.winRatePct = winRatePct; self.excludesDeposits = excludesDeposits
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        totalPnL = try c.decodeIfPresent(Double.self, forKey: .totalPnL) ?? 0
+        realizedPnL = try c.decodeIfPresent(Double.self, forKey: .realizedPnL) ?? 0
+        unrealizedPnL = try c.decodeIfPresent(Double.self, forKey: .unrealizedPnL) ?? 0
+        closedTradesCount = try c.decodeIfPresent(Int.self, forKey: .closedTradesCount) ?? 0
+        openPositionsCount = try c.decodeIfPresent(Int.self, forKey: .openPositionsCount) ?? 0
+        wins = try c.decodeIfPresent(Int.self, forKey: .wins) ?? 0
+        losses = try c.decodeIfPresent(Int.self, forKey: .losses) ?? 0
+        winRatePct = try c.decodeIfPresent(Double.self, forKey: .winRatePct)
+        excludesDeposits = try c.decodeIfPresent(Bool.self, forKey: .excludesDeposits) ?? true
+    }
+
+    static func round2(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+}
+
+public extension PortfolioTrade {
+    /// Closed with a realized P&L. Never counts `outcome == "open"`.
+    var isClosedRealized: Bool {
+        guard pnl != nil else { return false }
+        let o = normalizedOutcome
+        guard o != "open" else { return false }
+        return closedAt != nil || ["win", "loss", "breakeven"].contains(o) || exitPrice != nil
+    }
+}
+
+public extension PortfolioHub {
+    /// Server value when present, otherwise computed from trades + open positions + account (never deposits).
+    var effectiveGrokBotPnL: GrokBotPnL {
+        if let g = grokBotPnL { return g }
+        let closed = trades.filter(\.isClosedRealized)
+        let pnls = closed.compactMap(\.pnl)
+        let realized = GrokBotPnL.round2(pnls.reduce(0, +))
+        let wins = pnls.filter { $0 > 0 }.count
+        let losses = pnls.filter { $0 < 0 }.count
+        let live = openPositions.compactMap(\.livePnL)
+        let unrealized: Double
+        if !live.isEmpty { unrealized = GrokBotPnL.round2(live.reduce(0, +)) }
+        else if openPositions.isEmpty, (account?.openPositionsCount ?? 0) > 0 { unrealized = account?.dayUnrealizedPnL ?? 0 }
+        else { unrealized = 0 }
+        let openCount = openPositions.isEmpty ? max(0, account?.openPositionsCount ?? 0) : openPositions.count
+        let n = closed.count
+        return GrokBotPnL(totalPnL: GrokBotPnL.round2(realized + unrealized), realizedPnL: realized, unrealizedPnL: unrealized,
+                          closedTradesCount: n, openPositionsCount: openCount, wins: wins, losses: losses,
+                          winRatePct: n > 0 ? GrokBotPnL.round2(Double(wins) / Double(n) * 100) : nil, excludesDeposits: true)
+    }
 }
 
 // MARK: - Trade-following helpers (pure; used by PortfolioView and tests)

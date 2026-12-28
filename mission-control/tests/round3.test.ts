@@ -82,7 +82,9 @@ describe("GET /api/ticker/[symbol]", () => {
         { symbol: "AAPL", side: "long", qty: 5, entry_price: 200 }] } }];
       return [];
     };
-    const res = await ticker.GET(req("/api/ticker/nvda"), params("nvda"));
+    // Pin the clock after hours so the 60s market-hours staleness fallback never hits the network.
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-28T22:00:00Z"));
+    const res = await ticker.GET(req("/api/ticker/nvda"), params("nvda")).finally(() => vi.useRealTimers());
     expect(res.status).toBe(200);
     const j = await res.json();
     expect(j.symbol).toBe("NVDA");

@@ -42,6 +42,7 @@ import { GrowthMilestoneTracker } from "@/components/GrowthMilestoneTracker";
 import { TradeRecapCard } from "@/components/TradeRecapCard";
 import { WeeklyScorecard } from "@/components/WeeklyScorecard";
 import { PortfolioRiskSummary } from "@/components/PortfolioRiskSummary";
+import { GrokBotPnLCard } from "@/components/GrokBotPnLCard";
 import { ago, isVix, type Row } from "@/components/format";
 
 export const dynamic = "force-dynamic";
@@ -102,7 +103,7 @@ async function Sections() {
       <div data-section="focus"><FocusSection items={focusItems} market={plain(market)} catalysts={plain(catalysts)} /></div>
       </div>
       <div data-space="Portfolio">
-      <div data-pfgroup="live" className="pf-group"><div data-section="pf-live"><PortfolioRiskSummary initialAccount={plain(pf.account)} initialRisk={plain(pf.risk)} initialPositions={plain(mergePositions(positions,pf.open_positions??[]))} />
+      <div data-pfgroup="live" className="pf-group"><div data-section="pf-live"><GrokBotPnLCard pnl={plain(pf.grok_bot_pnl)} /><PortfolioRiskSummary initialAccount={plain(pf.account)} initialRisk={plain(pf.risk)} initialPositions={plain(mergePositions(positions,pf.open_positions??[]))} />
         <PositionsRisk sectionId="pf-positions" lastClose={plain(Object.fromEntries((closes as Row[]).map(r=>[String(r.symbol).toUpperCase(),{price:Number(r.close),ts:r.ts}])))} initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} initialUnderlyingQuotes={plain(pf.underlying_quotes ?? {})} initialAccount={plain(pf.account)} /></div></div>
       <div data-pfgroup="analytics" className="pf-group">
       <div data-section="portfolio"><section className="card" id="portfolio"><h2>Portfolio · Analytics</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /><AnalyticsBreakdown /></section><GrowthMilestoneTracker equity={pf.account?.total_equity ?? null} /></div>

@@ -64,6 +64,7 @@ struct PortfolioView: View {
         case .workGlance:
             // 3-Second Work Glance hero: Balance + Open P&L + Daily Risk Remaining + 3:20 PM ET Hard-Flat countdown.
             workGlanceHero(hub: hub, equities: equities, options: options, hasExposure: hasExposure).id("workGlance")
+            if pane == .live { GrokBotPnLCard(pnl: hub.effectiveGrokBotPnL).id("grokBotPnl") }
             // Round 10: ONE authoritative daily risk display (25% floor + 0DTE-only closeout).
             if let account = hub.account {
                 AuthoritativeRiskView(account: account, options: options, stressLossUSD: hasExposure ? openStressLoss(equities: equities, options: options) : nil)
@@ -736,5 +737,73 @@ struct LivePositionRow: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Alena.cardRaised))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Grok Bot Trade P&L (trades only, excludes deposits) for the Portfolio Live sub-tab.
+struct GrokBotPnLCard: View {
+    let pnl: GrokBotPnL
+
+    private static func signedUSD(_ v: Double) -> String {
+        let sign = v > 0 ? "+" : (v < 0 ? "-" : "")
+        return sign + String(format: "$%.2f", abs(v))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    titleBlock
+                    Spacer(minLength: 8)
+                    total
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    titleBlock
+                    total
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) { breakdown }
+                VStack(alignment: .leading, spacing: 6) { breakdown }
+            }
+        }
+        .alenaCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("portfolio.grokBotPnlCard")
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Grok Bot Trade P&L").font(.headline).foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.8)
+            Text("Trades only · excludes deposits").font(.caption2).foregroundStyle(Alena.textMuted).lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+
+    private var total: some View {
+        Text(Self.signedUSD(pnl.totalPnL))
+            .font(.system(.title, design: .rounded).weight(.bold).monospacedDigit())
+            .foregroundStyle(pnlColor(pnl.totalPnL))
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .accessibilityIdentifier("portfolio.grokBotPnlCard.total")
+    }
+
+    @ViewBuilder private var breakdown: some View {
+        metric("Realized", Self.signedUSD(pnl.realizedPnL), pnlColor(pnl.realizedPnL),
+               "\(pnl.closedTradesCount) closed · \(pnl.wins)W-\(pnl.losses)L")
+        metric("Unrealized", Self.signedUSD(pnl.unrealizedPnL), pnlColor(pnl.unrealizedPnL), "\(pnl.openPositionsCount) open")
+        if let wr = pnl.winRatePct {
+            metric("Win Rate", String(format: "%.0f%%", wr), Alena.text, "closed trades")
+        }
+    }
+
+    private func metric(_ label: String, _ value: String, _ color: Color, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(Alena.textMuted).lineLimit(1)
+            Text(value).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(color)
+                .lineLimit(1).minimumScaleFactor(0.75)
+            Text(detail).font(.caption2).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

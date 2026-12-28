@@ -589,6 +589,7 @@ extension PortfolioHub {
             }
         }
         realVsShadow = opt(RealVsShadowComparison.self, "realVsShadow", "real_vs_shadow")
+        grokBotPnL = opt(GrokBotPnL.self, "grok_bot_pnl", "grokBotPnL")
         // Live shape is { rows, summary }; a bare array is accepted too.
         if let rows = c.flexArray(PredictionScoreItem.self, "predictionScorecard", "prediction_scorecard") {
             predictionScorecard = rows

@@ -46,9 +46,9 @@ describe("3:20 PM ET closeout", () => {
 });
 
 describe("Playbook Guide completeness", () => {
-  it("has 11 indicators, 3 active and 7 parked strategies, and the guardrails", () => {
+  it("has 11 indicators, 4 active and 7 parked strategies, and the guardrails", () => {
     expect(INDICATORS.map((x) => x.id)).toEqual(["vwap", "orb", "ema_9_20", "rsi_14", "macd", "rvol", "atr", "vix", "greeks", "confluence", "internals"]);
-    expect(ACTIVE_STRATEGIES).toHaveLength(3);
+    expect(ACTIVE_STRATEGIES).toHaveLength(4);
     expect(PARKED_STRATEGIES).toHaveLength(7);
     expect(PARKED_STRATEGIES.every((x) => x.whyParked && x.promotion)).toBe(true);
     expect(GUARDRAILS.map((x) => x.id)).toEqual(expect.arrayContaining(["max_risk_per_trade", "preservation_ladder", "daily_loss_cap", "daily_trade_limit", "hard_flat_closeout"]));

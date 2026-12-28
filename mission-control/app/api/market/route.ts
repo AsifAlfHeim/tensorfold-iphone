@@ -6,6 +6,7 @@ import { orderQuotes } from "@/lib/queries";
 import { bad, guardRead, isObj, num, readIngest, str, ts } from "@/lib/http";
 import { latestSession } from "@/lib/marketCalendar";
 import { first } from "@/lib/options";
+import { withLiveFallback } from "@/lib/marketLive";
 import { watchlistSymbols } from "@/lib/watchlist";
 import { loadWatchlist } from "@/lib/watchlistData";
 import { parseKeyLevels, parseMacd } from "@/lib/marketFields";
@@ -91,8 +92,9 @@ export async function GET(req: Request) {
   if (denied) return denied;
   await ensureMarketSchema();
   const rows = (await sql()`SELECT * FROM market_snapshots ORDER BY symbol`) as Record<string, unknown>[];
-  const snapshots = orderQuotes(rows);
+  const snapshots = await withLiveFallback(orderQuotes(rows));
   const missing = ["SPY", "QQQ"].filter((s) => !snapshots.some((r) => r.symbol === s));
   const watchlist = watchlistSymbols(await loadWatchlist());
   return NextResponse.json({ snapshots, missing_core: missing, watchlist });
 }
+

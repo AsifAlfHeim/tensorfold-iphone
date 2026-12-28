@@ -87,7 +87,8 @@ enum AlenaGuideCatalog {
     ]
 
     static func topic(for id: String) -> AlenaGuideTopic? {
-        all.first { $0.id == (aliases[id] ?? id) }
+        let key = aliases[id] ?? PlaybookGuideData.aliases[id] ?? id
+        return all.first { $0.id == key }
     }
 
     static func topics(in section: AlenaGuideSection, query: String) -> [AlenaGuideTopic] {
@@ -115,11 +116,12 @@ enum AlenaGuideCatalog {
         if n.contains("preservation") || n.contains("sleeve") { return "preservation_sleeve" }
         if n.contains("leveraged") || n.contains("oco") { return "leveraged_etf_oco" }
         if n.contains("scalp") { return "scalping" }
+        if n.contains("crypto") || n.contains("gtc") { return "crypto_gtc_momentum" }
         if n.contains("credit") || n.contains("bull put") || n.contains("bear call") {
-            return n.contains("15 20") || n.contains("15–20") || n.contains("15/20") ? "credit_spread_15_20" : "credit_spread_35_40"
+            return n.contains("15 20") || n.contains("15–20") || n.contains("15/20") ? "credit_spread_15_20" : "credit_spread_1_4dte"
         }
         if n.contains("debit") || n.contains("bull call") || n.contains("bear put") { return "atm_debit_spread" }
-        if n.contains("momentum") || n.contains("single") || n.contains("long call") || n.contains("long put") { return "momentum_single" }
+        if n.contains("momentum") || n.contains("single") || n.contains("long call") || n.contains("long put") { return "momentum_single_option" }
         if n.contains("ema") { return "ema_trend" }
         if n.contains("reclaim") { return "vwap_reclaim" }
         if n.contains("orb") || n.contains("opening range") { return "opening_range_breakout" }

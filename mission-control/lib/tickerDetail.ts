@@ -5,6 +5,7 @@ import { confidenceFraction, parseKeyLevels, parseMacd } from "./marketFields";
 import { lastCloses, withUnderlyingPrices } from "./underlyingPrice";
 import { isOptionPosition, mergePositions, normalizeOpenPosition, normalizePositionRow, underlyingOf } from "./options";
 import { currentSession, fetchLiveQuote, type LiveQuote } from "./marketBars";
+import { isSnapshotStale } from "./marketCalendar";
 import { isVixStrategy } from "./queries";
 import { tradeStats } from "./scorecard";
 import { isCoreSymbol, normalizeTicker } from "./watchlist";
@@ -114,8 +115,16 @@ export async function loadTickerDetail(symbol: string, fetcher: typeof fetch = f
   const open = isObj(meta) && Array.isArray(meta.open_positions) ? meta.open_positions : [];
   const core = isCoreSymbol(symbol), dbSnap = toSnapshot(snaps?.[0]);
   // Custom tickers (NVDA, BTC-USD, BRK.B…) often have no snapshot yet: fill in a live Yahoo quote instead of nulls.
-  const live = dbSnap?.price ? null : await fetchLiveQuote(symbol, fetcher);
-  const snapshot = live ? { ...snapshotFromQuote(live), ...Object.fromEntries(Object.entries(dbSnap ?? {}).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length))) } as NonNullable<typeof dbSnap> : dbSnap;
+  // A snapshot older than 60s during regular hours is stale: overlay live price/change/high/low/volume/timestamp.
+  const stale = !!dbSnap?.price && isSnapshotStale(dbSnap.updated_at);
+  const fetched = dbSnap?.price && !stale ? null : await fetchLiveQuote(symbol, fetcher).catch(() => null);
+  const live = fetched && (!stale || (fetched.price ?? 0) > 0) ? fetched : null;
+  const merged = live ? { ...snapshotFromQuote(live), ...Object.fromEntries(Object.entries(dbSnap ?? {}).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length))) } as NonNullable<typeof dbSnap> & { quote_source?: string } : dbSnap;
+  const asOf = live?.quote_as_of ?? new Date().toISOString();
+  const snapshot = stale && live && merged ? { ...merged, price: live.price, prev_close: live.prev_close ?? merged.prev_close,
+    day_change: live.day_change ?? merged.day_change, day_change_pct: live.day_change_pct ?? merged.day_change_pct,
+    day_high: live.day_high ?? merged.day_high, day_low: live.day_low ?? merged.day_low, volume: live.volume ?? merged.volume,
+    updated_at: asOf, quote_as_of: asOf, quote_source: "live_fallback" } : merged;
   const close = snapshot?.price ? null : await lastCloses([symbol]).then((m) => m.get(symbol) ?? null).catch(() => null);
   return {
     symbol, in_watchlist: core || (wl ?? []).length > 0, is_core: core,

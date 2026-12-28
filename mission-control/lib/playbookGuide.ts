@@ -5,6 +5,8 @@ export type PlaybookItem = {
   whatItMeasures: string; watchingFor: string; triggers: string[];
   /** Parked strategies only: why it is shadow-only on a $254 account, and what promotes it. */
   whyParked?: string; promotion?: string;
+  /** Active tiers only: target share of the account in the 4-Tier Hybrid Playbook. */
+  allocationPct?: number;
 };
 type Body = Omit<PlaybookItem, "category" | "badge">;
 
@@ -56,18 +58,22 @@ export const INDICATORS: PlaybookItem[] = ([
 ] satisfies (Body & { badge: string })[]).map((x) => ({ ...x, category: "indicator" }));
 
 export const ACTIVE_STRATEGIES: PlaybookItem[] = ([
-  { id: "credit_spread_35_40d_0dte", title: "35–40Δ 0DTE $1 Credit Spread (SPY/QQQ)",
-    whatItMeasures: "Sells a $1-wide, same-day spread at 35–40 delta to collect about $0.38–$0.42 in credit. Time decay works for you and the loss is capped.",
-    watchingFor: "Calm/Range days after 10:00 AM ET, with price respecting VWAP and staying inside the opening range.",
-    triggers: ["Enter: Calm/Range day, after 10:00 AM ET, about $0.38–$0.42 credit.", "Risk: about $58–$62 per spread, within available buying power (no per-trade cap).", "Target: 50–65% of max profit.", "Stop: a VWAP or ORB break against the spread.", "Flat by 3:20 PM ET."] },
-  { id: "atm_debit_spread", title: "ATM Vertical Debit Spread",
-    whatItMeasures: "Buys an at-the-money option and sells one $1–$2 further out, 0–3 DTE. Risk is defined and the short leg offsets most of the theta drag.",
-    watchingFor: "Trend/Breakout days with price holding outside the opening range and RVOL confirming.",
-    triggers: ["Enter: Trend/Breakout day in the direction of the break, $1–$2 wide, 0–3 DTE.", "Risk: $35–$60 debit, which is the most it can lose.", "Target: +50% to +100% of the debit.", "Stop: the breakout fails back through the ORB level or VWAP.", "Flat by 3:20 PM ET."] },
-  { id: "momentum_single_option", title: "1–5 DTE Intraday Momentum Single Option",
-    whatItMeasures: "Buys one call or put with 1–5 DTE to ride a strong intraday move. It has the most upside of the three and full theta exposure.",
-    watchingFor: "Strong Trend/Catalyst days: fresh news, high RVOL, and VWAP, ORB and EMAs all aligned.",
-    triggers: ["Enter: strong Trend/Catalyst day with aligned signals.", "Risk: $40–$63 premium.", "Target: +50% to +120%.", "House-Money Scale-Out (2+ contracts): trim enough to pull out 100% of the initial cost basis, then let the runner ride intraday.", "It is a Risk-Free Runner only once the full cost is confirmed recovered.", "Flat by 3:20 PM ET, runner included."] },
+  { id: "credit_spread_35_40d_0dte", allocationPct: 55, title: "Tier 1 (Core): 55% — 1–4 DTE High-Theta Credit Spreads",
+    whatItMeasures: "The core of the 4-Tier Hybrid Playbook: sells 1–4 DTE defined-risk credit spreads on SPY/QQQ where theta decay is highest. Time decay works for you and the loss is capped.",
+    watchingFor: "Calm/Range conditions with price respecting VWAP and the opening range, and enough credit for the width.",
+    triggers: ["Allocation: 55% of the account (Core).", "Enter: 1–4 DTE credit spread on a Calm/Range read, sized within available buying power (no per-trade cap).", "Hold overnight: non-0DTE credit spreads may hold past close.", "Target: 50–65% of max profit.", "Stop: a VWAP or ORB break against the spread.", "Force-close around 3:00–3:20 PM ET only once the spread is 0DTE (expiration day)."] },
+  { id: "momentum_single_option", allocationPct: 25, title: "Tier 2 (0DTE Sprint): 25% — Single-Leg 0DTE Momentum Buys",
+    whatItMeasures: "Buys one 0DTE call or put to ride a fast intraday move on the 1m/5m timeframe. Activates once deposits settle.",
+    watchingFor: "Strong momentum on the 1m/5m chart: VWAP, ORB and EMAs aligned with RVOL confirming.",
+    triggers: ["Allocation: 25% of the account, once deposits settle.", "Activates once deposits settle.", "Enter: single-leg 0DTE momentum buy on a 1m/5m signal, max $75–$95 premium.", "Watch window: 30 minutes; exit if the move does not develop.", "Stop: live -30% stop-loss on the premium.", "Exits: tiered, trim at +50% and again at +100%.", "Flat by 3:20 PM ET, runner included."] },
+  { id: "leveraged_etf_oco", allocationPct: 15, title: "Tier 3 (ETF OCO): 15% — Whole-Share Leveraged ETF Breakouts",
+    whatItMeasures: "Buys whole shares of a leveraged ETF on a breakout with a linked OCO target and stop, where one fill cancels the other.",
+    watchingFor: "A confirmed breakout during regular hours with tight spreads in the ETF.",
+    triggers: ["Allocation: 15% of the account.", "Enter: regular hours only, whole shares, position cost at most $95.", "Exit: whichever OCO leg (target or stop) fills first."] },
+  { id: "crypto_gtc_momentum", allocationPct: 5, title: "Tier 4 (Selective Crypto): 5% — GTC-Only Momentum",
+    whatItMeasures: "Selective crypto momentum entries placed only as good-til-canceled (GTC) orders.",
+    watchingFor: "Clean momentum in a liquid coin; skip choppy or thin markets.",
+    triggers: ["Allocation: 5% of the account.", "Orders: GTC only.", "Selective: take only clear momentum setups.", "The 25% daily equity loss cap and 2-loss pause still apply."] },
 ] satisfies Omit<Body, "whyParked" | "promotion">[]).map((x) => ({ ...x, category: "active_strategy", badge: "Active" }));
 
 export const PARKED_STRATEGIES: PlaybookItem[] = ([
@@ -77,6 +83,12 @@ export const PARKED_STRATEGIES: PlaybookItem[] = ([
     triggers: ["Shadow entry: 5-minute close outside the range with volume.", "Shadow stop: back inside the range."],
     whyParked: "With $254, share size is too small for the move to matter, and false breaks would add losses toward the 25% daily equity loss cap. The ORB signal is already used in the active debit spread.",
     promotion: "A positive shadow record over at least 30 trades and equity of $1,000 or more." },
+  { id: "atm_debit_spread", title: "ATM Vertical Debit Spread",
+    whatItMeasures: "Buys an at-the-money option and sells one $1–$2 further out, 0–3 DTE. Risk is defined and the short leg offsets most of the theta drag.",
+    watchingFor: "Trend/Breakout days with price holding outside the opening range and RVOL confirming.",
+    triggers: ["Shadow entry: Trend/Breakout day in the direction of the break, $1–$2 wide.", "Shadow exit: +50% to +100% of the debit, or the breakout fails back through ORB or VWAP."],
+    whyParked: "It is not one of the 4 tiers of the Hybrid Playbook; Tier 2 single-leg 0DTE buys cover directional momentum.",
+    promotion: "A positive shadow record that beats Tier 2 on risk-adjusted return." },
   { id: "ema_9_20_trend", title: "EMA 9/20 Trend",
     whatItMeasures: "Follows the trend while the 9 EMA stays on one side of the 20 EMA.",
     watchingFor: "Separated, sloping averages and shallow pullbacks to the 9.",
@@ -89,12 +101,6 @@ export const PARKED_STRATEGIES: PlaybookItem[] = ([
     triggers: ["Shadow entry: first successful retest after the reclaim.", "Shadow stop: 5-minute close back through VWAP."],
     whyParked: "Reclaims fail often in midday chop, and one full loss at this size costs up to 25% of the account.",
     promotion: "A shadow win rate and average win that stay profitable over at least 30 trades, and equity of $1,000 or more." },
-  { id: "leveraged_etf_oco", title: "Leveraged ETF OCO",
-    whatItMeasures: "Holds a 2x or 3x ETF with a linked target and stop, where one fill cancels the other.",
-    watchingFor: "A strong one-way trend day with tight spreads in the ETF.",
-    triggers: ["Shadow entry: confirmed trend day.", "Shadow exit: whichever OCO leg fills first."],
-    whyParked: "It ties up most of a $254 account in one position, and gaps can skip past the stop. Defined-risk spreads give similar exposure with a known maximum loss.",
-    promotion: "Equity of $1,000 or more, so a position is a smaller share of the account, plus a positive shadow record." },
   { id: "multi_trade_scalping", title: "Multi-Trade Scalping",
     whatItMeasures: "Takes many small, fast trades for a few cents each.",
     watchingFor: "Very tight spreads and constant attention.",
@@ -118,7 +124,7 @@ export const PARKED_STRATEGIES: PlaybookItem[] = ([
 export const GUARDRAILS: PlaybookItem[] = ([
   { id: "max_risk_per_trade", title: "Position Sizing", badge: "No Per-Trade Cap",
     whatItMeasures: "How much buying power is available. There is no per-trade cap: full buying power across multiple positions is allowed, plus hedging and cost-basis averaging.",
-    watchingFor: "Available buying power and the 25% daily equity loss cap.",
+    watchingFor: "Available buying power (keeping a ~$50 BP reserve) and the 25% daily equity loss cap.",
     triggers: ["Size within available buying power.", "Stop for the day if realized plus unrealized drawdown reaches 25% of day-start equity."] },
   { id: "preservation_ladder", title: "Preservation Ladder", badge: "$1K → $5K",
     whatItMeasures: "Growth milestones on the way from today's equity to $1,000 and $5,000.",
@@ -136,6 +142,14 @@ export const GUARDRAILS: PlaybookItem[] = ([
     whatItMeasures: "The time every 0DTE position must be closed. Non-0DTE swings may hold past close.",
     watchingFor: "The countdown to 3:20 PM ET.",
     triggers: ["3:20 PM ET: close all 0DTE positions, runners included. Non-0DTE swings may hold past close.", "On 1:00 PM early-close days the countdown moves up to 12:20 PM ET."] },
+  { id: "bp_reserve", title: "Buying Power Reserve", badge: "~$50 Reserve",
+    whatItMeasures: "A cash cushion of about $50 of buying power that new entries never spend.",
+    watchingFor: "Buying power after a proposed entry staying at or above about $50.",
+    triggers: ["Skip or downsize any entry that would leave less than about $50 of buying power."] },
+  { id: "consecutive_loss_pause", title: "Consecutive Loss Pause", badge: "Pause After 2 Losses",
+    whatItMeasures: "A circuit breaker on streaks: two losing trades in a row.",
+    watchingFor: "The result of the last two closed trades.",
+    triggers: ["After 2 consecutive losing trades, pause new entries.", "Existing positions keep their stops and exits; the 25% daily equity loss cap still applies."] },
 ] satisfies (Body & { badge: string })[]).map((x) => ({ ...x, category: "guardrail" }));
 
 export const PLAYBOOK_SECTIONS: { id: PlaybookCategory; title: string; items: PlaybookItem[] }[] = [
@@ -148,3 +162,12 @@ export const PLAYBOOK_GUIDE: PlaybookItem[] = PLAYBOOK_SECTIONS.flatMap((s) => s
 const byId = new Map(PLAYBOOK_GUIDE.map((x) => [x.id, x]));
 /** Entry for an inline "?" popover; null when the id is unknown. */
 export const playbookEntry = (id: string): PlaybookItem | null => byId.get(id) ?? null;
+
+/** Asif's exact 4-Tier Hybrid Playbook target allocation (sums to 100%) and its guardrails. */
+export const HYBRID_ALLOCATION = [
+  { tier: 1, name: "Core", pct: 55, strategy: "1–4 DTE High-Theta Credit Spreads", rules: "Hold overnight, 50–65% profit target, force-close ~3:00–3:20 PM ET only once 0DTE." },
+  { tier: 2, name: "0DTE Momentum Sprint", pct: 25, strategy: "Single-leg 0DTE momentum buys (once deposits settle)", rules: "1m/5m timeframe, max $75–$95, 30-min watch, live -30% stop-loss, tiered +50% / +100% exits." },
+  { tier: 3, name: "Whole-Share ETF OCO", pct: 15, strategy: "Whole-share leveraged ETF breakouts", rules: "Regular hours, <= $95." },
+  { tier: 4, name: "Selective Crypto", pct: 5, strategy: "GTC-only momentum", rules: "GTC orders only." },
+] as const;
+export const HYBRID_GUARDRAILS = { bpReserveUsd: 50, dailyEquityLossCapPct: 25, pauseAfterConsecutiveLosses: 2 } as const;

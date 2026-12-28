@@ -267,3 +267,13 @@ button:disabled{color:#b0b0ba;opacity:.75}
 .risk-summary .kv b{white-space:nowrap}.stress-warn{color:#fbbf24}
 .split-grid>.focus{outline:2px solid #22d3ee;border-radius:10px}
 .mc-header{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+
+/* Grok Bot Trade P&L card */
+.grok-pnl{display:grid;gap:8px;min-width:0}
+.grok-pnl-hd{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
+.grok-pnl-hd h2{margin:0}
+.grok-pnl-total{font-size:clamp(1.6rem,6vw,2.2rem);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1;overflow-wrap:anywhere}
+.grok-pnl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:0}
+.grok-pnl-grid>div{min-width:0;display:grid;gap:2px}
+.grok-pnl-grid dt{font-size:.75rem;opacity:.7;text-transform:uppercase;letter-spacing:.04em}
+.grok-pnl-grid dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

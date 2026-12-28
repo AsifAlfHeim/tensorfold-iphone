@@ -102,3 +102,53 @@ export function buildPredictionScorecard(catalysts: Row[], marketBySymbol: Recor
     },
   };
 }
+
+export type GrokBotPnL = {
+  total_pnl: number;
+  realized_pnl: number;
+  unrealized_pnl: number;
+  closed_trades_count: number;
+  open_positions_count: number;
+  wins: number;
+  losses: number;
+  win_rate_pct: number | null;
+  excludes_deposits: true;
+};
+export type GrokBotAggregate = { closed_trades_count: number; realized_pnl: number; wins: number; losses: number };
+
+const CLOSED_OUTCOMES = ["win", "loss", "breakeven"];
+/** Closed realized trade: finite pnl, not 'open', and some close evidence (closed_at, a final outcome, or an exit price). */
+export function isClosedTrade(t: Row): boolean {
+  const pnl = numOrNull(t.pnl);
+  const outcome = t.outcome == null ? undefined : String(t.outcome).toLowerCase();
+  if (pnl === null || outcome === "open") return false;
+  return Boolean(t.closed_at) || (outcome !== undefined && CLOSED_OUTCOMES.includes(outcome)) || (t.exit_price !== null && t.exit_price !== undefined);
+}
+/** Aggregate closed trades from rows (fallback when the SQL aggregate is unavailable). */
+export function aggregateClosedTrades(trades: Row[]): GrokBotAggregate {
+  const closed = trades.filter(isClosedTrade).map((t) => Number(t.pnl));
+  return { closed_trades_count: closed.length, realized_pnl: r2(closed.reduce((s, x) => s + x, 0)),
+    wins: closed.filter((x) => x > 0).length, losses: closed.filter((x) => x < 0).length };
+}
+
+/** Bot trade P&L: realized closed trades + unrealized open positions. Deposits/cashflows are never inputs. */
+export function computeGrokBotPnL(input: { trades?: Row[]; aggregate?: GrokBotAggregate | null; open_positions?: Row[]; account?: Pick<Account, "open_positions_count" | "day_unrealized_pnl"> | null }): GrokBotPnL {
+  const agg = input.aggregate ?? aggregateClosedTrades(input.trades ?? []);
+  const positions = input.open_positions ?? [];
+  const account = input.account ?? null;
+  const live = positions.map((p) => numOrNull(p?.unrealized_pnl ?? p?.live_pnl)).filter((x): x is number => x !== null);
+  const unrealized = positions.length > 0 && live.length > 0 ? live.reduce((s, x) => s + x, 0)
+    : positions.length === 0 && account && Number(account.open_positions_count) > 0 ? Number(account.day_unrealized_pnl ?? 0) || 0 : 0;
+  const closedCount = Number(agg.closed_trades_count) || 0;
+  const wins = Number(agg.wins) || 0;
+  const realized = r2(Number(agg.realized_pnl) || 0);
+  const unreal = r2(unrealized);
+  return {
+    total_pnl: r2(realized + unreal), realized_pnl: realized, unrealized_pnl: unreal,
+    closed_trades_count: closedCount,
+    open_positions_count: positions.length > 0 ? positions.length : Math.max(0, Number(account?.open_positions_count ?? 0) || 0),
+    wins, losses: Number(agg.losses) || 0,
+    win_rate_pct: closedCount > 0 ? r2((wins / closedCount) * 100) : null,
+    excludes_deposits: true,
+  };
+}

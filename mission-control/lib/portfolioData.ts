@@ -3,7 +3,7 @@ import { leaderboardQuery } from "./queries";
 import { normalizeOpenPosition, normalizePositionRow } from "./options";
 import { withUnderlyingQuotes } from "./underlyingPrice";
 import { loadDecisions, normalizeTriggers } from "./decisions";
-import { buildPredictionScorecard, computeRiskMeters, type Account } from "./portfolio";
+import { buildPredictionScorecard, computeGrokBotPnL, computeRiskMeters, type Account, type GrokBotAggregate } from "./portfolio";
 
 type Row = Record<string, any>;
 const f = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -58,6 +58,18 @@ export async function loadPortfolio(opts: { decisions?: boolean } = {}) {
     ...t, qty: f(t.qty), entry_price: f(t.entry_price), exit_price: f(t.exit_price), pnl: f(t.pnl),
     thought_process: parseThought(t.thought_process),
   }));
+  // Cumulative over the whole table (not the 100-row page); same closed-trade predicate as isClosedTrade.
+  const aggRows = (await db`SELECT
+      COUNT(*) FILTER (WHERE pnl IS NOT NULL AND outcome IS DISTINCT FROM 'open' AND (closed_at IS NOT NULL OR outcome IN ('win', 'loss', 'breakeven') OR exit_price IS NOT NULL))::int AS closed_trades_count,
+      COALESCE(SUM(pnl) FILTER (WHERE pnl IS NOT NULL AND outcome IS DISTINCT FROM 'open' AND (closed_at IS NOT NULL OR outcome IN ('win', 'loss', 'breakeven') OR exit_price IS NOT NULL)), 0)::float8 AS realized_pnl,
+      COUNT(*) FILTER (WHERE pnl IS NOT NULL AND outcome IS DISTINCT FROM 'open' AND (closed_at IS NOT NULL OR outcome IN ('win', 'loss', 'breakeven') OR exit_price IS NOT NULL) AND pnl > 0)::int AS wins,
+      COUNT(*) FILTER (WHERE pnl IS NOT NULL AND outcome IS DISTINCT FROM 'open' AND (closed_at IS NOT NULL OR outcome IN ('win', 'loss', 'breakeven') OR exit_price IS NOT NULL) AND pnl < 0)::int AS losses
+    FROM portfolio_trades`.catch(() => [])) as Row[];
+  const a0 = aggRows?.[0];
+  const aggregate: GrokBotAggregate | null = a0 && a0.closed_trades_count !== undefined
+    ? { closed_trades_count: Number(a0.closed_trades_count), realized_pnl: Number(a0.realized_pnl ?? 0), wins: Number(a0.wins ?? 0), losses: Number(a0.losses ?? 0) }
+    : null;
+  const grok_bot_pnl = computeGrokBotPnL({ aggregate, trades: tradeRows, open_positions: open_positions as Row[], account });
   const decisions = opts.decisions ? (await loadDecisions({ limit: 30 }).catch(() => null))?.decisions ?? [] : undefined;
   const closed = tradeRows.filter((t) => t.closed_at && t.pnl !== null);
   const realClosed = Math.round(closed.reduce((s, t) => s + (t.pnl as number), 0) * 100) / 100;
@@ -88,6 +100,7 @@ export async function loadPortfolio(opts: { decisions?: boolean } = {}) {
       },
       delta_pnl: Math.round((realClosed - shadowPnl) * 100) / 100,
     },
+    grok_bot_pnl,
     prediction_scorecard: buildPredictionScorecard(catalysts ?? [], bySym),
     ...(decisions ? { decisions } : {}),
   };

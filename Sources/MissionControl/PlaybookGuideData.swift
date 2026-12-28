@@ -11,13 +11,22 @@ public struct PlaybookEntry: Sendable, Equatable, Identifiable {
     public let whatItMeasures: String
     public let watchingFor: String
     public let triggers: String
+    /// Tier allocation of trading capital (percent), for active 4-Tier strategies.
+    public let allocationPct: Int?
+
+    public init(id: String, category: PlaybookCategory, title: String, whatItMeasures: String, watchingFor: String,
+                triggers: String, allocationPct: Int? = nil) {
+        self.id = id; self.category = category; self.title = title; self.whatItMeasures = whatItMeasures
+        self.watchingFor = watchingFor; self.triggers = triggers; self.allocationPct = allocationPct
+    }
 }
 
 /// Plain-English Playbook & Indicator Guide. Look entries up by `id`.
 public enum PlaybookGuideData {
     private static func e(_ id: String, _ c: PlaybookCategory, _ title: String, _ measures: String, _ watching: String,
-                          _ triggers: String) -> PlaybookEntry {
-        PlaybookEntry(id: id, category: c, title: title, whatItMeasures: measures, watchingFor: watching, triggers: triggers)
+                          _ triggers: String, allocationPct: Int? = nil) -> PlaybookEntry {
+        PlaybookEntry(id: id, category: c, title: title, whatItMeasures: measures, watchingFor: watching, triggers: triggers,
+                      allocationPct: allocationPct)
     }
 
     public static let indicators: [PlaybookEntry] = [
@@ -48,16 +57,28 @@ public enum PlaybookGuideData {
           "Whether the wider market supports the trade's direction.", "Rising yields or dollar pressure growth names. Stand aside when internals disagree."),
     ]
 
+    /// Asif's 4-Tier Hybrid Playbook. Allocations sum to 100%.
     public static let activeStrategies: [PlaybookEntry] = [
-        e("credit_spread_35_40", .activeStrategy, "35–40Δ 0DTE $1 Credit Spread (SPY/QQQ)", "Collects premium that decays the same day, with loss capped by a $1 width.",
-          "A calm or trending day with a clear level to sell beyond.",
-          "Enter after the opening range with VWAP on your side. Take profit near half the credit, stop if the short strike is threatened, flat by 3:20 PM ET."),
-        e("atm_debit_spread", .activeStrategy, "ATM Vertical Debit Spread ($1–$2 wide, 0–3 DTE)", "A defined-risk directional bet costing only the debit.",
-          "A trend or catalyst day with volume behind the direction.",
-          "Enter on a confirmed break or pullback. Trim into strength, stop when the level fails, flat by 3:20 PM ET."),
-        e("momentum_single", .activeStrategy, "1–5 DTE Intraday Momentum Single Option", "One long call or put riding a fast move, with House-Money Scale-Out.",
-          "High RVOL, a level break and aligned EMAs.",
-          "Enter on the break. Trim enough to recover cost, then hold the runner with a stop. It is risk-free only once the cost is recovered. Flat by 3:20 PM ET."),
+        e("credit_spread_1_4dte", .activeStrategy, "Tier 1 · Core — 55%: 1–4 DTE High-Theta Credit Spreads",
+          "Core sleeve (55%): defined-risk credit spreads collecting fast 1–4 DTE time decay.",
+          "A calm or trending tape with a clear level to sell beyond and VWAP on your side.",
+          "May hold overnight. Take profit at 50–65% of the credit. Force-close ~3:00–3:20 PM ET only once the spread is 0DTE.",
+          allocationPct: 55),
+        e("momentum_single_option", .activeStrategy, "Tier 2 · 0DTE Momentum Sprint — 25%",
+          "Sprint sleeve (25%, once deposits settle): single-leg 0DTE momentum buys on the 1m/5m timeframe.",
+          "High RVOL, a level break and aligned EMAs. Max $75–$95 per entry with a 30-min watch window.",
+          "Live -30% stop-loss. Tiered exits at +50% and +100%. 0DTE flat by 3:20 PM ET.",
+          allocationPct: 25),
+        e("leveraged_etf_oco", .activeStrategy, "Tier 3 · Whole-Share ETF OCO — 15%",
+          "ETF sleeve (15%): whole-share leveraged ETF breakouts with a paired OCO target and stop.",
+          "A regular-hours breakout with volume, at a share price of $95 or less.",
+          "Regular hours only. Enter whole shares with an OCO bracket; the stop leg is the exit if the breakout fails.",
+          allocationPct: 15),
+        e("crypto_gtc_momentum", .activeStrategy, "Tier 4 · Selective Crypto — 5%",
+          "Crypto sleeve (5%): selective momentum entries using GTC orders only.",
+          "Clean momentum with a defined level; skip choppy weekends.",
+          "GTC orders only. Keep size within the 5% sleeve.",
+          allocationPct: 5),
     ]
 
     public static let parkedStrategies: [PlaybookEntry] = [
@@ -70,9 +91,9 @@ public enum PlaybookGuideData {
         e("vwap_reclaim", .parkedStrategy, "VWAP Reclaim", "Enters when price recovers VWAP after losing it.",
           "Parked on $254: not yet proven, and repeated retests can stack losses toward the 25% daily equity loss cap.",
           "Shadow only. Promote after 30+ paper trades with positive expectancy."),
-        e("leveraged_etf_oco", .parkedStrategy, "Leveraged ETF OCO", "Buys 2x or 3x ETFs with a paired target and stop.",
-          "Parked on $254: share size is tiny and leverage widens gaps through stops.",
-          "Shadow only. Promote at larger equity with proven paper results and reliable bracket fills."),
+        e("atm_debit_spread", .parkedStrategy, "ATM Vertical Debit Spread ($1–$2 wide, 0–3 DTE)", "A defined-risk directional bet costing only the debit.",
+          "Parked under the 4-Tier Hybrid Playbook: Tier 2 single-leg sprints cover directional momentum.",
+          "Shadow only. Promote after 30+ paper trades with positive expectancy."),
         e("scalping", .parkedStrategy, "Multi-Trade Scalping", "Many small, quick trades.",
           "Parked on $254: bid-ask spreads erase the edge of many small trades.",
           "Shadow only. Promote when equity and net-of-spread paper results support it."),
@@ -85,17 +106,31 @@ public enum PlaybookGuideData {
     ]
 
     public static let guardrails: [PlaybookEntry] = [
-        e("risk_per_trade", .guardrail, "Position Sizing", "No per-trade cap: full buying power across multiple positions is allowed.",
-          "Available buying power, plus hedging and cost-basis averaging.", "Size within available buying power; the 25% daily equity loss cap is the hard stop."),
+        e("bp_reserve", .guardrail, "Buying-Power Reserve", "Keep ~$50 of buying power in reserve at all times.",
+          "Available buying power after every fill.", "Do not open a trade that would push buying power below ~$50."),
+        e("risk_per_trade", .guardrail, "Position Sizing", "Size by tier: 55% / 25% / 15% / 5% of trading capital.",
+          "Each tier's share of capital and available buying power.", "Stay inside the tier allocation; the 25% daily equity loss cap is the hard stop."),
         e("daily_loss_cap", .guardrail, "Daily Loss Cap", "The most the account may lose in a day: 25% of day-start equity, realized plus unrealized.",
           "Today's realized plus open loss.", "At the cap, stop opening trades for the day."),
+        e("consecutive_loss_pause", .guardrail, "Consecutive-Loss Pause", "Pause new entries after 2 consecutive losing trades.",
+          "The streak of closed losing trades.", "After 2 losses in a row, stop new entries and reset; existing exits keep running."),
         e("trade_limit", .guardrail, "Daily Trade Count", "No daily trade-count cap.",
-          "How many trades were placed today.", "Multiple positions, hedging and cost-basis averaging are allowed."),
-        e("closeout", .guardrail, "0DTE Closeout", "0DTE flat by 3:20 PM ET (non-0DTE swings may hold past close).",
-          "Any 0DTE position still open late in the day.", "Start exiting 0DTE by 3:05 PM ET. 0DTE flat by 3:20 PM ET."),
+          "How many trades were placed today.", "The loss cap and consecutive-loss pause govern activity instead."),
+        e("closeout", .guardrail, "0DTE Closeout", "0DTE flat by 3:20 PM ET (non-0DTE credit spreads and swings may hold overnight).",
+          "Any 0DTE position still open late in the day.", "Start exiting 0DTE by 3:00 PM ET. 0DTE flat by 3:20 PM ET."),
+    ]
+
+    /// Legacy popover IDs that still resolve to their 4-Tier replacements.
+    public static let aliases: [String: String] = [
+        "credit_spread_35_40": "credit_spread_1_4dte",
+        "credit_spread_35_40d_0dte": "credit_spread_1_4dte",
+        "momentum_single": "momentum_single_option",
     ]
 
     public static let all: [PlaybookEntry] = indicators + activeStrategies + parkedStrategies + guardrails
-    public static func entry(id: String) -> PlaybookEntry? { all.first { $0.id == id } }
+    public static func entry(id: String) -> PlaybookEntry? {
+        let key = aliases[id] ?? id
+        return all.first { $0.id == key }
+    }
     public static func entries(in category: PlaybookCategory) -> [PlaybookEntry] { all.filter { $0.category == category } }
 }

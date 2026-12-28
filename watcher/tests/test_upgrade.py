@@ -219,7 +219,7 @@ def test_vwap_break():
 
 
 def test_flat_closeout_window():
-    p = {'symbol': 'SPY', 'side': 'long', 'qty': 1, 'avg_entry': 100, 'status': 'open'}
+    p = {'symbol': 'SPY 2026-12-28 738C', 'side': 'long', 'qty': 1, 'avg_entry': 100, 'status': 'open', 'dte': 0}
     assert 'flat_closeout_315pm' in events(p, 100, now=et(15, 15))
     assert 'flat_closeout_315pm' in events(p, 100, now=et(16, 14))
     assert 'flat_closeout_315pm' not in events(p, 100, now=et(15, 14))
@@ -249,7 +249,7 @@ async def test_closeout_safeguard_fires_without_ticks():
     reqs = []
     async with client_for(ok, reqs) as c:
         d = leader(daemon.Daemon(c))
-        d.remote_positions = [{'symbol': 'QQQ', 'side': 'short', 'qty': 3, 'avg_entry': 500, 'status': 'open'}]
+        d.remote_positions = [{'symbol': 'QQQ', 'side': 'short', 'qty': 3, 'avg_entry': 500, 'status': 'open', 'dte': 0}]
         assert await d.closeout_safeguard(et(12, 0)) == []
         sent = await d.closeout_safeguard(et(15, 16))
         assert [a['event_type'] for a in sent] == ['flat_closeout_315pm']

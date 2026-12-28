@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from pathlib import Path
 import time
 from datetime import datetime, timezone, timedelta, time as dtime
@@ -191,6 +192,45 @@ def _is_credit(position):
     return str(position.get('side', 'long')).lower() == 'short'
 
 
+_ISO_DATE = re.compile(r'(\d{4})-(\d{2})-(\d{2})')
+_OCC_DATE = re.compile(r'(\d{2})(\d{2})(\d{2})[CP]')
+
+
+def _parse_iso(v):
+    m = _ISO_DATE.search(str(v or ''))
+    if not m: return None
+    try: return datetime(int(m[1]), int(m[2]), int(m[3])).date()
+    except ValueError: return None
+
+
+def is_zero_dte_position(position, now=None):
+    """True only for positions expiring today (ET). Multi-DTE spreads, stocks, ETFs and crypto -> False."""
+    today = (now or datetime.now(timezone.utc)).astimezone(_NY).date()
+    position = position or {}
+    dte = position.get('dte')
+    if dte is not None and not isinstance(dte, bool):
+        try: return int(float(dte)) == 0
+        except (TypeError, ValueError): pass
+    dates = [_parse_iso(position.get(k)) for k in ('expiry', 'expiration', 'expiration_date')]
+    for leg in position.get('legs') or []:
+        if isinstance(leg, dict):
+            dates += [_parse_iso(leg.get(k)) for k in ('expiry', 'expiration')]
+    dates = [d for d in dates if d]
+    if dates:
+        return min(dates) == today
+    symbol = str(position.get('symbol') or '')
+    d = _parse_iso(symbol)
+    if d is None:
+        m = _OCC_DATE.search(symbol.upper())
+        if m:
+            try: d = datetime(2000 + int(m[1]), int(m[2]), int(m[3])).date()
+            except ValueError: d = None
+    if d is not None:
+        return d == today
+    text = ' '.join(str(position.get(k) or '') for k in ('symbol', 'strategy', 'strategy_name')).lower()
+    return '0dte' in text.replace('non-0dte', '')
+
+
 def evaluate_position_alerts(position, price, snapshot=None, now=None):
     """Evaluate one open Mission Control position; returns a list of alert payloads (undeduped)."""
     now = now or datetime.now(timezone.utc)
@@ -236,7 +276,7 @@ def evaluate_position_alerts(position, price, snapshot=None, now=None):
         vs = snapshot.get('vwap_state')
         if (side == 'long' and vs == 'reject') or (side == 'short' and vs == 'reclaim'):
             add('vwap_break', f'VWAP {vs} against {side}', vwap=snapshot['vwap'])
-    if in_flat_closeout_window(now):
+    if in_flat_closeout_window(now) and is_zero_dte_position(position, now):
         add('flat_closeout_315pm', '3:15 PM ET: flatten intraday position')
     return out
 
@@ -375,7 +415,7 @@ FOCUS_DIRECTIONS = ('bullish', 'bearish', 'neutral', 'volatile')
 FOCUS_DAY_TYPES = ('Calm/Range', 'Trend/Catalyst', 'Mixed')
 
 
-def focus_item(symbol, quote=None, snapshot=None, catalyst=None, now=None):
+def focus_item(symbol, quote=None, snapshot=None, catalyst=None, now=None, quote_as_of=None):
     """Build one /api/focus item from real data only; unknown numbers are None."""
     symbol = str(symbol).upper()
     quote, snapshot, catalyst = quote or {}, snapshot or {}, catalyst or {}
@@ -428,14 +468,20 @@ def focus_item(symbol, quote=None, snapshot=None, catalyst=None, now=None):
             'catalyst': str(catalyst.get('headline') or ''), 'predicted_direction': direction,
             'confidence': conf, 'day_type_fit': day_type, 'levels': levels, 'playbook_strategy': playbook,
             'source': 'watcher', 'notes': '; '.join(notes),
+            'quote_as_of': quote_as_of or quote.get('as_of'),
             'updated_at': now.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')}
 
 
-def focus_payload(quotes, snapshots, catalysts, now=None, max_catalysts=6):
-    """POST /api/focus body: SPY and QQQ always, plus hot catalyst tickers (VIX excluded)."""
+def focus_symbols(catalysts, max_catalysts=6):
     hot = [s for s in catalysts if s and s.upper() not in SEED_SYMBOLS and s.upper() != 'VIX'][:max_catalysts]
-    items = [focus_item(sym, quotes.get(sym), snapshots.get(sym), catalysts.get(sym), now)
-             for sym in list(SEED_SYMBOLS) + hot]
+    return list(SEED_SYMBOLS) + hot
+
+
+def focus_payload(quotes, snapshots, catalysts, now=None, max_catalysts=6, as_of=None):
+    """POST /api/focus body: SPY and QQQ always, plus hot catalyst tickers (VIX excluded)."""
+    as_of = as_of or {}
+    items = [focus_item(sym, quotes.get(sym), snapshots.get(sym), catalysts.get(sym), now, as_of.get(sym))
+             for sym in focus_symbols(catalysts, max_catalysts)]
     return {'items': [i for i in items if i['price'] is not None or i['symbol'] in SEED_SYMBOLS],
             'replace_source': 'watcher', 'clear_stale': True}
 
@@ -496,6 +542,9 @@ class Daemon:
         self.position_alerted = set()
         self.last_price = {}
         self.last_snapshot = {}
+        self.last_tick_at = {}
+        self.last_snapshot_at = {}
+        self.quotes_at = {}
         self._telemetry = None
         self._telemetry_task = None
         self._telemetry_at = float('-inf')
@@ -602,6 +651,9 @@ class Daemon:
         self.last_price[tick.symbol.upper()] = tick.price
         self.live_bars.update(tick)
         self.last_snapshot[tick.symbol.upper()] = snapshot
+        at = datetime.now(timezone.utc)
+        self.last_tick_at[tick.symbol.upper()] = at
+        self.last_snapshot_at[tick.symbol.upper()] = at
         shadow = self.shadow.update(snapshot) if shadow_allowed(tick.symbol) else []
         await self.queue.put((self.epoch, tick, snapshot, shadow))
 
@@ -712,13 +764,58 @@ class Daemon:
         await self.ingest_tick(tick)
         return tick
 
+    def stale_stream_symbols(self, now=None):
+        """Streamed (non-REST_INDEX) symbols with no tick in WS_STALE_FALLBACK_SECONDS during market hours."""
+        now = now or datetime.now(timezone.utc)
+        if not is_us_market_hours(now): return []
+        limit = float(os.getenv('WS_STALE_FALLBACK_SECONDS', '45'))
+        out = []
+        for sym in self.watched_symbols():
+            if sym in REST_INDEX: continue
+            last = self.last_tick_at.get(sym)
+            if last is None or (now - last).total_seconds() >= limit:
+                out.append(sym)
+        return out
+
+    async def rest_fallback_quote(self, symbol):
+        """Finnhub REST quote, else Yahoo chart, ingested as a Tick. Returns the Tick or None."""
+        tick = None
+        if os.getenv('FINNHUB_API_KEY'):
+            try:
+                tick = await self.quote_once(symbol)
+            except (httpx.HTTPError, ValueError, KeyError):
+                tick = None
+        if tick: return tick
+        q = await self.fetch_quote(symbol)
+        price = _f((q or {}).get('price'))
+        if not price: return None
+        now = datetime.now(timezone.utc)
+        last = self.indicators.get(symbol).last if symbol in self.indicators else None
+        if last and now <= last: now = last + timedelta(microseconds=1)
+        tick = Tick(symbol, price, 0.0, now)
+        await self.ingest_tick(tick)
+        return tick
+
+    async def rest_quotes_once(self, now=None):
+        done = []
+        if not self.active(): return done
+        if self.rest_quotes_enabled():
+            for symbol in [x for x in self.watched_symbols() if x in REST_INDEX]:
+                try:
+                    if await self.quote_once(symbol): done.append(symbol)
+                except (httpx.HTTPError, ValueError, KeyError): print('REST quote failed', flush=True)
+        stale = self.stale_stream_symbols(now)
+        if stale:
+            print('WS stale; REST fallback for ' + ','.join(stale), flush=True)
+        for symbol in stale:
+            try:
+                if await self.rest_fallback_quote(symbol): done.append(symbol)
+            except (httpx.HTTPError, ValueError, KeyError): print(f'REST fallback failed {symbol}', flush=True)
+        return done
+
     async def rest_quotes(self):
         while True:
-            if self.rest_quotes_enabled() and self.active():
-                for symbol in [x for x in self.watched_symbols() if x in REST_INDEX]:
-                    try:
-                        await self.quote_once(symbol)
-                    except (httpx.HTTPError, ValueError, KeyError): print('REST quote failed', flush=True)
+            await self.rest_quotes_once()
             await asyncio.sleep(float(os.getenv('REST_QUOTE_SECONDS', '15')))
 
     async def publish(self):
@@ -853,7 +950,10 @@ class Daemon:
             q = {**q, 'prior_high': y.get('prior_high'), 'prior_low': y.get('prior_low')}
         q = q or y
         if q:
+            at = datetime.now(timezone.utc)
+            q = {**q, 'as_of': at.isoformat().replace('+00:00', 'Z')}
             self.quotes[symbol] = q
+            self.quotes_at[symbol] = at
         return q
 
     async def seed_quotes_once(self):
@@ -892,7 +992,41 @@ class Daemon:
             await asyncio.sleep(float(os.getenv('BARS_SYNC_SECONDS', '300')))
 
     async def focus_once(self, now=None):
-        payload = focus_payload(self.quotes, self.last_snapshot, self.catalysts, now)
+        """Never stamp a current timestamp on an old price: during market hours, snapshots/quotes older than
+        FOCUS_STALE_SECONDS (60) are replaced by a fresh REST quote."""
+        now = now or datetime.now(timezone.utc)
+        limit = float(os.getenv('FOCUS_STALE_SECONDS', '60'))
+        snaps, as_of = {}, {}
+        market = is_us_market_hours(now)
+        for sym in focus_symbols(self.catalysts):
+            snap, snap_at = self.last_snapshot.get(sym), self.last_snapshot_at.get(sym)
+            fresh_snap = snap is not None and (not market or (snap_at is not None and (now - snap_at).total_seconds() < limit))
+            if fresh_snap:
+                snaps[sym] = snap
+                if snap_at: as_of[sym] = snap_at.isoformat().replace('+00:00', 'Z')
+                continue
+            if market:
+                q_at = self.quotes_at.get(sym)
+                if not (sym in self.quotes and q_at is not None and (now - q_at).total_seconds() < limit):
+                    try:
+                        await self.fetch_quote(YAHOO_ALIAS.get(sym, sym))
+                    except Exception:
+                        pass
+                    if sym in YAHOO_ALIAS and YAHOO_ALIAS[sym] in self.quotes:
+                        self.quotes[sym] = {**self.quotes[YAHOO_ALIAS[sym]], 'symbol': sym}
+                        self.quotes_at[sym] = self.quotes_at.get(YAHOO_ALIAS[sym])
+                q_at = self.quotes_at.get(sym)
+                if sym in self.quotes and not (q_at is not None and (now - q_at).total_seconds() < limit):
+                    continue  # no fresh price at all: omit rather than serve a stale one
+            if self.quotes.get(sym, {}).get('as_of'): as_of[sym] = self.quotes[sym]['as_of']
+        quotes = {k: v for k, v in self.quotes.items()}
+        if market:
+            for sym in focus_symbols(self.catalysts):
+                if sym not in snaps:
+                    q_at = self.quotes_at.get(sym)
+                    if not (q_at is not None and (now - q_at).total_seconds() < limit):
+                        quotes.pop(sym, None)
+        payload = focus_payload(quotes, snaps, self.catalysts, now, as_of=as_of)
         return await self.post('/api/focus', payload) if payload['items'] else False
 
     async def internals_once(self):

@@ -216,7 +216,10 @@ public struct DemoMissionControlService: MissionControlService {
                                     predictedMovePct: 2.4, direction: "up", actualMovePct: 3.1, status: .graded, directionHit: true, errorPct: 0.7),
                 PredictionScoreItem(id: "demo-p2", symbol: "SPY", headline: "Fed minutes show officials open to slower cuts",
                                     scoredBy: "deepseek", predictedMovePct: -0.6, direction: "down"),
-            ])
+            ],
+            // Trades only (excludes deposits): demo-t1 closed +$38.50, NVDA open at -$12.25.
+            grokBotPnL: GrokBotPnL(totalPnL: 26.25, realizedPnL: 38.50, unrealizedPnL: -12.25, closedTradesCount: 1,
+                                   openPositionsCount: 1, wins: 1, losses: 0, winRatePct: 100, excludesDeposits: true))
     }
 
     public func focus() async throws -> FocusFeed {

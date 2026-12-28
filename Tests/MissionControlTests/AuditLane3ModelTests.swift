@@ -85,7 +85,7 @@ final class AuditLane3ModelTests: XCTestCase {
     func testPlaybookComplete() {
         XCTAssertEqual(PlaybookGuideData.indicators.map(\.id),
                        ["vwap", "orb", "ema_9_20", "rsi_14", "macd", "rvol", "atr", "vix", "greeks", "confluence", "internals"])
-        XCTAssertEqual(PlaybookGuideData.activeStrategies.count, 3)
+        XCTAssertEqual(PlaybookGuideData.activeStrategies.count, 4)
         XCTAssertEqual(PlaybookGuideData.parkedStrategies.count, 7)
         XCTAssertFalse(PlaybookGuideData.guardrails.isEmpty)
         XCTAssertEqual(Set(PlaybookGuideData.all.map(\.id)).count, PlaybookGuideData.all.count)

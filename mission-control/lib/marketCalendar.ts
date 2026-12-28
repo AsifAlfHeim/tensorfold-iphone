@@ -105,3 +105,17 @@ export function zeroDteDays(now: Date): number {
   const { date, secs } = etClock(now), end = closeSecs(date);
   return (isTradingDay(date) && secs < end ? end - Math.max(secs, OPEN_SECS) : CLOSE_SECS - OPEN_SECS) / 86400;
 }
+
+/** Regular US equity session right now (Mon–Fri trading days, 09:30 ET to the close, half-days honored). */
+export function isRegularHours(now: Date = new Date()): boolean {
+  const { date, secs } = etClock(now);
+  return isTradingDay(date) && secs >= OPEN_SECS && secs < closeSecs(date);
+}
+
+/** True when it is regular market hours AND the snapshot timestamp is missing, invalid, or older than maxAgeMs. */
+export function isSnapshotStale(updatedAt: unknown, now: Date = new Date(), maxAgeMs = 60_000): boolean {
+  if (!isRegularHours(now)) return false;
+  if (updatedAt === null || updatedAt === undefined || updatedAt === "") return true;
+  const t = new Date(updatedAt as string).getTime();
+  return !Number.isFinite(t) || now.getTime() - t > maxAgeMs;
+}
