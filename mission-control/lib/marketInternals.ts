@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { etClock } from "./marketCalendar";
 import { ensureMarketInternalsSchema } from "./migrate";
 
 export type InternalItem = { symbol: string; label: string; group: "macro" | "sector"; price: number | null; change: number | null; change_pct: number | null; updated_at: string | null };
@@ -48,13 +49,19 @@ export function parseIngestItems(v: unknown): InternalItem[] | string {
 }
 
 export function parseYahooChart(j: any, symbol: string): InternalItem | null {
-  const meta = j?.chart?.result?.[0]?.meta;
+  const res = j?.chart?.result?.[0], meta = res?.meta;
   const def = INTERNALS.find((d) => d.symbol === symbol);
   const price = n(meta?.regularMarketPrice);
   if (!def || price === null) return null;
-  const prev = n(meta?.chartPreviousClose ?? meta?.previousClose);
+  const at = n(meta?.regularMarketTime);
+  const quotedAt = at !== null ? new Date(at * 1000) : null;
+  // With range=5d, chartPreviousClose is the close before the whole window. Use the last daily close before the quote's own session.
+  const stamps: unknown[] = res?.timestamp ?? [], closes: unknown[] = res?.indicators?.quote?.[0]?.close ?? [];
+  const today = quotedAt ? etClock(quotedAt).date : null;
+  const prior = stamps.map((t, i) => ({ d: etClock(new Date(Number(t) * 1000)).date, c: n(closes[i]) })).filter((x) => x.c !== null && today !== null && x.d < today).at(-1)?.c ?? null;
+  const prev = prior ?? n(meta?.previousClose ?? (stamps.length ? null : meta?.chartPreviousClose));
   const change = prev ? Math.round((price - prev) * 10000) / 10000 : null;
-  return { ...def, price, change, change_pct: prev ? Math.round(((price - prev) / prev) * 10000) / 100 : null, updated_at: new Date().toISOString() };
+  return { ...def, price, change, change_pct: prev ? Math.round(((price - prev) / prev) * 10000) / 100 : null, updated_at: (quotedAt ?? new Date()).toISOString() };
 }
 
 async function fetchYahoo(symbol: string): Promise<InternalItem | null> {
@@ -80,14 +87,19 @@ const respond = (items: InternalItem[], source: "live" | "cache" | "watcher") =>
   return { updated_at: ts.at(-1) ?? null, regime: computeRegime(items), source, items };
 };
 
+/** Quote times stop at the close, so freshness off-hours is judged by when we last asked, not by the quote stamp. */
+let lastFetch = -Infinity;
+export const _resetInternals = () => { lastFetch = -Infinity; };
+
 export async function loadInternals(now = Date.now()) {
   await ensureMarketInternalsSchema();
   const rows = ((await sql()`SELECT * FROM market_internals`.catch(() => [])) ?? []) as Record<string, unknown>[];
   const cached = orderItems(rows);
   const fresh = cached.every((i) => i.price !== null && i.updated_at && now - Date.parse(i.updated_at) <= STALE_MS);
-  if (rows.length && fresh) return respond(cached, "cache");
+  if (rows.length && (fresh || (now - lastFetch < STALE_MS && cached.every((i) => i.price !== null)))) return respond(cached, "cache");
   const live = (await Promise.all(INTERNALS.map((d) => fetchYahoo(d.symbol)))).filter((x): x is InternalItem => !!x);
   if (!live.length) return respond(cached, "cache");
+  lastFetch = now;
   await upsertInternals(live).catch(() => null);
   const merged = orderItems([...rows, ...live.map((l) => ({ ...l }))].reduce((acc: Record<string, unknown>[], r) => [...acc.filter((a) => a.symbol !== r.symbol), r], []));
   return respond(merged, "live");

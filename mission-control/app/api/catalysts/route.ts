@@ -3,6 +3,7 @@ import { sendApnsAlert } from "@/lib/apns";
 import { sql } from "@/lib/db";
 import { forwardToGrok } from "@/lib/forward";
 import { bad, guardRead, num, readIngest, str, ts } from "@/lib/http";
+import { confidenceFraction } from "@/lib/marketFields";
 import { ensureNewsAccuracySchema } from "@/lib/migrate";
 import { summarizeAccuracy } from "@/lib/newsAccuracy";
 import { buildPacket, packetToMarkdown } from "@/lib/packets";
@@ -20,7 +21,7 @@ export async function POST(req: Request) {
   const symbol = str(b.symbol)?.toUpperCase() ?? null;
   const c = {
     symbol, headline, source: str(b.source), url: str(b.url), score: num(b.score),
-    predicted_move_pct: num(b.predicted_move_pct), confidence: num(b.confidence),
+    predicted_move_pct: num(b.predicted_move_pct), confidence: confidenceFraction(b.confidence),
     scored_by: str(b.scored_by), rationale: str(b.rationale),
   };
   const accuracy = await ensureNewsAccuracySchema();
@@ -74,5 +75,5 @@ export async function GET(req: Request) {
     accRows = ((await db`SELECT score, predicted_move_pct, outcome_15m, outcome_60m FROM news_catalysts
       WHERE published_at > now() - interval '90 days'`) as Record<string, unknown>[]) ?? [];
   } catch { accRows = []; }
-  return NextResponse.json({ catalysts: rows, accuracy_summary: summarizeAccuracy(accRows) });
+  return NextResponse.json({ catalysts: ((rows ?? []) as Record<string, unknown>[]).map((c) => (c.confidence === undefined || c.confidence === null ? c : { ...c, confidence: confidenceFraction(c.confidence) })), accuracy_summary: summarizeAccuracy(accRows) });
 }

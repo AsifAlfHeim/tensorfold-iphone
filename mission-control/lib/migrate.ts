@@ -112,6 +112,13 @@ export const HOUSE_MONEY_DDL = [
   "ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS contracts_trimmed INTEGER",
 ];
 
+/** Audit fixes, Dec 2026: additive columns for position IV and quote provenance. */
+export const POSITION_IV_DDL = ["ALTER TABLE position_monitors ADD COLUMN IF NOT EXISTS iv DOUBLE PRECISION"];
+export const QUOTE_TIME_DDL = [
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS quote_as_of TIMESTAMPTZ",
+  "ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS session_date DATE",
+];
+
 const memo = new Map<string, Promise<boolean>>();
 
 function run(key: string, ddl: string[]): Promise<boolean> {
@@ -136,9 +143,9 @@ export const ensureTelemetrySchema = () => run("telemetry", TELEMETRY_DDL);
 export const ensurePortfolioSchema = () => run("portfolio", PORTFOLIO_DDL);
 export const ensureFocusSchema = () => run("focus", FOCUS_DDL);
 export const ensureShadowClean = () => run("shadow-vix", SHADOW_CLEANUP_DDL);
-export const ensureMarketSchema = () => run("market", MARKET_DDL);
+export const ensureMarketSchema = () => run("market", [...MARKET_DDL, ...QUOTE_TIME_DDL]);
 export const ensureWatchlistSchema = () => run("watchlist", WATCHLIST_DDL);
-export const ensurePositionsSchema = () => run("positions", [...POSITIONS_DDL, ...HOUSE_MONEY_DDL]);
+export const ensurePositionsSchema = () => run("positions", [...POSITIONS_DDL, ...HOUSE_MONEY_DDL, ...POSITION_IV_DDL]);
 export const ensureMarketBarsSchema = () => run("market-bars", MARKET_BARS_DDL);
 export const ensurePortfolioHistorySchema = () => run("portfolio-history", PORTFOLIO_HISTORY_DDL);
 export const ensureDecisionsSchema = () => run("decisions", DECISIONS_DDL);

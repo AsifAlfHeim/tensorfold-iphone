@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { etInstant, latestSession } from "./marketCalendar";
 
 export const HISTORY_RANGES = ["1d", "1w", "1m", "all"] as const;
 export type HistoryRange = (typeof HISTORY_RANGES)[number];
@@ -42,7 +43,8 @@ export async function appendHistory(a: Row) {
 export async function loadHistory(range: HistoryRange) {
   const db = sql();
   const days = DAYS[range];
-  const since = days === null ? null : new Date(Date.now() - days * 86400_000).toISOString();
+  // "1D" is the latest trading session, not the last 24 hours, so weekends still show Friday.
+  const since = days === null ? null : new Date(range === "1d" ? etInstant(latestSession(new Date()), 0) : Date.now() - days * 86400_000).toISOString();
   const query = () => (since === null
     ? db`SELECT * FROM portfolio_history ORDER BY recorded_at ASC, id ASC LIMIT 5000`
     : db`SELECT * FROM portfolio_history WHERE recorded_at >= ${since} ORDER BY recorded_at ASC, id ASC LIMIT 5000`);
@@ -58,6 +60,11 @@ export async function loadHistory(range: HistoryRange) {
       rows2 = [{ id: null, recorded_at: new Date().toISOString(), account_mask: acct.account_mask, total_equity: acct.total_equity,
         cash: acct.cash, buying_power: acct.buying_power, day_pnl: f(acct.day_realized_pnl) + f(acct.day_unrealized_pnl), total_pnl: 0 }];
     }
+  }
+  if (range === "1d" && since !== null && rows2.length) {
+    const prior = ((await db`SELECT * FROM portfolio_history WHERE recorded_at < ${since} ORDER BY recorded_at DESC, id DESC LIMIT 1`) ?? []) as Row[];
+    const base = prior.find((x) => x && x.total_equity !== undefined && x.id !== rows2[0].id);
+    if (base) rows2 = [base, ...rows2];
   }
   const rows = rows2;
   const mask = rows.length ? String(rows[rows.length - 1].account_mask ?? "") || null : null;

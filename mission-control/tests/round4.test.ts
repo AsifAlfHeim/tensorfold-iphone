@@ -92,7 +92,7 @@ describe("house money", () => {
     expect(row).toMatchObject({ scaled_out: false, initial_cost_recovered: false, contracts_trimmed: null });
     const op = normalizeOpenPosition({ symbol: "nvda", qty: 6, avg_entry: 2, scaled_out: true, contracts_trimmed: 3 }, 0) as any;
     expect(op).toMatchObject({ symbol: "NVDA", scaled_out: true, contracts_trimmed: 3 });
-    expect(op.house_money.risk_free_runner).toBe(true);
+    expect(op.house_money).toMatchObject({ risk_free_runner: false, status: "partial_trim" }); // trim alone does not prove recovery
     expect(normalizeOpenPosition({ symbol: "X", scaled_out: 3 }, 1)).toMatch(/open_positions\[1\]/);
   });
   it("positions POST preserves stored values when fields omitted", async () => {
@@ -132,8 +132,8 @@ describe("portfolio calendar", () => {
     expect(c.summary).toMatchObject({ net_pnl: 35, trading_days: 2, green_days: 1, red_days: 0, flat_days: 1, total_trades: 4, wins: 1, losses: 2, win_rate: 33.33 });
   });
   it("empty month and zero equity fallback", () => {
-    expect(buildPortfolioCalendar("2027-01", [], [], [], 0)).toMatchObject({ days: [], summary: { net_pnl: 0, total_trades: 0, win_rate: 0 } });
-    expect(buildPortfolioCalendar("2026-12", [trades[0]], [], [], 0).days[0].realized_pnl_pct).toBe(100);
+    expect(buildPortfolioCalendar("2027-01", [], [], [], 0)).toMatchObject({ days: [], summary: { net_pnl: 0, total_trades: 0, win_rate: null } });
+    expect(buildPortfolioCalendar("2026-12", [trades[0]], [], [], 0).days[0].realized_pnl_pct).toBeNull(); // unknown equity: no fabricated %
     expect(monthBounds("2026-12").to).toBe("2027-01-02T00:00:00.000Z");
   });
   it("route: auth, validation, and real queries", async () => {

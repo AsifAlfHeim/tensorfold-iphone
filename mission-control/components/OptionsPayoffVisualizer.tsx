@@ -1,7 +1,12 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { activeOptionStrategies, underlyingOf } from "@/lib/options";
-import { analyzeStrategy, defaultIv, flatCloseoutCountdown, legsFromPosition, timeDecayHeatmap, whatIfPresets, type PayoffLeg, type WhatIfPreset } from "@/lib/optionsPayoff";
+import {maxRiskPerTrade} from "@/lib/preservationLadder";
+import {InfoPopover} from "./PlaybookGuide";
+import {formatLabel} from "./format";
+import {strategyTopic} from "./playbookData";
+import {activeUiOptions,completeLegs,optionKey} from "./positionDisplay";
+import { underlyingOf } from "@/lib/options";
+import { analyzeStrategy, defaultIv, flatCloseoutCountdown, timeDecayHeatmap, whatIfPresets, type PayoffLeg, type WhatIfPreset } from "@/lib/optionsPayoff";
 import { HouseMoneyTracker } from "./HouseMoneyTracker";
 import { GreeksMeter } from "./GreeksMeter";
 import { PREVIEW_EVENT, type PayoffPreviewDetail } from "./OptionsChainSandbox";
@@ -13,18 +18,23 @@ type Model = { key: string; title: string; underlying: string; legs: PayoffLeg[]
 const legIv = (legs: PayoffLeg[]) => legs.find((l) => l.iv)?.iv ?? null;
 
 /** OptionStrat / thinkorswim-style payoff visualizer with T+0 curve, heatmap and What-If preview mode. */
-export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPositions = [], initialMarket = [], symbol }: { initialPositions?: Row[]; initialOpenPositions?: Row[]; initialMarket?: Row[]; symbol?: string }) {
+export function OptionsPayoffVisualizer({ initialEquity, initialPositions = [], initialOpenPositions = [], initialMarket = [], symbol }: { initialEquity?:number|null; initialPositions?: Row[]; initialOpenPositions?: Row[]; initialMarket?: Row[]; symbol?: string }) {
   const [positions, setPositions] = useState(initialPositions);
   const [openPositions, setOpenPositions] = useState(initialOpenPositions);
   const [market, setMarket] = useState(initialMarket);
+  const [delayed,setDelayed]=useState(false);
   const [now, setNow] = useState<Date | null>(null);
-  const [sel, setSel] = useState(0);
+  const [selected,setSelected]=useState<string|null>(null);
+  const [equity,setEquity]=useState(initialEquity);
+  const [elapsed,setElapsed]=useState(0);
+  const [shift,setShift]=useState(0);
   const [mode, setMode] = useState<"usd" | "pct">("usd");
   const [hover, setHover] = useState<number | null>(null);
-  const [presetId, setPresetId] = useState("spy-bull-put");
-  const [edit, setEdit] = useState<{ legs: PayoffLeg[]; dte: number; iv: number; qty: number } | null>(null);
+  const [presetId, setPresetId] = useState("starter");
+  const [draft, setEdit] = useState<{ legs: PayoffLeg[]; dte: number; iv: number; qty: number } | null>(null);
   const ref = useRef<SVGSVGElement | null>(null);
   const [ext, setExt] = useState<PayoffPreviewDetail | null>(null);
+  useEffect(()=>{setShift(0);setElapsed(0);setHover(null)},[selected,presetId,ext]);
   useEffect(() => {
     const h = (e: Event) => { const d = (e as CustomEvent<PayoffPreviewDetail>).detail; if (d && d.legs?.length && (!symbol || d.underlying === symbol)) { setExt(d); setHover(null); } };
     window.addEventListener(PREVIEW_EVENT, h);
@@ -36,26 +46,42 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
     const tick = setInterval(() => setNow(new Date()), 1000);
     const load = async () => {
       try {
-        const [p, pf, m] = await Promise.all(["/api/positions", "/api/portfolio", "/api/market"].map((u) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))));
+        const [p, pf, m] = await Promise.all(["/api/positions", "/api/portfolio", "/api/market"].map((u) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(()=>null)));
+        setDelayed(!p||!pf||!m);
         if (p?.positions) setPositions(p.positions);
+        if(pf)setEquity(pf.account?.total_equity??null);
         if (Array.isArray(pf?.open_positions)) setOpenPositions(pf.open_positions);
         if (m?.snapshots) setMarket(m.snapshots);
       } catch { /* keep last good data */ }
     };
+    if(initialEquity==null)void load();
     const poll = setInterval(load, 15000);
     return () => { clearInterval(tick); clearInterval(poll); };
   }, []);
 
-  const px = useMemo(() => new Map(market.map((m) => [String(m.symbol).toUpperCase(), m.price === null || m.price === undefined ? null : Number(m.price)])), [market]);
+  const px = useMemo(() => new Map(market.map((m) => [String(m.symbol).toUpperCase(), !(Number(m.price)>0) ? null : Number(m.price)])), [market]);
   const vix = px.get("VIX") ?? null;
-  const live = useMemo(() => activeOptionStrategies(positions, openPositions).map((p, i): Model => {
-    const legs = legsFromPosition(p);
-    return { key: `${p.symbol}:${i}`, title: String(p.strategy_name ?? p.symbol ?? "Option"), underlying: underlyingOf(p), legs, dte: Number(p.dte ?? 0),
-      iv: legIv(legs) ?? (p.iv ? Number(p.iv) : null), net: p.net_debit_credit === null || p.net_debit_credit === undefined ? null : Number(p.net_debit_credit), netType: p.net_type ? String(p.net_type) : null, preview: false };
-  }).filter((m) => m.legs.length && (!symbol || m.underlying === symbol)), [positions, openPositions, symbol]);
-  const presets = useMemo(() => whatIfPresets(px.get("SPY"), px.get("QQQ"), vix), [px, vix]);
+  const live = useMemo(() => activeUiOptions(positions, openPositions).map((p, i): Model => {
+    const legs = completeLegs(p);
+    const signature=(p.legs as Row[]).map(l=>[l.strike||"—",l.option_type??"?",l.expiry??""].join(" ")).join(" / ");
+    return { key: optionKey(p)+":"+(p.id??p.position_id??""), title: [underlyingOf(p),formatLabel(p.strategy_name??p.strategy??"Option"),signature].join(" · "), underlying: underlyingOf(p), legs, dte: Number(p.dte ?? 0),
+      iv: legIv(legs) ?? (Number(p.iv)>.01 ? Number(p.iv) : null), net: p.net_debit_credit === null || p.net_debit_credit === undefined ? null : Number(p.net_debit_credit), netType: p.net_type ? String(p.net_type) : null, preview: false };
+  }).filter((m) => (!symbol || m.underlying === symbol)), [positions, openPositions, symbol]);
+  const presets = useMemo(() => {
+    const others=whatIfPresets(px.get("SPY"),px.get("QQQ"),vix,{equity});
+    const base=others[0];
+    const k=Math.round(base.spot);
+    // A hypothetical debit, never a market quote. Round down to a whole cent.
+    const debit=Math.min(45,Math.max(1,Math.floor((equity??180)*.25)))/100;
+    const starter: WhatIfPreset={...base,id:"starter",name:"SPY $1 Call Debit Spread · sample",underlying:"SPY",net_type:"debit",dte:1,
+      legs:[{side:"buy",strike:k,option_type:"call",qty:1,entry_price:Number((.5+debit).toFixed(2))},
+            {side:"sell",strike:k+1,option_type:"call",qty:1,entry_price:.5}]};
+    return [starter,...others];
+  }, [px,vix,equity]);
+  const sel=Math.max(0,live.findIndex(m=>m.key===selected));
+  useEffect(()=>{if(live.length&&!live.some(m=>m.key===selected))setSelected(live[0].key)},[live,selected]);
   const preset: WhatIfPreset = presets.find((p) => p.id === presetId) ?? presets[0];
-  useEffect(() => { setEdit({ legs: preset.legs.map((l) => ({ ...l })), dte: preset.dte, iv: preset.iv, qty: 1 }); }, [presetId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const edit=draft??{legs:preset.legs,dte:preset.dte,iv:preset.iv,qty:1};
 
   const previewing = !ext && !live.length;
   const model: Model | null = ext
@@ -64,9 +90,16 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
     ? edit && { key: preset.id, title: `${preset.name} · What-If`, underlying: preset.underlying, legs: edit.legs.map((l) => ({ ...l, qty: edit.qty })), dte: edit.dte, iv: edit.iv, net: null, netType: null, preview: true }
     : live[Math.min(sel, live.length - 1)];
   const spot = model ? px.get(model.underlying) ?? (ext ? ext.spot : previewing ? preset.spot : null) : null;
-  const iv = model?.iv ?? defaultIv(vix);
-  const a = useMemo(() => model && analyzeStrategy(model.legs, { spot, dte: model.dte, iv, net: model.net, netType: model.netType, steps: 160 }), [model, spot, iv]);
-  const heat = useMemo(() => model && timeDecayHeatmap(model.legs, { spot, dte: model.dte, iv, net: model.net, netType: model.netType, rows: 9 }), [model, spot, iv]);
+  const iv = Math.max(.01,(model?.iv ?? defaultIv(vix))+shift/100);
+  const days=Math.max(0,(model?.dte??0)-elapsed);
+  const ready=!!model?.legs.length&&((Number.isFinite(model.net)&&Number(model.net)!==0)||model.legs.every(l=>Number.isFinite(l.entry_price)&&Number(l.entry_price)>0));
+  const limitPct=equity==null?25:Math.min(25,maxRiskPerTrade(equity).pct);
+  const limit=equity==null?null:Math.max(0,equity*limitPct/100);
+  const valuationDate=new Date((now?.getTime()??Date.now())+Math.min(elapsed,model?.dte??0)*86400000);
+  const scenario=model?.legs.map(l=>({...l,iv:l.iv?Math.max(.011,l.iv+shift/100):null}))??[];
+  const a = useMemo(() => ready && model ? analyzeStrategy(scenario, { spot, now:valuationDate,dte: days, iv, net: model.net, netType: model.netType, steps: 160,equity }):null, [ready,model, spot, iv,days,valuationDate,scenario,equity]);
+  const heat = useMemo(() => ready && model ? timeDecayHeatmap(scenario, { spot, now:valuationDate,dte: days, iv, net: model.net, netType: model.netType, rows: 9 }):null, [ready,model, spot, iv,days,valuationDate,scenario,equity]);
+  const breach=!!a?.valid&&(a.maxLoss===null||(limit!=null&&Math.abs(a.maxLoss)>limit));
   const cd = now ? flatCloseoutCountdown(now) : null;
 
   const geo = useMemo(() => {
@@ -90,33 +123,42 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
   };
   const hp = hover !== null && a ? a.points[hover] : null;
   const fmtY = (v: number) => (mode === "pct" ? `${v.toFixed(0)}%` : usd(v).replace(".00", ""));
-  const setLeg = (i: number, patch: Partial<PayoffLeg>) => setEdit((e) => e && { ...e, legs: e.legs.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
+  const setLeg = (i: number, patch: Partial<PayoffLeg>) => setEdit({ ...edit, legs: edit.legs.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
 
   if (symbol && !live.length && !ext) return null; // ticker pages only show real positions, never the What-If preview
   return (
-    <section className="card" id="payoff"><h2>Options Payoff · Expiration &amp; T+0</h2>
+    <section className="card" id="payoff"><h2>Options Payoff · Expiration &amp; T+0 <InfoPopover topicId="risk"/></h2>
+      {delayed&&<div className="amber">Refresh delayed · model may use an older quote</div>}
+      {model&&<div className="small">{model.title}<InfoPopover topicId={strategyTopic(model.title)}/></div>}
+      {breach&&<div role="alert" className="risk-alert">Risk Guardrail · {a?.maxLoss==null?"Unlimited loss":usd(Math.abs(a.maxLoss))+" max loss"} exceeds {limitPct}% of equity {limit!=null?"("+usd(limit)+")":""}. Reduce size or skip. <InfoPopover topicId="risk"/></div>}
+      {limit==null&&<small className="amber">Equity unavailable · risk limit not verified</small>}
+      {previewing&&<small className="dim">Illustrative premiums · {px.get(preset.underlying)?"market":"synthetic"} spot {usd(spot)}</small>}
       <div className="row" style={{ flexWrap: "wrap" }}>
         <div className="chips">
           {model && <span className="chip acc">{model.dte <= 0 ? "0DTE" : `${model.dte} DTE`}</span>}
           <span className={`chip ${cd?.flat ? "warn" : cd?.rth ? "ok" : "dim"}`}>{cd ? cd.label : "—"}</span>
           {previewing && <span className="chip warn">What-If preview · no live position</span>}
-          {ext && <span className="chip acc">Chain preview · {ext.title}</span>}
+          {ext && <span className="chip acc">Chain preview · {formatLabel(ext.source??"Unknown source")} · {ext.updated??"No timestamp"}</span>}
           {ext && <button className="pill" onClick={() => { setExt(null); setHover(null); }}>✕ Exit preview</button>}
-          <span className="chip dim">IV {pct(iv * 100, 1, false)}{model?.iv ? "" : vix ? " (VIX)" : " (default)"}</span>
+          <span className="chip dim">IV {pct(iv * 100, 1, false)}{model?.iv ? "" : vix ? " (VIX)" : " (default)"}{vix&&!model?.iv?<InfoPopover topicId="vix"/>:null}</span>
         </div>
         <div className="seg compact"><button className={mode === "usd" ? "on" : ""} onClick={() => setMode("usd")}>$</button><button className={mode === "pct" ? "on" : ""} onClick={() => setMode("pct")}>%</button></div>
       </div>
-      {!ext && !previewing && live.length > 1 && <div className="pills">{live.map((m, i) => <button key={m.key} className={`pill ${i === sel ? "on" : ""}`} onClick={() => { setSel(i); setHover(null); }}>{m.title}</button>)}</div>}
-      {previewing && <div className="pills wi-fade">{presets.map((p) => <button key={p.id} className={`pill ${p.id === preset.id ? "on" : ""}`} onClick={() => { setPresetId(p.id); setHover(null); }}>{p.name}</button>)}</div>}
+      {!ext && !previewing && live.length > 1 && <div className="pills">{live.map((m, i) => <button key={m.key} className={`pill ${i === sel ? "on" : ""}`} onClick={() => { setSelected(m.key); setHover(null); }}>{m.title}</button>)}</div>}
+      {previewing && <div className="pills wi-fade">{presets.map((p) => <button key={p.id} className={`pill ${p.id === preset.id ? "on" : ""}`} onClick={() => { setEdit(null);setPresetId(p.id); setHover(null); }}>{p.name}</button>)}</div>}
+      {model&&<div className="rgrid">
+        <label>Days forward {Math.min(elapsed,model.dte)}<input type="range" min={0} max={model.dte} step={1} value={Math.min(elapsed,model.dte)} disabled={!model.dte} onChange={e=>setElapsed(Number(e.target.value))}/></label>
+        <label>IV shift {shift} pts<input type="range" min={-20} max={20} value={shift} onChange={e=>setShift(Number(e.target.value))}/></label>
+      </div>}
       {model && a && geo ? (<>
         <div className="statstrip">
           <div><small>Max profit</small><b className="up">{a.maxProfit === null ? "Unlimited" : usd(a.maxProfit)}</b></div>
-          <div><small>Max loss</small><b className="down">{a.maxLoss === null ? "Unlimited" : usd(a.maxLoss)}</b></div>
+          <div><small>Max loss <InfoPopover topicId="risk"/></small><b className="down">{a.maxLoss === null ? "Unlimited" : usd(a.maxLoss)}</b></div>
           <div><small>R:R</small><b>{a.riskRewardRatio === null ? "—" : `${n(a.riskRewardRatio)} : 1`}</b></div>
           <div><small>Breakeven</small><b>{a.breakevens.length ? a.breakevens.map((b) => n(b)).join(" / ") : "—"}</b></div>
           <div><small>{a.netCost < 0 ? "Net credit" : "Net debit"}</small><b>{usd(Math.abs(a.netCost))}</b></div>
         </div>
-        <GreeksMeter legs={model.legs} underlying={spot} iv={iv} dte={model.dte} />
+        <GreeksMeter breach={breach} legs={scenario} underlying={spot} valuationDate={valuationDate} iv={iv} dte={days} />
         <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label="Options payoff diagram"
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
           onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)}>
@@ -144,22 +186,22 @@ export function OptionsPayoffVisualizer({ initialPositions = [], initialOpenPosi
           : <span>Solid = expiration · dashed = T+0 (Black-Scholes). Hover to scrub.</span>}</div>
         {heat && (<><h3>Time-decay heatmap</h3>
           <table className="heat"><thead><tr><th>{model.underlying}</th>{heat.columns.map((c) => <th key={c.label}>{c.label}{c.dte > 0 && c.dte >= 1 ? ` · ${n(c.dte, 0)}d` : ""}</th>)}</tr></thead>
-            <tbody>{heat.rows.map((r) => (<tr key={r.price}><td>{n(r.price)}</td>{r.cells.map((c) => (
-              <td key={c.label} style={{ background: c.heat >= 0 ? `rgba(52,211,153,${(Math.abs(c.heat) * 0.55).toFixed(2)})` : `rgba(248,113,113,${(Math.abs(c.heat) * 0.55).toFixed(2)})` }}>{usd(c.pnl).replace(".00", "")}</td>))}</tr>))}</tbody></table></>)}
+            <tbody>{heat.rows.map((r) => (<tr key={r.price} className={spot!=null&&Math.abs(r.price-spot)<.005?"spot-row":""}><td>{n(r.price)}</td>{r.cells.map((c) => (
+              <td key={c.label} style={{ background: c.heat >= 0 ? `rgba(52,211,153,${(Math.abs(c.heat) * 0.55).toFixed(2)})` : `rgba(248,113,113,${(Math.abs(c.heat) * 0.55).toFixed(2)})` }}>{usd(Math.round(c.pnl)).replace(".00", "")}</td>))}</tr>))}</tbody></table></>)}
         {previewing && edit && (<div className="tp-body wi-fade"><b className="small">What-If controls</b>
           <div className="rgrid">{edit.legs.map((l, i) => (<label key={i} className="wi-ctl"><small>{l.side.toUpperCase()} {l.option_type.toUpperCase()} strike</small>
-            <span className="stepper"><button onClick={() => setLeg(i, { strike: l.strike - 1 })}>−</button><b>{n(l.strike, 0)}</b><button onClick={() => setLeg(i, { strike: l.strike + 1 })}>+</button></span>
+            <span className="stepper"><button disabled={l.strike<=1} onClick={() => setLeg(i, { strike: l.strike - 1 })}>−</button><b>{n(l.strike, 0)}</b><button onClick={() => setLeg(i, { strike: l.strike + 1 })}>+</button></span>
             <small>Premium {n(l.entry_price)}</small>
-            <input type="range" min={0} max={Math.max(5, (l.entry_price ?? 1) * 3)} step={0.05} value={l.entry_price ?? 0} onChange={(e) => setLeg(i, { entry_price: Number(e.target.value) })} /></label>))}
-            <label className="wi-ctl"><small>Qty</small><span className="stepper"><button onClick={() => setEdit({ ...edit, qty: Math.max(1, edit.qty - 1) })}>−</button><b>{edit.qty}</b><button onClick={() => setEdit({ ...edit, qty: edit.qty + 1 })}>+</button></span></label>
+            <input type="range" min={0.01} max={Math.max(5, (l.entry_price ?? 1) * 3)} step={0.01} value={l.entry_price ?? 0} onChange={(e) => setLeg(i, { entry_price: Number(e.target.value) })} /></label>))}
+            <label className="wi-ctl"><small>Qty</small><span className="stepper"><button disabled={edit.qty<=1} onClick={() => setEdit({ ...edit, qty: Math.max(1, edit.qty - 1) })}>−</button><b>{edit.qty}</b><button onClick={() => setEdit({ ...edit, qty: edit.qty + 1 })}>+</button></span></label>
             <label className="wi-ctl"><small>DTE {edit.dte}d</small><input type="range" min={0} max={60} step={1} value={edit.dte} onChange={(e) => setEdit({ ...edit, dte: Number(e.target.value) })} /></label>
             <label className="wi-ctl"><small>IV {(edit.iv * 100).toFixed(0)}%</small><input type="range" min={0.05} max={1.2} step={0.01} value={edit.iv} onChange={(e) => setEdit({ ...edit, iv: Number(e.target.value) })} /></label>
           </div>
-          {edit.qty >= 2 && (() => { const net = Math.abs(edit.legs.reduce((t, l) => t + (l.side === "buy" ? 1 : -1) * (l.entry_price ?? 0), 0));
+          {edit.qty >= 2 && edit.legs.length===1 && edit.legs[0].side==="buy" && (() => { const net = Math.abs(edit.legs.reduce((t, l) => t + (l.side === "buy" ? 1 : -1) * (l.entry_price ?? 0), 0));
             const mark = Math.abs(edit.legs.reduce((t, l) => t + (l.side === "buy" ? 1 : -1) * (l.mark_price ?? l.entry_price ?? 0), 0));
             return net > 0 ? <HouseMoneyTracker key={`${preset.id}:${edit.qty}`} qty={edit.qty} avgEntry={net} mark={mark} isOption /> : null; })()}
           <small className="dim">Hypothetical preview from theoretical prices. Not a trade and not recorded anywhere.</small></div>)}
-      </>) : <div className="banner">Loading payoff…</div>}
+      </>) : <div className="banner">{a?.error??(!model?.legs.length?"Live position unavailable for valuation · check leg type, side, quantity and expiry":"Entry price missing · valuation unavailable")}</div>}
     </section>
   );
 }

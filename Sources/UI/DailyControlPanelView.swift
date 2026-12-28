@@ -30,9 +30,10 @@ struct DailyControlPanelView: View {
                 Label(e, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(Alena.red)
             }
             if let u = c.updatedAt {
-                Text("Last change \(c.updatedBy.map { "by \($0) " } ?? "")· \(formatted(u))").font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim)
+                Text("Last change \(c.updatedBy.map { "by \(AlenaUIFormat.humanize($0)) " } ?? "")· \(formatted(u))").font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim)
             }
         }
+        .monospacedDigit()
         .alenaCard(tint: c.pausedNewEntries ? Alena.amber : nil)
         .onAppear { if !noteEdited { noteDraft = c.note ?? "" } }
         .onChange(of: c.note) { _, n in if !noteEdited { noteDraft = n ?? "" } }
@@ -44,7 +45,7 @@ struct DailyControlPanelView: View {
         Toggle(isOn: Binding(get: { c.pausedNewEntries }, set: { v in Task { await store.setPausedNewEntries(v) } })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Pause New Entries Today").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
-                Text("Open positions still close flat by 3:20 PM ET").font(.caption).foregroundStyle(Alena.textDim)
+                Text("Open positions still close flat by \(AlenaFormatting.closeoutTimeText)").font(.caption).foregroundStyle(Alena.textDim)
             }
         }
         .tint(Alena.amber)

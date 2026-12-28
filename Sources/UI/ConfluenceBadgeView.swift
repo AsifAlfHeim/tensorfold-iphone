@@ -26,6 +26,8 @@ struct ConfluenceBadgeView: View {
             .padding(.horizontal, 9).frame(minHeight: 28)
             .foregroundStyle(Color.black)
             .background(Capsule().fill(result.grade.color))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Setup confluence \(result.grade.rawValue), score \(result.score)")
@@ -46,6 +48,7 @@ struct ConfluenceDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("\(symbol) setup").font(.headline).foregroundStyle(Alena.text)
+                    InfoPopoverButton(topicID: "confluence")
                     Spacer()
                     Text(result.pill).font(.system(.title2, design: .rounded).weight(.heavy).monospacedDigit()).foregroundStyle(result.grade.color)
                     Button("Done") { dismiss() }

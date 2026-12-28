@@ -41,6 +41,7 @@ public struct PortfolioCalendarSummary: Codable, Sendable, Equatable {
 public struct CalendarTrade: Codable, Sendable, Equatable, Identifiable {
     public var id: String, symbol: String, side: String?, quantity: Double?, entry: Double?, exit: Double?, pnl: Double?
     public var strategy: String?, closedAt: Date?
+    public var openedAt: Date? = nil
     public init(id: String, symbol: String, side: String? = nil, quantity: Double? = nil, entry: Double? = nil, exit: Double? = nil,
                 pnl: Double? = nil, strategy: String? = nil, closedAt: Date? = nil) {
         self.id = id; self.symbol = symbol; self.side = side; self.quantity = quantity; self.entry = entry; self.exit = exit
@@ -54,6 +55,7 @@ public struct CalendarTrade: Codable, Sendable, Equatable, Identifiable {
                   entry: c.flexDouble("entry", "entry_price", "avg_entry"), exit: c.flexDouble("exit", "exit_price"),
                   pnl: c.flexDouble("pnl", "realized_pnl"), strategy: c.flexString("strategy", "strategy_name"),
                   closedAt: c.flexDate("closed_at", "closedAt", "exit_time"))
+        openedAt = c.flexDate("opened_at", "openedAt", "entry_time")
     }
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: FlexKey.self)
@@ -61,6 +63,7 @@ public struct CalendarTrade: Codable, Sendable, Equatable, Identifiable {
         try c.encodeIfPresent(side, forKey: FlexKey("side")); try c.encodeIfPresent(quantity, forKey: FlexKey("quantity"))
         try c.encodeIfPresent(entry, forKey: FlexKey("entry")); try c.encodeIfPresent(exit, forKey: FlexKey("exit"))
         try c.encodeIfPresent(pnl, forKey: FlexKey("pnl")); try c.encodeIfPresent(strategy, forKey: FlexKey("strategy"))
+        try c.encodeIfPresent(openedAt, forKey: FlexKey("opened_at")); try c.encodeIfPresent(closedAt, forKey: FlexKey("closed_at"))
     }
 }
 

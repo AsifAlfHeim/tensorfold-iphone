@@ -133,6 +133,6 @@ final class Round5LiveActivityTests: XCTestCase {
         XCTAssertEqual(cal.component(.hour, from: t), 15); XCTAssertEqual(cal.component(.minute, from: t), 20)
         XCTAssertEqual(cal.component(.day, from: t), 28)
         let late = cal.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 16))!
-        XCTAssertEqual(cal.component(.day, from: LiveActivityPreference.closeoutTarget(after: late)), 29)
+        XCTAssertEqual(cal.component(.day, from: LiveActivityPreference.closeoutTarget(after: late)), 28, "stays pinned once overdue")
     }
 }

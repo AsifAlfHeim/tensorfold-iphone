@@ -1,6 +1,9 @@
 "use client";
+import { formatLabel, metric } from "./format";
+import { InfoPopover } from "./PlaybookGuide";
 import { useState } from "react";
-import { activeOptionStrategies, underlyingOf } from "@/lib/options";
+import { activeUiOptions as activeOptionStrategies } from "./positionDisplay";
+import { underlyingOf } from "@/lib/options";
 import { CORE_SYMBOLS, isCoreSymbol, normalizeTicker, watchlistSymbols } from "@/lib/watchlist";
 import { OptionStrategies } from "./OptionStrategies";
 import { TickerLink } from "./TickerLink";
@@ -13,9 +16,9 @@ import { OptionsChainSandbox } from "./OptionsChainSandbox";
 import { useTradeMarkers } from "./tradeMarkers";
 import { ago, isVix, n, pnlCls, type Row } from "./format";
 
-const vol = (v: unknown) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—"
+const vol = (v: unknown) => (!(Number(v)>0) || !Number.isFinite(Number(v)) ? "—"
   : Number(v) >= 1e9 ? `${(Number(v) / 1e9).toFixed(2)}B` : Number(v) >= 1e6 ? `${(Number(v) / 1e6).toFixed(2)}M`
-  : Number(v) >= 1e3 ? `${(Number(v) / 1e3).toFixed(1)}K` : String(v));
+  : Number(v) >= 1e3 ? `${(Number(v) / 1e3).toFixed(1)}K` : formatLabel(v));
 const obj = (v: unknown): Row | null => (typeof v === "string" ? (() => { try { return JSON.parse(v); } catch { return null; } })() : v && typeof v === "object" ? (v as Row) : null);
 const levels = (xs: unknown) => (Array.isArray(xs) && xs.length ? xs.map((x) => n(x)).join(", ") : "—");
 
@@ -26,7 +29,7 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
   const [input, setInput] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const m = rows.find((r) => r.symbol === sel);
+  const m = rows.find((r) => String(r.symbol).toUpperCase() === sel);
   const macd = obj(m?.macd);
   const kl = obj(m?.key_levels);
   const opts = activeOptionStrategies(positions, openPositions);
@@ -59,7 +62,7 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
     <section className="card" id="market"><MarketInternalsStrip /><h2>Market</h2>
       <div className="seg">{list.map((s) => (
         <span key={s} style={{ display: "inline-flex" }}>
-          <button className={s === sel ? "on" : ""} onClick={() => setSel(s)}>{s}</button>
+          <button className={s === sel ? "on" : ""} onClick={() => setSel(s)}>{formatLabel(s)}</button>{isVix({symbol:s})&&<InfoPopover topicId="vix"/>}
           {rows.some((r) => r.symbol === s) && <span style={{ display: "inline-flex", alignItems: "center", marginLeft: 2 }}><ConfluenceBadge input={confluenceInputFrom(rows.find((r) => r.symbol === s), { vix })} /></span>}
           <TickerLink symbol={s} className="chip tchip wl-info"><span aria-label={`Open ${s} info page`} title={`Open ${s} info page`}>↗</span></TickerLink>
           {!isCoreSymbol(s) && <button aria-label={`Remove ${s}`} title={`Remove ${s}`} disabled={busy} onClick={() => void call("DELETE", s)}>×</button>}
@@ -71,20 +74,21 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
       {err && <div className="down" role="alert">{err}</div>}
       <div className="row small"><TickerLink symbol={sel}><b className="sym">{sel}</b></TickerLink>
         <TickerLink symbol={sel} className="tlink dim">Open {sel} info page →</TickerLink></div>
-      <MarketChart symbol={sel} tradeMarkers={markers} />
+      <MarketChart key={sel} symbol={sel} tradeMarkers={markers} />
       {!m ? <div className="dim small">No {sel} snapshot yet. Live indicators appear after the watcher&apos;s next quote.</div> : (
         <div className="statstrip sub">
+          <div><small>VIX <InfoPopover topicId="vix"/></small><b>{metric(vix)}</b></div>
           <div><small>Volume</small><b>{vol(m.volume)}</b></div>
-          <div><small>ORB H / L</small><b>{n(m.orb_high)} / {n(m.orb_low)}</b></div>
-          <div><small>EMA 9 / 20</small><b>{n(m.ema9)} / {n(m.ema20)}</b></div>
-          <div><small>MACD</small><b>{macd ? <>{n(macd.line)} / {n(macd.signal)} / <span className={pnlCls(macd.histogram)}>{n(macd.histogram)}</span></> : "—"}</b></div>
+          <div><small>ORB H / L <InfoPopover topicId="orb"/></small><b>{metric(m.orb_high)} / {metric(m.orb_low)}</b></div>
+          <div><small>EMA 9 / 20 <InfoPopover topicId="ema"/></small><b>{metric(m.ema9)} / {metric(m.ema20)}</b></div>
+          <div><small>MACD <InfoPopover topicId="macd"/></small><b>{macd ? <>{n(macd.line)} / {n(macd.signal)} / <span className={pnlCls(macd.histogram)}>{n(macd.histogram)}</span></> : "—"}</b></div>
           <div><small>Trend</small><b>{m.trend_strength == null ? "—" : `${n(m.trend_strength, 0)}/100`}</b></div>
           <div><small>Support</small><b className="up">{levels(kl?.support)}</b></div>
           <div><small>Resistance</small><b className="down">{levels(kl?.resistance)}</b></div>
-          <div><small>Regime</small><b>{m.regime ?? "—"}</b></div>
+          <div><small>Regime</small><b>{formatLabel(m.regime)}</b></div>
           <div><small>Updated</small><b>{ago(m.updated_at)}</b></div>
         </div>)}
-      <OptionsChainSandbox symbol={sel} />
+      <OptionsChainSandbox key={sel} symbol={sel} />
       <CatalystCalendar limit={8} />
       {opts.length > 0 && (<>
         <h3>Options on {sel}</h3>

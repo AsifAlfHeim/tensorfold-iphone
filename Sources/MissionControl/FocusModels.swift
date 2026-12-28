@@ -152,16 +152,16 @@ extension FocusFeed {
     }
 }
 
-// MARK: - 3:15 PM ET flat-closeout rule
+// MARK: - 3:20 PM ET flat-closeout rule
 
 public enum CloseoutClock {
     public static let zone = TimeZone(identifier: "America/New_York")!
-    public static let closeoutHour = 15, closeoutMinute = 15
+    public static let closeoutHour = FlatCloseoutClock.flatHour, closeoutMinute = FlatCloseoutClock.flatMinute
 
     public enum Status: Equatable, Sendable {
-        /// Regular session, before 3:15 PM ET.
+        /// Regular session, before 3:20 PM ET.
         case countingDown(remaining: TimeInterval)
-        /// Between 3:15 and 4:00 PM ET: should already be flat.
+        /// Between 3:20 and 4:00 PM ET: should already be flat.
         case pastCloseout
         /// Pre-market, after hours, weekend.
         case closed(nextSessionOpen: Date)
@@ -203,8 +203,8 @@ public enum CloseoutClock {
 
     public static func label(at now: Date) -> String {
         switch status(at: now) {
-        case .countingDown(let r): return "Flat by 3:15 PM ET · \(countdownText(r))"
-        case .pastCloseout: return "Past 3:15 PM ET · should be flat"
+        case .countingDown(let r): return "Flat by 3:20 PM ET · \(countdownText(r))"
+        case .pastCloseout: return "Past 3:20 PM ET · should be flat"
         case .closed(let next):
             let f = DateFormatter(); f.timeZone = zone; f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEE h:mm a"
             return "Market closed · next session \(f.string(from: next)) ET"

@@ -1,4 +1,6 @@
 "use client";
+import { formatLabel } from "./format";
+import { InfoPopover } from "./PlaybookGuide";
 import { useEffect, useState } from "react";
 import { computePreservationLadder } from "@/lib/preservationLadder";
 import { usd, type Row } from "./format";
@@ -14,18 +16,18 @@ export function RiskPreservationLadder({ initialAccount }: { initialAccount: Row
     return () => clearInterval(t);
   }, []);
   const l = computePreservationLadder(account);
-  if (!l) return (<section className="card" id="ladder"><h2>Risk &amp; Preservation Ladder</h2><div className="banner">Awaiting first Brokerage Manager sync.</div></section>);
-  const g = l.guardrail, pos = (v: number) => `${Math.min(100, (v / 5000) * 100)}%`;
+  if (!l) return (<section className="card" id="ladder"><h2>Risk &amp; Preservation Ladder <InfoPopover topicId="risk"/></h2><div className="banner">Awaiting first Brokerage Manager sync.</div></section>);
+  const g = l.guardrail, pos = (v: number) => `${Math.min(100, v<=1000 ? Math.max(0,v/20) : 50+(v-1000)/80)}%`;
   return (
-    <section className="card" id="ladder"><h2>Risk &amp; Preservation Ladder</h2>
+    <section className="card" id="ladder"><h2>Risk &amp; Preservation Ladder <InfoPopover topicId="risk"/></h2>
       <div className="guard">
-        <div><small className="dim">Daily loss cap ({g.dailyLossCapPct}%)</small>
-          <div className="meter big"><span className={g.usedPct >= 75 ? "hot" : ""} style={{ width: `${g.usedPct}%` }} /></div>
+        <div><small className="dim">Daily loss cap ({g.dailyLossCapPct}%) <InfoPopover topicId="daily"/></small>
+          <div className="meter big"><span className={g.usedPct >= 85 ? "hot" : g.usedPct>=70?"caution":""} style={{ width: `${g.usedPct}%` }} /></div>
           <small className={g.breached ? "down" : "dim"}>{usd(g.usedRiskUsd)} used / {usd(g.dailyLossCapUsd)} · {usd(g.remainingUsd)} left{g.breached ? " · STOP TRADING" : ""}</small></div>
-        <div><small className="dim">Trade slots</small>
+        <div><small className="dim">Trade slots <InfoPopover topicId="slots"/></small>
           <div className="slots">{Array.from({ length: Math.max(g.trades.limit, g.trades.count) }, (_, i) => <i key={i} className={i < g.trades.count ? "used" : ""} />)}
             <b className={g.trades.exhausted ? "down" : ""}>{g.trades.count}/{g.trades.limit}</b></div></div>
-        <div><small className="dim">Max risk / trade</small>
+        <div><small className="dim">Max risk / trade <InfoPopover topicId="risk"/></small>
           <b className="big">{g.maxRisk.minPct !== g.maxRisk.pct ? `${g.maxRisk.minPct}-${g.maxRisk.pct}%` : `${g.maxRisk.pct}%`} = {g.maxRisk.minPct !== g.maxRisk.pct ? `${usd(g.maxRisk.minUsd)}-${usd(g.maxRisk.usd)}` : usd(g.maxRisk.usd)}</b></div>
       </div>
       <div className="track">
@@ -35,7 +37,7 @@ export function RiskPreservationLadder({ initialAccount }: { initialAccount: Row
       </div>
       <div className="row small"><span className="chip ok">Active: {l.ladder.activeTierName}</span>
         <span className="dim">{l.ladder.nextMilestone === null ? "Top tier reached · preservation mode" : `${usd(l.ladder.distanceToNext)} to ${usd(l.ladder.nextMilestone).replace(".00", "")}`}</span></div>
-      <div className="ladder">{l.ladder.tiers.map((t) => (<div key={t.id} className={`rung ${t.active ? "on" : ""}`}><b>{t.name}</b><small>{t.riskLabel}</small><small>{t.rule}</small></div>))}</div>
+      <div className="ladder">{l.ladder.tiers.map((t) => (<div key={t.id} className={`rung ${t.active ? "on" : ""}`}><b>{formatLabel(t.name)}<InfoPopover topicId="risk"/></b><small>{t.riskLabel}</small><small>{formatLabel(t.rule)}</small></div>))}</div>
     </section>
   );
 }

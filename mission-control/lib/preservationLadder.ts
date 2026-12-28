@@ -24,8 +24,9 @@ export function computePreservationLadder(account: Row | null) {
   if (!account) return null;
   const equity = f(account.total_equity);
   const dayPnl = r2(f(account.day_realized_pnl) + f(account.day_unrealized_pnl));
-  const capPct = f(account.daily_loss_cap_pct, DAILY_LOSS_CAP_PCT);
-  const capUsd = r2((equity * capPct) / 100);
+  // Cap is fixed at the session open (equity before today's P&L) and can only be configured tighter than 24%.
+  const cfg = f(account.daily_loss_cap_pct, DAILY_LOSS_CAP_PCT), capPct = cfg < 0 ? DAILY_LOSS_CAP_PCT : Math.min(cfg, DAILY_LOSS_CAP_PCT);
+  const capUsd = r2((Math.max(0, equity - dayPnl) * capPct) / 100);
   const used = r2(Math.max(0, -dayPnl));
   const count = f(account.daily_trades_count), limit = f(account.daily_trades_limit, 2);
   const tier = tierFor(equity);
@@ -40,8 +41,8 @@ export function computePreservationLadder(account: Row | null) {
     equity: r2(equity),
     guardrail: {
       dayPnl, dailyLossCapPct: capPct, dailyLossCapUsd: capUsd, usedRiskUsd: used,
-      usedPct: capUsd > 0 ? r2(clamp((used / capUsd) * 100)) : 0, remainingUsd: r2(Math.max(0, capUsd - used)),
-      breached: capUsd > 0 && used >= capUsd,
+      usedPct: capUsd > 0 ? r2(clamp((used / capUsd) * 100)) : used > 0 ? 100 : 0, remainingUsd: r2(Math.max(0, capUsd - used)),
+      breached: capUsd > 0 ? used >= capUsd : used > 0,
       trades: { count, limit, remaining: Math.max(0, limit - count), exhausted: count >= limit },
       maxRisk: maxRiskPerTrade(equity),
     },

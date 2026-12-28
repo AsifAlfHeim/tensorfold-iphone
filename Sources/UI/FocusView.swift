@@ -40,8 +40,9 @@ struct FocusView: View {
             DailyControlPanelView().id("dailyControl")
             DailyBriefsView().id("dailyBriefs")
             CatalystCalendarView(limit: layout.posture == .compact ? 4 : 6).id("catalystCalendar")
-            HStack {
+            HStack(spacing: 6) {
                 SectionTitle(text: "Focus board", trailing: feed.updatedAt.map { "updated \($0.shortClock)" })
+                InfoPopoverButton(topicID: "confluence")
             }.id("title")
             if feed.items.isEmpty {
                 EmptyState(icon: "scope", title: "No focus candidates yet",
@@ -53,9 +54,14 @@ struct FocusView: View {
                     AdaptiveGrid(columns: layout.posture == .compact ? 1 : 2) {
                         ForEach(feed.items) { i in FocusCard(item: i, wide: false) { route = TickerRoute(i.symbol) } }
                     }.id("items")
-                case .landscape, .tabletop:
-                    // Wide rows: identity + catalyst on the left, levels grid on the right.
-                    AdaptiveGrid(columns: layout.posture == .landscape ? 2 : 1) {
+                case .landscape:
+                    // 2-column landscape cards stay vertical (`wide: false`) so the levels grid never crushes the left column.
+                    AdaptiveGrid(columns: 2) {
+                        ForEach(feed.items) { i in FocusCard(item: i, wide: false) { route = TickerRoute(i.symbol) } }
+                    }.id("items")
+                case .tabletop:
+                    // Single-column wide rows: identity + catalyst on the left, levels grid on the right.
+                    AdaptiveGrid(columns: 1) {
                         ForEach(feed.items) { i in FocusCard(item: i, wide: true) { route = TickerRoute(i.symbol) } }
                     }.id("items")
                 }
@@ -129,10 +135,10 @@ struct FocusCard: View {
             .accessibilityLabel("Predicted \(item.predictedDirection.label), confidence \(item.confidenceText)")
     }
     private var dayBadge: some View {
-        Badge(text: item.dayTypeFit.rawValue, color: item.dayTypeFit == .trendCatalyst ? Alena.violet : (item.dayTypeFit == .calmRange ? Alena.cyan : Alena.textMuted))
+        Badge(text: AlenaUIFormat.humanize(item.dayTypeFit.rawValue), color: item.dayTypeFit == .trendCatalyst ? Alena.violet : (item.dayTypeFit == .calmRange ? Alena.cyan : Alena.textMuted))
     }
     private var sourceBadge: some View {
-        Badge(text: item.source.label, color: item.source == .brokerageManager ? Alena.cyan : Alena.textMuted)
+        Badge(text: AlenaUIFormat.humanize(item.source.label), color: item.source == .brokerageManager ? Alena.cyan : Alena.textMuted)
     }
 
     private var directionColor: Color {
@@ -148,7 +154,12 @@ struct FocusCard: View {
         Text(item.catalyst.isEmpty ? "No catalyst noted" : item.catalyst)
             .font(.subheadline).foregroundStyle(item.catalyst.isEmpty ? Alena.textDim : Alena.text)
             .fixedSize(horizontal: false, vertical: true)
-        MetricRow(label: "Playbook", value: item.playbookStrategy.isEmpty ? "—" : item.playbookStrategy, color: Alena.cyan)
+        HStack(spacing: 6) {
+            MetricRow(label: "Playbook", value: item.playbookStrategy.isEmpty ? "—" : AlenaUIFormat.humanize(item.playbookStrategy), color: Alena.cyan)
+            if !item.playbookStrategy.isEmpty {
+                InfoPopoverButton(topicID: AlenaGuideCatalog.topicID(forStrategyName: item.playbookStrategy))
+            }
+        }
         if !item.notes.isEmpty {
             Text(item.notes).font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
         }

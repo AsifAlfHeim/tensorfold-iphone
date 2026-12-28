@@ -72,11 +72,21 @@ struct OptionsChainSandboxView: View {
         .accessibilityIdentifier("alena.optionsChain")
     }
 
+    private var hasValidPrices: Bool {
+        !picked.isEmpty && picked.allSatisfy { ($0.contract.midOrDerived ?? 0) > 0 }
+    }
+
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(Fmt.price(chain?.underlyingPrice)).font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(Alena.text)
-            Spacer()
-            if let s = chain?.source, !s.isEmpty { Badge(text: s, color: Alena.textMuted) }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Fmt.price(chain?.underlyingPrice)).font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(Alena.text)
+                Spacer()
+                if let s = chain?.source, !s.isEmpty { Badge(text: AlenaUIFormat.humanize(s), color: s.lowercased().contains("synthetic") ? Alena.amber : Alena.textMuted) }
+            }
+            if let s = chain?.source, s.lowercased().contains("synthetic") {
+                Label("Model prices, not live quotes", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Alena.amber)
+            }
         }
     }
 
@@ -87,9 +97,11 @@ struct OptionsChainSandboxView: View {
                     let on = (expiry ?? chain?.expiry) == e
                     Button { expiry = e; picked = [] } label: {
                         Text(String(e.dropFirst(5))).font(.caption.weight(.bold).monospacedDigit()).lineLimit(1).fixedSize()
-                            .padding(.horizontal, 10).frame(minHeight: 30)
+                            .padding(.horizontal, 10).frame(minHeight: 32)
                             .foregroundStyle(on ? Color.black : Alena.textMuted)
                             .background(Capsule().fill(on ? Alena.cyan : Alena.cardRaised))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("alena.optionsChain.expiry.\(e)")
                 }
@@ -146,9 +158,9 @@ struct OptionsChainSandboxView: View {
 
     private func toggle(_ r: OptionChainContract) {
         if let i = picked.firstIndex(where: { $0.id == r.id }) { picked.remove(at: i); return }
-        // First leg buys; a second leg sells (vertical spread). A third tap replaces the oldest leg.
-        let side = picked.isEmpty ? "buy" : (picked[0].side == "buy" ? "sell" : "buy")
+        // Remove the oldest leg FIRST so a 3rd strike always pairs opposite the remaining leg (1 BUY + 1 SELL vertical).
         if picked.count >= 2 { picked.removeFirst() }
+        let side = picked.isEmpty ? "buy" : (picked[0].side == "buy" ? "sell" : "buy")
         picked.append(PickedLeg(contract: r, side: side))
     }
 
@@ -162,23 +174,29 @@ struct OptionsChainSandboxView: View {
             ForEach($picked) { $p in
                 HStack(spacing: 8) {
                     Button { p.side = p.side == "buy" ? "sell" : "buy" } label: {
-                        Text(p.side.uppercased()).font(.caption.weight(.heavy)).frame(minWidth: 52, minHeight: 30).foregroundStyle(Color.black)
+                        Text(p.side.uppercased()).font(.caption.weight(.heavy)).frame(minWidth: 52, minHeight: 32).foregroundStyle(Color.black)
                             .background(Capsule().fill(p.side == "buy" ? Alena.green : Alena.red))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("alena.optionsChain.leg.side")
-                    Text(p.contract.leg(side: p.side).summary).font(.system(.caption, design: .monospaced)).foregroundStyle(Alena.text)
+                    Text(p.contract.leg(side: p.side).summary).font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
                         .lineLimit(1).minimumScaleFactor(0.7)
                     Spacer(minLength: 4)
-                    Text(Fmt.price(p.contract.midOrDerived)).font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted)
+                    Text(Fmt.price(p.contract.midOrDerived)).font(.system(.caption, design: .monospaced).monospacedDigit())
+                        .foregroundStyle((p.contract.midOrDerived ?? 0) > 0 ? Alena.textMuted : Alena.red)
                 }
+            }
+            if !picked.isEmpty && !hasValidPrices {
+                Text("Missing valid mid/mark quote on a selected leg.").font(.caption).foregroundStyle(Alena.amber)
             }
             Button { preview = true } label: {
                 Label("Preview in OptionStrat", systemImage: "chart.line.uptrend.xyaxis").font(.subheadline.weight(.bold))
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .foregroundStyle(picked.isEmpty ? Alena.textDim : Color.black)
-                    .background(Capsule().fill(picked.isEmpty ? Alena.cardRaised : Alena.green))
+                    .foregroundStyle(hasValidPrices ? Color.black : Alena.textDim)
+                    .background(Capsule().fill(hasValidPrices ? Alena.green : Alena.cardRaised))
             }
-            .buttonStyle(.plain).disabled(picked.isEmpty)
+            .buttonStyle(.plain).disabled(!hasValidPrices)
             .accessibilityIdentifier("alena.optionsChain.preview")
         }
         .alenaCard()

@@ -18,14 +18,15 @@ struct EquityCurveView: View {
         let start = h.points.first?.totalEquity ?? h.startEquity
         let ret = (point?.totalEquity ?? h.endEquity) - start
         let pct = start > 0 ? ret / start * 100 : 0
-        let color = ret >= 0 ? Alena.green : Alena.red
+        let hasReturn = h.points.count > 1 && start > 0 && ret.isFinite
+        let color = hasReturn ? pnlColor(ret) : Alena.textDim
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(text: "Equity curve", trailing: h.accountMask.map { "••••\($0.suffix(4))" })
             Text(PortfolioView.usdOrDash(point?.totalEquity)).font(.system(size: compact ? 26 : 32, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.6)
                 .accessibilityIdentifier("alena.portfolio.equity.value")
             HStack(spacing: 6) {
-                Text("\(Fmt.money(ret)) (\(Fmt.signedPct(pct)))").font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit())
+                Text(hasReturn ? "\(Fmt.money(ret)) (\(Fmt.signedPct(pct)))" : AlenaFormatting.missing).font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit())
                     .foregroundStyle(color).padding(.horizontal, 8).padding(.vertical, 2)
                     .background(Capsule().fill(color.opacity(0.14)))
                 Text(scrubbed.map { $0.recordedAt.formatted(date: .abbreviated, time: .shortened) } ?? range.label)
@@ -49,6 +50,7 @@ struct EquityCurveView: View {
                 .buttonStyle(.plain).accessibilityIdentifier("alena.portfolio.equity.milestones")
             }
         }
+        .monospacedDigit()
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.equity")
@@ -76,7 +78,7 @@ struct EquityCurveView: View {
                     RuleMark(y: .value("Milestone", m.value)).foregroundStyle(Alena.amber.opacity(0.7))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                         .annotation(position: .top, alignment: .leading) {
-                            Text(m.label).font(.caption2.weight(.semibold)).foregroundStyle(Alena.amber)
+                            Text(AlenaUIFormat.humanize(m.label)).font(.caption2.weight(.semibold)).foregroundStyle(Alena.amber)
                         }
                 }
                 if let s = scrubbed {

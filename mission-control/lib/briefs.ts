@@ -1,6 +1,7 @@
 import { sql } from "./db";
 import { ensureBriefsSchema } from "./migrate";
 import { isDate, isObj, str, todayEt } from "./http";
+import { humanizeLabel, normalizeConfidence } from "./marketFields";
 import { normalizeTicker } from "./watchlist";
 
 type Row = Record<string, unknown>;
@@ -34,6 +35,8 @@ export function normalizeSymbols(v: unknown): string[] {
   return out;
 }
 
+const withConfidence = (m: Row): Row => (m.confidence === undefined || m.confidence === null ? m : { ...m, confidence: normalizeConfidence(m.confidence) });
+
 export function toBrief(r: Row): Brief {
   const date = r.date ?? r.brief_date;
   const metrics = parseJson(r.metrics);
@@ -41,9 +44,9 @@ export function toBrief(r: Row): Brief {
     id: r.id === null || r.id === undefined ? null : Number(r.id),
     date: date instanceof Date ? date.toISOString().slice(0, 10) : String(date ?? "").slice(0, 10),
     type: isBriefType(r.type) ? r.type : "pre_market",
-    title: String(r.title ?? ""), regime: str(r.regime), summary: String(r.summary ?? ""),
+    title: String(r.title ?? ""), regime: humanizeLabel(str(r.regime)) || null, summary: String(r.summary ?? ""),
     bullets: normalizeList(r.bullets), focus_symbols: normalizeSymbols(r.focus_symbols),
-    metrics: isObj(metrics) ? metrics : {}, lessons: normalizeList(r.lessons),
+    metrics: isObj(metrics) ? withConfidence(metrics) : {}, lessons: normalizeList(r.lessons),
     source: str(r.source) ?? "brokerage_manager", created_at: iso(r.created_at), updated_at: iso(r.updated_at),
   };
 }

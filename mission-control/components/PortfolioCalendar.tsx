@@ -1,4 +1,5 @@
 "use client";
+import {formatLabel} from "./format";
 import { useEffect, useState } from "react";
 import { TickerLink } from "./TickerLink";
 import { n, pct, pnlCls, usd, type Row } from "./format";
@@ -15,6 +16,7 @@ const nyMonth = () => new Date().toLocaleDateString("en-CA", { timeZone: "Americ
 const shift = (m: string, d: number) => { const [y, mo] = m.split("-").map(Number); const t = new Date(Date.UTC(y, mo - 1 + d, 1)); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}`; };
 const label = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 const short = (v: number) => `${v < 0 ? "-" : v > 0 ? "+" : ""}$${Math.abs(v) >= 1000 ? `${(Math.abs(v) / 1000).toFixed(1)}k` : Math.abs(v).toFixed(0)}`;
+const fillTime=(value:unknown)=>value?new Date(String(value)).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})+" ET":"—";
 const txt = (v: unknown) => (v == null ? "" : typeof v === "string" ? v : JSON.stringify(v));
 
 /** TradeZella-style monthly realized P&L heatmap with a day drill-down drawer. */
@@ -53,7 +55,7 @@ export function PortfolioCalendar() {
         {s && (<div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", fontSize: 12 }}>
           <b className={pnlCls(s.net_pnl)} style={{ fontSize: 18 }}>{usd(s.net_pnl)}</b><span className={pnlCls(s.net_pnl_pct)}>{pct(s.net_pnl_pct)}</span>
           <span style={pillStyle(C.up)}>{s.green_days} green</span><span style={pillStyle(C.down)}>{s.red_days} red</span>
-          <span style={{ color: C.dim }}>Win rate <b style={{ color: C.text }}>{n(s.win_rate <= 1 ? s.win_rate * 100 : s.win_rate, 0)}%</b> · {s.total_trades} trades</span></div>)}
+          <span style={{ color: C.dim }}>Win rate <b style={{ color: C.text }}>{n(s.win_rate, 0)}%</b> · {s.total_trades} trades</span></div>)}
       </div>
       {err && <div className="banner">{err}</div>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", gap: 4 }}>
@@ -70,7 +72,7 @@ export function PortfolioCalendar() {
                 {x?.has_post_close_brief && <span title="Post-close brief">●</span>}</span>
               {x && x.trade_count > 0 && (<>
                 <b style={{ fontSize: 12, color: v === 0 ? C.text : col, fontVariantNumeric: "tabular-nums" }}>{short(v)}</b>
-                <span style={{ fontSize: 10, color: C.dim }}>{pct(x.realized_pnl_pct, 1)} · {x.trade_count}t</span></>)}
+                <span className="calendar-extra" style={{ fontSize: 10, color: C.dim }}>{pct(x.realized_pnl_pct, 1)} · {x.trade_count}t</span></>)}
             </button>);
         })}
       </div>
@@ -90,11 +92,13 @@ export function PortfolioCalendar() {
               <MarketChart key={`${open.date}:${sym}`} symbol={sym} replayDate={open.date} tradeMarkers={markersFromTrades(open.trades, { symbol: sym })} /></section>);
           })()}
           <section><h3>Trades</h3>{!open.trades.length ? <div className="dim small">No trades.</div> : open.trades.map((t, i) => (
-            <div className="pk" key={t.id ?? i}><span><TickerLink symbol={String(t.symbol ?? "")} /> · {t.side ?? t.action ?? ""} {n(t.qty, 0)} @ {n(t.price ?? t.entry_price ?? t.fill_price)}
-              <small>{t.strategy ?? t.strategy_name ?? ""}{t.closed_at || t.executed_at ? ` · ${new Date(t.closed_at ?? t.executed_at).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" })} ET` : ""}</small></span>
+            <div className="pk" key={t.id ?? i}><span><TickerLink symbol={String(t.symbol ?? "")} /> · {formatLabel(t.side ?? t.action)} × {n(t.qty,0)}
+              <small>Entry · {usd(t.entry_price??t.price??t.fill_price)} · {fillTime(t.opened_at??t.executed_at)}</small>
+              {t.closed_at&&<small>Exit · {usd(t.exit_price)} · {fillTime(t.closed_at)}</small>}
+              <small>{formatLabel(t.strategy??t.strategy_name)}</small></span>
               <b className={pnlCls(t.realized_pnl ?? t.pnl)}>{usd(t.realized_pnl ?? t.pnl)}</b></div>))}</section>
           <section><h3>Thought-Process decisions</h3>{!open.decisions.length ? <div className="dim small">No decisions logged.</div> : open.decisions.map((x, i) => (
-            <div className="pk" key={x.id ?? i}><span>{x.symbol ? <><TickerLink symbol={String(x.symbol)} /> · </> : null}{x.action ?? x.decision ?? x.title ?? "Decision"}
+            <div className="pk" key={x.id ?? i}><span>{x.symbol ? <><TickerLink symbol={String(x.symbol)} /> · </> : null}{formatLabel(x.action ?? x.decision ?? x.title ?? "Decision")}
               <small>{txt(x.rationale ?? x.reasoning ?? x.thesis ?? x.summary)}</small></span>{x.confidence != null && <span style={pillStyle(C.amber)}>{n(Number(x.confidence) <= 1 ? Number(x.confidence) * 100 : x.confidence, 0)}%</span>}</div>))}</section>
           <section><h3>Post-Close Replay</h3>{!open.post_close_brief ? <div className="dim small">No post-close brief for this day.</div> : (
             <div className="tp-body" style={{ whiteSpace: "pre-wrap", fontSize: 13, color: C.text }}>{txt(open.post_close_brief.summary ?? open.post_close_brief.body_md ?? open.post_close_brief.content ?? open.post_close_brief.markdown ?? open.post_close_brief)}</div>)}</section>

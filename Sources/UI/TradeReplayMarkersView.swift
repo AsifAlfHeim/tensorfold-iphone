@@ -25,6 +25,7 @@ struct TradeMarkerStrip: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Alena.cardRaised))
             }
         }
+        .monospacedDigit()
     }
 
     private var toggle: some View {
@@ -64,7 +65,7 @@ struct TradeMarkerChip: View {
         Button { selected = isOn ? nil : marker } label: {
             HStack(spacing: 4) {
                 Circle().fill(marker.kind.color).frame(width: 7, height: 7)
-                Text(marker.label).font(.caption.weight(.semibold)).lineLimit(1).fixedSize()
+                Text(AlenaUIFormat.humanize(marker.label)).font(.caption.weight(.semibold)).lineLimit(1).fixedSize()
             }
             .padding(.horizontal, 9).frame(minHeight: 30)
             .foregroundStyle(isOn ? Alena.text : Alena.textMuted)
@@ -80,10 +81,10 @@ struct TradeMarkerDetail: View {
     let marker: TradeReplayMarker
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) { Circle().fill(marker.kind.color).frame(width: 8, height: 8); Text(marker.label).font(.headline) }
-            MetricRow(label: "Price", value: Fmt.price(marker.price))
+            HStack(spacing: 6) { Circle().fill(marker.kind.color).frame(width: 8, height: 8); Text(AlenaUIFormat.humanize(marker.label)).font(.headline) }
+            MetricRow(label: "Price", value: marker.price > 0 ? Fmt.price(marker.price) : AlenaFormatting.missing)
             MetricRow(label: "P&L", value: marker.pnl.map { Fmt.money($0) } ?? "—", color: marker.pnl.map(pnlColor) ?? Alena.textMuted)
-            Text(marker.timestamp.formatted(date: .omitted, time: .shortened) + " ET").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+            Text(AlenaUIFormat.etTime(marker.timestamp)).font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
         }
         .padding(14).frame(minWidth: 200)
         .accessibilityElement(children: .contain)

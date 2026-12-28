@@ -16,7 +16,7 @@ struct RootView: View {
                 .sheet(isPresented: $ui.showSettings) {
                     NavigationStack {
                         SettingsView()
-                            .navigationTitle("Alena: Trade Companion · Settings")
+                            .navigationTitle("Settings")
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbar {
                                 ToolbarItem(placement: .confirmationAction) {
@@ -27,12 +27,17 @@ struct RootView: View {
                     .environmentObject(ui).environmentObject(store).environmentObject(layout)
                     .preferredColorScheme(.dark)
                 }
+                .sheet(isPresented: $ui.showPlaybookGuide) {
+                    PlaybookGuideSheet(initialTopicID: ui.guideInitialTopicID)
+                        .environmentObject(ui).environmentObject(store).environmentObject(layout)
+                        .preferredColorScheme(.dark)
+                }
                 .environmentObject(ui)
                 .onAppear { layout.update(size: geo.size) }
                 .onChange(of: geo.size) { _, new in layout.update(size: new) }
                 #if canImport(ActivityKit) && os(iOS)
-                // Round 5: keep the optional Live Activity in sync; OFF ends everything.
-                .task(id: "\(store.liveActivityEnabled)|\(store.snapshot.positions.first?.id ?? "")|\(Int(store.snapshot.positions.first?.last ?? 0))") {
+                // Round 5: keep the optional Live Activity in sync; OFF ends everything. Key on total P&L in cents.
+                .task(id: liveActivitySyncKey) {
                     await AlenaLiveActivityController.shared.sync(enabled: store.liveActivityEnabled, position: store.snapshot.positions.first)
                 }
                 #endif
@@ -40,6 +45,14 @@ struct RootView: View {
         .background(Alena.bg.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .tint(Alena.cyan)
+    }
+
+    private var liveActivitySyncKey: String {
+        let cents = Int((store.snapshot.positions.reduce(0.0) { acc, p in
+            if p.isOption { return acc + (p.livePnL ?? 0) }
+            return acc + (p.lastIsLive ? p.unrealizedPnL : 0)
+        } * 100).rounded())
+        return "\(store.liveActivityEnabled)|\(store.snapshot.positions.count)|\(store.snapshot.positions.first?.id ?? "")|\(cents)"
     }
 
     @ViewBuilder private var shell: some View {
@@ -97,7 +110,11 @@ struct RootView: View {
                     SettingsGearButton()
                 }
                 .padding(.bottom, 6)
-                RefreshButton(showsLabel: true).padding(.bottom, 6)
+                HStack(spacing: 6) {
+                    RefreshButton(showsLabel: true)
+                    GuideHeaderButton()
+                }
+                .padding(.bottom, 6)
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 4) {
                         ForEach(MissionControlTab.primary) { tab in
@@ -124,8 +141,9 @@ struct RootView: View {
                 ForEach(MissionControlTab.primary) { tab in
                     NavItemButton(tab: tab, selected: layout.nav.tab == tab, style: .tile) { layout.select(tab) }
                 }
-                RefreshButton()
-                SettingsGearButton()
+                GuideHeaderButton(height: 52)
+                RefreshButton(height: 52)
+                SettingsGearButton(height: 52)
             }
             .padding(.horizontal, 12).padding(.vertical, 10).background(Alena.bg)
         }
@@ -169,24 +187,27 @@ struct NavItemButton: View {
     }
 }
 
-/// Top header for tab-bar layouts: screen title, live/demo pill, refresh.
+/// Top header for tab-bar layouts: screen title, live/demo pill, guide, refresh, settings.
 struct HeaderBar: View {
     @EnvironmentObject private var store: MissionControlStore
+    @EnvironmentObject private var layout: LayoutCoordinator
     let tab: MissionControlTab
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(AlenaBrand.name).font(.caption2.weight(.semibold)).foregroundStyle(Alena.textDim).lineLimit(1)
+                Text(AlenaBrand.name).font(.caption2.weight(.semibold)).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.8)
                     .accessibilityIdentifier("alena.brand")
                 Text(tab.title).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
             Badge(text: store.isDemo ? "Demo" : "Live", color: store.isDemo ? Alena.amber : Alena.green)
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
             if store.snapshot.fetchedAt != .distantPast {
-                Text(store.snapshot.fetchedAt.shortClock).font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                Text(layout.posture == .compact ? store.snapshot.fetchedAt.formatted(date: .omitted, time: .shortened) : store.snapshot.fetchedAt.shortClock)
+                    .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
                     .lineLimit(1)
             }
+            GuideHeaderButton()
             RefreshButton()
             SettingsGearButton()
         }
@@ -201,8 +222,16 @@ struct TelemetryStrip: View {
     var body: some View {
         let fleet = store.fleet
         let positions = store.snapshot.positions
-        // No positions or no live price -> "—", never a fake $0.00 P&L.
-        let pnl: Double? = positions.isEmpty || positions.contains { !$0.lastIsLive } ? nil : positions.reduce(0) { $0 + $1.unrealizedPnL }
+        let options = OptionStrategyView.merge(positions: positions, open: store.portfolio.openPositions)
+        let equities = positions.filter { !$0.isOption }
+        let pnl: Double? = {
+            if equities.isEmpty && options.isEmpty { return nil }
+            var total = 0.0
+            var anyLive = false
+            for e in equities where e.lastIsLive { total += e.unrealizedPnL; anyLive = true }
+            for o in options { if let lp = o.livePnL { total += lp; anyLive = true } }
+            return anyLive ? total : nil
+        }()
         HStack(spacing: 16) {
             item("Leader", fleet.leader?.displayName ?? "None", fleet.leader == nil ? Alena.red : Alena.green)
             item("Up", "\(fleet.entries.filter { $0.role != .down }.count)/\(fleet.entries.count)", Alena.text)

@@ -13,7 +13,7 @@ public enum BlackScholes {
     }
 
     public static func price(spot: Double, strike: Double, years t: Double, vol: Double, rate r: Double = 0.045, isCall: Bool) -> Double {
-        guard spot > 0, strike > 0, t > 1e-9, vol > 1e-9 else { return intrinsic(spot: spot, strike: strike, isCall: isCall) }
+        guard spot > 0, strike > 0, t > 1e-9, vol > 1e-9, spot.isFinite, strike.isFinite, t.isFinite, vol.isFinite else { return intrinsic(spot: spot, strike: strike, isCall: isCall) }
         let sq = vol * t.squareRoot()
         let d1 = (log(spot / strike) + (r + 0.5 * vol * vol) * t) / sq
         let d2 = d1 - sq
@@ -59,8 +59,9 @@ public struct OptionsStrategy: Sendable, Equatable {
 
     public init(name: String, underlying: String, legs: [OptionLeg], spot: Double, dte: Double, defaultIV: Double = 0.20,
                 rate: Double = 0.045, contracts: Double = 1, netPremiumOverride: Double? = nil) {
-        self.name = name; self.underlying = underlying; self.legs = legs; self.spot = spot; self.dte = max(0, dte)
-        self.defaultIV = defaultIV; self.rate = rate; self.contracts = contracts; self.netPremiumOverride = netPremiumOverride
+        self.name = name; self.underlying = underlying; self.legs = legs
+        self.spot = spot.isFinite ? max(0, spot) : 0; self.dte = dte.isFinite ? max(0, dte) : 0
+        self.defaultIV = defaultIV.isFinite && defaultIV > 0 ? defaultIV : 0.20; self.rate = rate; self.contracts = contracts; self.netPremiumOverride = netPremiumOverride
     }
 
     public func iv(for leg: OptionLeg) -> Double { OptionIV.resolve(leg: leg.iv, vix: defaultIV * 100) }
@@ -90,6 +91,11 @@ public struct OptionsStrategy: Sendable, Equatable {
     public func pnl(at price: Double, daysLeft: Double) -> Double { (value(at: price, daysLeft: daysLeft) - netPremium) * Self.multiplier * contracts }
     /// T+0 (today) theoretical P&L.
     public func currentPnL(at price: Double) -> Double { pnl(at: price, daysLeft: dte) }
+
+    /// True when the worst case is unlimited or larger than `limit` of account equity (also when equity is unknown).
+    public func guardrailExceeded(equity: Double, limit: Double = 0.25) -> Bool {
+        OptionsPayoffEngine.exceeds(maxLoss: OptionsPayoffEngine.extremes(self).maxLoss, equity: equity, limit: limit)
+    }
 
     /// Capital at risk used for % P&L: max loss when bounded, else the premium paid/received.
     public var capitalBasis: Double {
@@ -140,9 +146,17 @@ public struct PayoffAnalysis: Sendable, Equatable {
     /// reward / risk; nil when either side is unlimited or risk is 0
     public var riskRewardRatio: Double?
     public var heatmap: TimeDecayHeatmap
+    public func guardrailExceeded(equity: Double, limit: Double = 0.25) -> Bool {
+        OptionsPayoffEngine.exceeds(maxLoss: maxLoss, equity: equity, limit: limit)
+    }
 }
 
 public enum OptionsPayoffEngine {
+    static func exceeds(maxLoss: Double?, equity: Double, limit: Double) -> Bool {
+        guard let l = maxLoss, equity.isFinite, equity > 0 else { return true }
+        return -l > equity * limit + 0.005
+    }
+
     /// Breakpoints where expiration P&L is piecewise linear.
     static func kinks(_ s: OptionsStrategy) -> [Double] { Array(Set(s.legs.map(\.strike))).sorted() }
 
@@ -290,11 +304,13 @@ public enum WhatIfPreset: String, CaseIterable, Identifiable, Sendable {
         switch self { case .spyBullPut: return "Bull Put"; case .spyCallDebit: return "Call Debit"; case .qqq0DTECall: return "0DTE Call"; case .spyIronCondor: return "Iron Condor" }
     }
     public var defaultDTE: Double { switch self { case .qqq0DTECall: return 0.25; case .spyIronCondor: return 7; default: return 5 } }
-    public var defaultWidth: Double { self == .qqq0DTECall ? 0 : 5 }
+    public var defaultWidth: Double { self == .qqq0DTECall ? 0 : 1 }
+    /// Account equity the What-If defaults are sized against when the hub has not synced.
+    public static let defaultEquity = 254.0
 
     /// Builds the preset anchored to the live price. `offset` moves the short strike away from spot; `width` is spread width.
     public func strategy(spot: Double, iv: Double = 0.20, dte: Double? = nil, offset: Double? = nil, width: Double? = nil,
-                         contracts: Double = 1, netPremium: Double? = nil) -> OptionsStrategy {
+                         contracts: Double = 1, netPremium: Double? = nil, equity: Double = WhatIfPreset.defaultEquity) -> OptionsStrategy {
         let atm = spot.rounded()
         let w = max(1, width ?? defaultWidth)
         let d = dte ?? defaultDTE
@@ -304,7 +320,13 @@ public enum WhatIfPreset: String, CaseIterable, Identifiable, Sendable {
         var legs: [OptionLeg]
         switch self {
         case .spyBullPut:
-            let short = atm - (offset ?? 5)
+            // With no explicit strike, start $5 OTM and step toward the money until max loss fits 25% of equity.
+            var o = offset ?? 5
+            if offset == nil {
+                while o > 0, OptionsStrategy(name: rawValue, underlying: underlying, legs: [leg(atm - o, "put", "sell"), leg(atm - o - w, "put", "buy")],
+                                             spot: spot, dte: d, defaultIV: iv, contracts: contracts).guardrailExceeded(equity: equity) { o -= 1 }
+            }
+            let short = atm - o
             legs = [leg(short, "put", "sell"), leg(short - w, "put", "buy")]
         case .spyCallDebit:
             let long = atm + (offset ?? 0)
@@ -335,13 +357,18 @@ public enum WhatIfPreset: String, CaseIterable, Identifiable, Sendable {
 public extension OptionStrategyView {
     /// Payoff-ready strategy from a live position. `spot` = live underlying, `vix` = live VIX level.
     func payoffStrategy(spot: Double, vix: Double?, now: Date = Date()) -> OptionsStrategy {
-        let d = dte.map(Double.init) ?? legs.compactMap { OptionsPayoffEngine.dte(expiry: $0.expiry, now: now) }.min() ?? 0
+        let d = legs.compactMap { OptionsPayoffEngine.dte(expiry: $0.expiry, now: now) }.min() ?? dte.map(Double.init) ?? 0
+        // netDebitCredit is per spread: reduce legs to one unit so premium and payoff scale together.
+        func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
+        let whole = legs.allSatisfy { $0.qty.isFinite && $0.qty >= 1 && $0.qty < 1_000_000 && $0.qty == $0.qty.rounded() }
+        let unit = whole ? max(1, legs.reduce(0) { gcd($0, Int($1.qty)) }) : 1
+        let unitLegs = legs.map { l -> OptionLeg in var l = l; l.qty /= Double(unit); return l }
         let net = netDebitCredit.map { v -> Double in
             let credit = (netType ?? (v < 0 ? "credit" : "debit")).contains("credit")
             return credit ? -abs(v) : abs(v)
         }
-        return OptionsStrategy(name: strategyName, underlying: underlying, legs: legs, spot: spot, dte: d,
-                               defaultIV: OptionIV.resolve(position: iv, vix: vix), contracts: 1, netPremiumOverride: net)
+        return OptionsStrategy(name: strategyName, underlying: underlying, legs: unitLegs, spot: spot, dte: d,
+                               defaultIV: OptionIV.resolve(position: iv, vix: vix), contracts: Double(unit), netPremiumOverride: net)
     }
 }
 
@@ -388,18 +415,26 @@ extension OptionsPayoffEngine {
     /// Live position Greeks. `ivFallback` (decimal) is used for legs without IV; `dteDays` defaults to the nearest
     /// leg expiry (min 1 trading hour so 0DTE theta stays finite). thetaPerHour = thetaPerDay / 6.5.
     public static func computePositionGreeks(legs: [OptionLeg], underlying: Double, ivFallback: Double? = nil,
-                                             dteDays: Double? = nil, rate: Double = 0.045, now: Date = Date()) -> LiveGreeksSnapshot {
-        let fallback = (ivFallback ?? 0.2) > 0 ? (ivFallback ?? 0.2) : 0.2
+                                             dteDays: Double? = nil, rate: Double = 0.045, now: Date = Date(), vix: Double? = nil) -> LiveGreeksSnapshot {
+        guard underlying.isFinite, underlying > 0 else { return .zero }
+        let fallback: Double = ivFallback.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? OptionIV.resolve(vix: vix)
         let dte = max(dteDays ?? legs.compactMap { Self.daysUntil($0.expiry, now: now) }.min() ?? 0, 1.0 / 24)
         var dl = 0.0, g = 0.0, v = 0.0, th = 0.0, ivSum = 0.0
-        for l in legs {
-            let iv = (l.iv ?? 0) > 0 ? l.iv! : fallback
+        var hourly = 0.0
+        for l in legs where l.strike.isFinite && l.strike > 0 && l.qty.isFinite {
+            let iv = l.iv.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? fallback
             ivSum += iv
-            let k = BlackScholes.greeks(spot: underlying, strike: l.strike, years: dte / 365, vol: iv, rate: rate, isCall: l.isCall)
+            // Each leg keeps its own expiry unless the caller pins one.
+            let legDays = dteDays == nil ? max(Self.daysUntil(l.expiry, now: now) ?? dte, 1.0 / 24) : dte
+            let k = BlackScholes.greeks(spot: underlying, strike: l.strike, years: legDays / 365, vol: iv, rate: rate, isCall: l.isCall)
             let m = (l.isBuy ? 1.0 : -1.0) * l.qty * OptionsStrategy.multiplier
             dl += k.delta * m; g += k.gamma * m; v += k.vega * m; th += k.thetaPerDay * m
+            // Under one day the calendar-day theta overstates decay: reprice one hour ahead instead.
+            let nowValue = BlackScholes.price(spot: underlying, strike: l.strike, years: legDays / 365, vol: iv, rate: rate, isCall: l.isCall)
+            let later = BlackScholes.price(spot: underlying, strike: l.strike, years: max(0, legDays - 1.0 / 24) / 365, vol: iv, rate: rate, isCall: l.isCall)
+            hourly += legDays < 1 ? (later - nowValue) * m : k.thetaPerDay * m / 6.5
         }
-        let perDay = round2(th), perHour = round2(th / 6.5)
+        let perDay = round2(th), perHour = round2(hourly)
         let dir: ThetaDirection = perHour > 0.01 ? .for : (perHour < -0.01 ? .against : .neutral)
         return LiveGreeksSnapshot(delta: round2(dl), gamma: (g * 10000).rounded() / 10000, vega: round2(v),
                                   thetaPerDay: perDay, thetaPerHour: perHour, thetaDirection: dir,

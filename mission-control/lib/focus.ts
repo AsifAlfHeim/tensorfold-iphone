@@ -1,4 +1,5 @@
 import { isObj, num, str, ts } from "./http";
+import { humanizeLabel, normalizeConfidence } from "./marketFields";
 
 export const FOCUS_SOURCES = ["watcher", "brokerage_manager"] as const;
 export const FOCUS_DIRECTIONS = ["bullish", "bearish", "neutral", "volatile"] as const;
@@ -14,6 +15,8 @@ export type FocusItem = {
   symbol: string; price: number | null; change_pct: number | null; catalyst: string;
   predicted_direction: FocusDirection; confidence: number | null; day_type_fit: FocusDayType;
   levels: FocusLevels; playbook_strategy: string; source: FocusSource; notes: string; updated_at: string;
+  /** Set on reads when the item is older than STALE_HOURS: its levels and catalyst belong to an earlier session. */
+  stale?: boolean;
 };
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown): T | null =>
@@ -38,12 +41,11 @@ export function parseFocusItem(raw: unknown, i: number, fallbackSource?: FocusSo
   let conf = numOrNull("confidence"); if (typeof conf === "string") return conf;
   if (conf !== null) {
     if (conf < 0 || conf > 100) return `${at}.confidence must be 0..1 or 0..100`;
-    if (conf <= 1) conf = conf * 100; // values in 0..1 are fractions; stored as 0..100
-    conf = Math.round(conf * 10) / 10;
+    conf = normalizeConfidence(conf); // stored as whole percent
   }
   const dir = raw.predicted_direction === undefined ? "neutral" : oneOf(FOCUS_DIRECTIONS, raw.predicted_direction);
   if (!dir) return `${at}.predicted_direction must be bullish|bearish|neutral|volatile`;
-  const day = raw.day_type_fit === undefined ? "Mixed" : oneOf(FOCUS_DAY_TYPES, raw.day_type_fit);
+  const day = raw.day_type_fit === undefined ? "Mixed" : oneOf(FOCUS_DAY_TYPES, humanizeLabel(raw.day_type_fit));
   if (!day) return `${at}.day_type_fit must be Calm/Range|Trend/Catalyst|Mixed`;
   if (raw.levels !== undefined && raw.levels !== null && !isObj(raw.levels)) return `${at}.levels must be an object`;
   const levels: FocusLevels = {};
@@ -104,9 +106,10 @@ export function toFocusItem(r: Record<string, any>): FocusItem {
   for (const k of LEVEL_KEYS) levels[k] = num(lv[k]);
   return {
     symbol: String(r.symbol), price: num(r.price), change_pct: num(r.change_pct), catalyst: r.catalyst ?? "",
-    predicted_direction: oneOf(FOCUS_DIRECTIONS, r.predicted_direction) ?? "neutral", confidence: num(r.confidence),
-    day_type_fit: oneOf(FOCUS_DAY_TYPES, r.day_type_fit) ?? "Mixed", levels, playbook_strategy: r.playbook_strategy ?? "",
+    predicted_direction: oneOf(FOCUS_DIRECTIONS, r.predicted_direction) ?? "neutral", confidence: normalizeConfidence(r.confidence),
+    day_type_fit: oneOf(FOCUS_DAY_TYPES, humanizeLabel(r.day_type_fit)) ?? "Mixed", levels, playbook_strategy: r.playbook_strategy ?? "",
     source: oneOf(FOCUS_SOURCES, r.source) ?? "watcher", notes: r.notes ?? "",
     updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : new Date(0).toISOString(),
+    stale: !r.updated_at || Date.now() - new Date(r.updated_at).getTime() > STALE_HOURS * 3600_000,
   };
 }

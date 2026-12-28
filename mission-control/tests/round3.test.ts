@@ -61,6 +61,7 @@ describe("GET /api/ticker/[symbol]", () => {
   });
 
   it("uppercases, maps snapshot, and aggregates news/shadow/positions for a custom watchlist symbol", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-28T15:00:00Z") }); // DTE is derived from leg expiry
     respond = (t) => {
       if (/FROM market_snapshots/.test(t)) return [snap];
       if (/FROM watchlist_symbols/.test(t)) return [{ symbol: "NVDA", core: false }];
@@ -101,6 +102,7 @@ describe("GET /api/ticker/[symbol]", () => {
     expect(j.positions[1]).toMatchObject({ underlying: "NVDA", strategy: "Bull Call Spread", net_type: "debit", dte: 3, unrealized_pnl: 40, is_option: true, source: "brokerage" });
     expect(j.positions[1].legs).toHaveLength(2);
     expect(find(/FROM market_snapshots/)[0].values).toContain("NVDA");
+    vi.useRealTimers();
   });
 
   it("core symbols are always in_watchlist and empty data stays honest", async () => {

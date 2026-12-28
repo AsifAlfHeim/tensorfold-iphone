@@ -121,11 +121,12 @@ describe("3:20 PM ET flat countdown", () => {
     expect(P.flatCloseoutCountdown(new Date("2026-07-06T14:00:00Z")).seconds).toBe(5 * 3600 + 20 * 60); // EDT 10:00
   });
   it("what-if presets anchor to live prices", () => {
-    const ps = P.whatIfPresets(600, 520, 18);
-    expect(ps.map((p) => p.name)).toEqual(["SPY Bull Put Credit Spread", "SPY Call Debit Spread", "QQQ 0DTE Long Call", "SPY Iron Condor"]);
+    const ps = P.whatIfPresets(600, 520, 18, { now: new Date("2026-12-28T15:00:00Z") });
+    expect(ps.map((p) => p.name)).toEqual(["SPY Bull Put Credit Spread", "SPY Call Debit Spread", "QQQ 0DTE Long Call", "SPY Iron Condor", "QQQ Bull Put Credit Spread"]);
     expect(ps[0].net_type).toBe("credit");
     expect(ps[1].net_type).toBe("debit");
-    expect(ps[2].legs[0].strike).toBe(520);
+    expect(ps[2].legs[0].strike).toBeGreaterThanOrEqual(520);
+    expect(ps[2].legs[0].entry_price! * 100).toBeLessThanOrEqual(60); // long call steps OTM to fit the risk budget
     expect(ps[3].legs).toHaveLength(4);
     expect(ps[0].iv).toBe(0.18);
   });
@@ -141,7 +142,7 @@ describe("preservation ladder", () => {
   it("guardrails + milestones; null when unsynced", () => {
     expect(computePreservationLadder(null)).toBeNull();
     const l = computePreservationLadder({ total_equity: 254.08, day_realized_pnl: -20, day_unrealized_pnl: 5, daily_trades_count: 1, daily_trades_limit: 2, daily_loss_cap_pct: 24 })!;
-    expect(l.guardrail.dailyLossCapUsd).toBe(60.98);
+    expect(l.guardrail.dailyLossCapUsd).toBe(64.58); // 24% of session-open equity (254.08 + 15)
     expect(l.guardrail.usedRiskUsd).toBe(15);
     expect(l.guardrail.trades).toMatchObject({ count: 1, limit: 2, remaining: 1 });
     expect(l.ladder.activeTier).toBe(0);

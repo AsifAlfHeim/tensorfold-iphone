@@ -1,6 +1,8 @@
 import { sql } from "./db";
 import { isObj, num, str, ts } from "./http";
+import { addDays, closeSecs, etClock, etInstant, latestSession, OPEN_SECS } from "./marketCalendar";
 import { parseKeyLevels } from "./marketFields";
+import { isOptionPosition, normalizePositionRow } from "./options";
 
 export type Bar = {
   ts: string; open: number; high: number; low: number; close: number; volume: number;
@@ -10,12 +12,17 @@ export type Range = "1d" | "5d" | "1m";
 export const RANGES: Range[] = ["1d", "5d", "1m"];
 export const TIMEFRAMES = ["1m", "5m", "15m", "1d"];
 export const RANGE_TIMEFRAME: Record<Range, string> = { "1d": "5m", "5d": "15m", "1m": "1d" };
+/** Intervals the provider supports for each range; anything else is rejected, not silently swapped. */
+export const RANGE_INTERVALS: Record<Range, string[]> = { "1d": ["1m", "5m", "15m"], "5d": ["5m", "15m"], "1m": ["1d", "15m"] };
+export const INTERVAL_MS: Record<string, number> = { "1m": 60_000, "5m": 300_000, "15m": 900_000, "1d": 86400_000 };
 const YAHOO: Record<Range, { range: string; interval: string }> = {
   "1d": { range: "1d", interval: "5m" }, "5d": { range: "5d", interval: "15m" }, "1m": { range: "1mo", interval: "1d" },
 };
 export const yahooSymbol = (s: string) => (s.toUpperCase() === "VIX" ? "^VIX" : s.toUpperCase());
-export const yahooUrl = (symbol: string, range: Range) =>
-  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(symbol))}?range=${YAHOO[range].range}&interval=${YAHOO[range].interval}`;
+export const yahooUrl = (symbol: string, range: Range, interval: string = YAHOO[range].interval, date?: string | null) =>
+  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(symbol))}?${date
+    // Reach back a week so the replay has indicator warm-up and the previous close.
+    ? `period1=${Math.floor(etInstant(addDays(date, -7), 0) / 1000)}&period2=${Math.floor(etInstant(addDays(date, 1), 0) / 1000)}` : `range=${YAHOO[range].range}`}&interval=${interval}`;
 export const parseRange = (v: string | null): Range | null => (v === null || v === "" ? "1d" : RANGES.includes(v as Range) ? (v as Range) : null);
 
 const r = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d;
@@ -49,15 +56,16 @@ export function rsi(values: number[], period = 14): (number | null)[] {
   return out;
 }
 
-/** Cumulative VWAP (typical price), reset at each new US/Eastern session for intraday timeframes. */
+/** Cumulative VWAP (typical price). Intraday it starts at 9:30 ET each session; null before the open and until volume prints. */
 export function vwap(bars: Pick<Bar, "ts" | "high" | "low" | "close" | "volume">[], resetDaily = true): (number | null)[] {
   let pv = 0, v = 0, day = "";
   return bars.map((b) => {
-    const d = new Date(b.ts).toLocaleDateString("en-US", { timeZone: "America/New_York" });
+    const { date: d, secs } = etClock(new Date(b.ts));
     if (resetDaily && d !== day) { pv = 0; v = 0; day = d; }
+    if (resetDaily && secs < OPEN_SECS) return null;
     const tp = (b.high + b.low + b.close) / 3;
     pv += tp * b.volume; v += b.volume;
-    return v > 0 ? pv / v : tp;
+    return v > 0 ? pv / v : null;
   });
 }
 
@@ -98,13 +106,13 @@ export function parseYahoo(j: unknown): Omit<Bar, "vwap" | "ema9" | "ema20" | "r
   return out;
 }
 
-export async function fetchYahooBars(symbol: string, range: Range, fetcher: typeof fetch = fetch): Promise<Bar[]> {
-  const res = await fetcher(yahooUrl(symbol, range), {
+export async function fetchYahooBars(symbol: string, range: Range, fetcher: typeof fetch = fetch, interval: string = RANGE_TIMEFRAME[range], date?: string | null): Promise<Bar[]> {
+  const res = await fetcher(yahooUrl(symbol, range, interval, date), {
     headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`yahoo ${res.status}`);
-  return withIndicators(parseYahoo(await res.json()), RANGE_TIMEFRAME[range]);
+  return withIndicators(parseYahoo(await res.json()), interval);
 }
 
 /** Validates an ingest bar. Returns error string on failure. */
@@ -160,11 +168,19 @@ export const toBar = (row: Record<string, unknown>): Bar => ({
 /** Overlays from latest market snapshot + matching open position. */
 export function buildOverlays(symbol: string, snap: Record<string, any> | undefined, positions: Record<string, any>[]) {
   const kl = parseKeyLevels(typeof snap?.key_levels === "string" ? (() => { try { return JSON.parse(snap.key_levels); } catch { return null; } })() : snap?.key_levels);
-  const p = positions.find((x) => String(x.symbol ?? "").toUpperCase() === symbol || String(x.underlying ?? "").toUpperCase() === symbol);
+  const mine = positions.filter((x) => String(x.symbol ?? "").toUpperCase() === symbol || String(x.underlying ?? "").toUpperCase() === symbol);
+  const p = mine.find((x) => !isOptionPosition(x));
+  // Option entries, targets and stops are premiums ($1.25), not underlying prices ($600): keep them off the price axis.
+  const options = mine.filter((x) => isOptionPosition(x)).map((x) => {
+    const o = normalizePositionRow(x);
+    return { price_basis: "option_premium" as const, entry: f(o.avg_entry) || null, target: f(o.target_price), stop: f(o.trailing_stop ?? o.stop_price), side: x.side ?? null,
+      strategy_name: x.strategy_name ?? null, strikes: (o.legs as { strike: number | null }[]).map((l) => l.strike).filter((k): k is number => k !== null) };
+  });
   return {
     orb_high: f(snap?.orb_high), orb_low: f(snap?.orb_low),
     support: (kl?.support ?? []) as number[], resistance: (kl?.resistance ?? []) as number[],
     position: p ? { entry: f(p.avg_entry), target: f(p.target_price), stop: f(p.trailing_stop ?? p.stop_price), side: p.side ?? null, strategy_name: p.strategy_name ?? null } : null,
+    ...(options.length ? { option_positions: options } : {}),
   };
 }
 
@@ -173,9 +189,9 @@ export function buildStats(bars: Bar[], snap: Record<string, any> | undefined, t
   const last = bars[bars.length - 1];
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { timeZone: "America/New_York" });
   const sess = last ? (timeframe === "1d" ? [last] : bars.filter((b) => day(b.ts) === day(last.ts))) : [];
-  const prevClose = last ? (timeframe === "1d" ? bars[bars.length - 2]?.close : bars.filter((b) => day(b.ts) !== day(last.ts)).at(-1)?.close ?? sess[0]?.open) : undefined;
-  const price = f(snap?.price) ?? last?.close ?? null;
-  const calcChange = price !== null && prevClose ? r(price - prevClose) : null;
+  const prevClose = last ? (timeframe === "1d" ? bars[bars.length - 2]?.close : bars.filter((b) => day(b.ts) !== day(last.ts)).at(-1)?.close) : undefined; // today's open is not a previous close
+  const price = (f(snap?.price) || null) ?? last?.close ?? null;
+  const calcChange = price !== null && price > 0 && prevClose ? r(price - prevClose) : null;
   const dayChange = f(snap?.day_change) ?? calcChange;
   const dayChangePct = f(snap?.day_change_pct) ?? (calcChange !== null && prevClose ? r((calcChange / prevClose) * 100, 2) : null);
   return {
@@ -188,30 +204,62 @@ export function buildStats(bars: Bar[], snap: Record<string, any> | undefined, t
   };
 }
 
-/** Full GET payload. Fetches from Yahoo and caches into Neon when Neon has nothing for (symbol, timeframe). */
-export async function loadBars(symbol: string, range: Range, fetcher: typeof fetch = fetch) {
-  const timeframe = RANGE_TIMEFRAME[range];
+/** Freshness of the newest bar against where the tape should be right now. */
+export function barFreshness(bars: Bar[], timeframe: string, now = new Date()) {
+  const last = bars.at(-1);
+  if (!last) return { last_bar_at: null, session_date: null, is_stale: true };
+  const session = latestSession(now), lastDay = etClock(new Date(last.ts)).date;
+  if (timeframe === "1d") return { last_bar_at: last.ts, session_date: lastDay, is_stale: lastDay < addDays(session, -4) };
+  const step = INTERVAL_MS[timeframe] ?? 300_000, tape = Math.min(now.getTime(), etInstant(session, closeSecs(session)));
+  // The newest bar is stamped at its start, and the feed needs one more interval to deliver it.
+  return { last_bar_at: last.ts, session_date: lastDay, is_stale: Date.parse(last.ts) < tape - 2 * step - 60_000 };
+}
+
+/** Full GET payload. Serves Neon bars, refreshing from Yahoo when they are missing or behind the tape.
+ *  `date` replays one past session: levels come from that session's own bars, never from today's snapshot or positions. */
+export async function loadBars(symbol: string, range: Range, fetcher: typeof fetch = fetch, opts: { interval?: string | null; date?: string | null; now?: Date } = {}) {
+  const date = opts.date ?? null, now = opts.now ?? new Date();
+  const timeframe = opts.interval ?? (date ? "5m" : RANGE_TIMEFRAME[range]);
   const db = sql();
-  const since = new Date(Date.now() - ({ "1d": 4, "5d": 9, "1m": 40 }[range]) * 86400_000).toISOString();
-  const rows = ((await db`SELECT * FROM market_bars WHERE symbol = ${symbol} AND timeframe = ${timeframe} AND ts >= ${since} ORDER BY ts ASC`) ?? []) as Record<string, unknown>[];
+  const since = date ? new Date(etInstant(addDays(date, -7), 0)).toISOString() : new Date(now.getTime() - ({ "1d": 4, "5d": 9, "1m": 40 }[range]) * 86400_000).toISOString();
+  const until = new Date(date ? etInstant(addDays(date, 1), 0) : now.getTime() + 86400_000).toISOString();
+  const rows = ((await db`SELECT * FROM market_bars WHERE symbol = ${symbol} AND timeframe = ${timeframe} AND ts >= ${since} AND ts < ${until} ORDER BY ts ASC`) ?? []) as Record<string, unknown>[];
   let bars = rows.map(toBar);
   let source = "neon";
-  if (!bars.length) {
+  const day = (b: Bar) => etClock(new Date(b.ts)).date;
+  if (date ? !bars.some((b) => day(b) === date) : barFreshness(bars, timeframe, now).is_stale) {
     try {
-      bars = await fetchYahooBars(symbol, range, fetcher);
-      source = "yahoo";
-      if (bars.length) await upsertBars(bars.map((b) => ({ ...b, symbol, timeframe }))).catch(() => 0);
-    } catch { source = "none"; bars = []; }
+      const fresh = await fetchYahooBars(symbol, range, fetcher, timeframe, date);
+      if (fresh.length) {
+        const byTs = new Map(bars.map((b) => [b.ts, b]));
+        for (const b of fresh) byTs.set(b.ts, { ...b, vwap: b.vwap ?? byTs.get(b.ts)?.vwap ?? null });
+        // Recompute over the merged series so EMAs and RSI are continuous across the seam.
+        bars = bars.length ? withIndicators([...byTs.values()], timeframe) : fresh;
+        await upsertBars(fresh.map((b) => ({ ...b, symbol, timeframe }))).catch(() => 0);
+      }
+      if (fresh.length || !bars.length) source = "yahoo";
+    } catch (e) {
+      console.error("[bars]", symbol, timeframe, e instanceof Error ? e.message : "fetch failed");
+      if (!bars.length) source = "none";
+    }
   }
-  if (range === "1d" && bars.length) {
-    const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { timeZone: "America/New_York" });
-    const lastDay = day(bars[bars.length - 1].ts);
-    bars = bars.filter((b) => day(b.ts) === lastDay);
+  const freshness = date ? { last_bar_at: bars.filter((b) => day(b) === date).at(-1)?.ts ?? null, session_date: date, is_stale: false } : barFreshness(bars, timeframe, now);
+  // Stats need the prior session's close, so compute them before trimming to the visible range.
+  const all = bars, days = [...new Set(all.map(day))];
+  if (date) bars = all.filter((b) => day(b) === date);
+  else if (range !== "1m") { const keep = new Set(days.slice(range === "1d" ? -1 : -5)); bars = all.filter((b) => keep.has(day(b))); }
+  else { const from = etClock(new Date(now.getTime() - 31 * 86400_000)).date; bars = all.filter((b) => day(b) >= from); }
+  const base = { symbol, range, timeframe, source, ...freshness };
+  if (date) {
+    const orb = timeframe === "1d" ? [] : bars.filter((b) => { const m = etClock(new Date(b.ts)).secs; return m >= OPEN_SECS && m < OPEN_SECS + 35 * 60; });
+    const overlays = { orb_high: orb.length ? Math.max(...orb.map((b) => b.high)) : null, orb_low: orb.length ? Math.min(...orb.map((b) => b.low)) : null,
+      support: [] as number[], resistance: [] as number[], position: null };
+    return { ...base, replay_date: date, overlays, stats: buildStats(bars.length ? all.filter((b) => day(b) <= date) : [], undefined, timeframe), bars };
   }
   const [snaps, positions] = (await Promise.all([
     db`SELECT * FROM market_snapshots WHERE symbol = ${symbol} LIMIT 1`,
     db`SELECT * FROM position_monitors WHERE status = 'open' AND (UPPER(symbol) = ${symbol} OR UPPER(COALESCE(underlying, '')) = ${symbol}) ORDER BY updated_at DESC NULLS LAST`,
   ]).catch(() => [[], []])) as Record<string, any>[][];
   const snap = (snaps ?? [])[0];
-  return { symbol, range, timeframe, source, overlays: buildOverlays(symbol, snap, positions ?? []), stats: buildStats(bars, snap, timeframe), bars };
+  return { ...base, overlays: buildOverlays(symbol, snap, positions ?? []), stats: buildStats(all, snap, timeframe), bars };
 }

@@ -22,6 +22,7 @@ struct ThoughtProcessCard: View {
             .accessibilityIdentifier("alena.thought.toggle\(idSuffix)")
             if expanded { details.accessibilityIdentifier("alena.thought.details\(idSuffix)") }
         }
+        .monospacedDigit()
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
     }
@@ -30,15 +31,15 @@ struct ThoughtProcessCard: View {
         let t = thought, r = t.riskMath
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                if let d = t.dayType { Badge(text: d, color: Alena.cyan) }
-                if let s = t.strategy { Badge(text: s, color: Alena.violet) }
+                if let d = t.dayType { Badge(text: AlenaFormatting.humanizeLabel(d), color: Alena.cyan) }
+                if let s = t.strategy { Badge(text: AlenaUIFormat.humanize(s), color: Alena.violet) }
             }
             if let c = t.catalystSummary { line("Catalyst", c) }
             if !t.technicalTriggers.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
                         ForEach(t.technicalTriggers, id: \.self) { trig in
-                            Text(trig).font(.caption2.weight(.semibold)).foregroundStyle(Alena.text)
+                            Text(AlenaUIFormat.humanize(trig)).font(.caption2.weight(.semibold)).foregroundStyle(Alena.text)
                                 .padding(.horizontal, 8).padding(.vertical, 4)
                                 .background(Capsule().stroke(Alena.cyan.opacity(0.5), lineWidth: 1))
                         }
@@ -111,6 +112,7 @@ struct DecisionLogView: View {
                 .accessibilityIdentifier("alena.decisions.row.\(d.id)")
             }
         }
+        .monospacedDigit()
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.decisions")

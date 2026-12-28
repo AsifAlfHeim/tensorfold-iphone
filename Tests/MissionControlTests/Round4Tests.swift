@@ -33,14 +33,15 @@ final class HouseMoneyEngineTests: XCTestCase {
         XCTAssertNil(HouseMoneyScaleOut(quantity: 3, avgEntry: 0, isOption: true))
         let h = try XCTUnwrap(HouseMoneyScaleOut(quantity: 2, avgEntry: 1, markPrice: 1, isOption: true, initialCostRecovered: true))
         XCTAssertTrue(h.isRiskFreeRunner); XCTAssertEqual(h.progressPct, 1)
-        XCTAssertTrue(HouseMoneyScaleOut(quantity: 2, avgEntry: 1, isOption: false, scaledOut: true)!.isRiskFreeRunner)
+        XCTAssertTrue(HouseMoneyScaleOut(quantity: 2, avgEntry: 1, isOption: false, scaledOut: true)!.isPartialTrim)
     }
 
     func testScaleOutFieldsDecodeAndRoundTrip() throws {
         let json = #"{"id":"p1","symbol":"QQQ","side":"long","quantity":4,"entry":3.2,"instrument_type":"option","net_debit_credit":3.2,"scaled_out":true,"initial_cost_recovered":false,"contracts_trimmed":2}"#
         let p = try decode(PositionMonitor.self, json)
         XCTAssertEqual(p.scaledOut, true); XCTAssertEqual(p.initialCostRecovered, false); XCTAssertEqual(p.contractsTrimmed, 2)
-        XCTAssertEqual(p.houseMoney()?.isRiskFreeRunner, true)
+        XCTAssertEqual(p.houseMoney()?.isRiskFreeRunner, false)
+        XCTAssertEqual(p.houseMoney()?.isPartialTrim, true)
         let again = try MissionControlCoding.decoder().decode(PositionMonitor.self, from: try MissionControlCoding.encoder().encode(p))
         XCTAssertEqual(again.contractsTrimmed, 2); XCTAssertEqual(again.scaledOut, true)
         let legacy = try decode(PositionMonitor.self, #"{"symbol":"SPY","quantity":2,"entry":600}"#)

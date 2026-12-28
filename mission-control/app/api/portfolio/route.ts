@@ -13,6 +13,7 @@ export const dynamic = "force-dynamic";
 const ACCOUNT_KEYS = ["account_mask", "total_equity", "cash", "buying_power", "day_realized_pnl", "day_unrealized_pnl",
   "open_positions_count", "daily_trades_count", "daily_trades_limit", "max_risk_per_trade_pct", "daily_loss_cap_pct", "updated_at"];
 const OUTCOMES = new Set(["win", "loss", "breakeven", "open"]);
+const RISK_KEYS = ["day_realized_pnl", "day_unrealized_pnl", "daily_trades_count"];
 type O = Record<string, unknown>;
 
 function parseAccount(a: O): O | string {
@@ -26,10 +27,12 @@ function parseAccount(a: O): O | string {
   }
   const opt: [string, number][] = [["day_realized_pnl", 0], ["day_unrealized_pnl", 0], ["open_positions_count", 0],
     ["daily_trades_count", 0], ["daily_trades_limit", 2], ["max_risk_per_trade_pct", 25], ["daily_loss_cap_pct", 24]];
+  const missing: string[] = [];
   for (const [k, d] of opt) {
-    if (a[k] === undefined || a[k] === null) { out[k] = d; continue; }
+    if (a[k] === undefined || a[k] === null) { out[k] = d; if (RISK_KEYS.includes(k)) missing.push(k); continue; }
     const v = num(a[k]);
     if (v === null) return `account.${k} must be a number`;
+    if (k.endsWith("_pct") && (v < 0 || v > 100)) return `account.${k} must be 0..100`;
     out[k] = v;
   }
   out.updated_at = ts(a.updated_at);
@@ -38,7 +41,8 @@ function parseAccount(a: O): O | string {
     if (v === null) return "account.total_pnl must be a number";
     out.total_pnl = v;
   }
-  out.meta = isObj(a.meta) ? a.meta : {};
+  // The columns are NOT NULL, so record which risk inputs were defaulted; readers must not present those zeros as fact.
+  out.meta = { ...(isObj(a.meta) ? a.meta : {}), ...(missing.length ? { missing_risk_fields: missing } : {}) };
   if (a.open_positions !== undefined && a.open_positions !== null) {
     if (!Array.isArray(a.open_positions)) return "open_positions must be an array";
     const ops = a.open_positions.map((p, i) => normalizeOpenPosition(p, i));

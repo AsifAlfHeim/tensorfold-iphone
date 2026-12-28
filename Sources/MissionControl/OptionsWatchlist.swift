@@ -61,8 +61,8 @@ extension KeyedDecodingContainer where K == FlexKey {
         for n in names {
             let k = FlexKey(n)
             if let v = try? decode(Int64.self, forKey: k) { return v }
-            if let d = try? decode(Double.self, forKey: k) { return Int64(d) }
-            if let s = try? decode(String.self, forKey: k), let d = Double(s) { return Int64(d) }
+            if let d = try? decode(Double.self, forKey: k) { return Int64(exactly: d.rounded(.towardZero)) }
+            if let s = try? decode(String.self, forKey: k), let d = Double(s) { return Int64(exactly: d.rounded(.towardZero)) }
         }
         return nil
     }
@@ -100,14 +100,14 @@ public struct OptionLeg: Codable, Sendable, Equatable, Hashable {
         let c = try decoder.container(keyedBy: FlexKey.self)
         optionSymbol = c.flexString("option_symbol", "optionSymbol", "symbol")
         strike = c.flexDouble("strike") ?? 0
-        expiry = c.flexString("expiry", "expiration", "expiration_date") ?? ""
-        let t = (c.flexString("option_type", "optionType", "type") ?? "call").lowercased()
-        optionType = (t == "put" || t == "p") ? "put" : "call"
+        expiry = c.flexString("expiry", "expiration", "exp", "expiration_date") ?? ""
+        let t = (c.flexString("option_type", "optionType", "type", "right", "kind") ?? "call").lowercased()
+        optionType = (t == "put" || t == "p" || t == "puts") ? "put" : "call"
         let s = (c.flexString("side", "action") ?? "buy").lowercased()
         side = (s == "sell" || s == "short" || s == "sell_to_open") ? "sell" : "buy"
         qty = c.flexDouble("qty", "quantity") ?? 1
-        entryPrice = c.flexDouble("entry_price", "entryPrice")
-        markPrice = c.flexDouble("mark_price", "markPrice", "mark")
+        entryPrice = c.flexDouble("entry_price", "entryPrice", "entry", "avg_entry")
+        markPrice = c.flexDouble("mark_price", "markPrice", "mark", "current_price", "last")
         iv = OptionIV.normalize(c.flexDouble("iv", "implied_volatility", "impliedVolatility"))
     }
 

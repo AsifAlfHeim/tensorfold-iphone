@@ -37,9 +37,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("alena.settings.endpoint")
                 SecureField("API key (stored in Keychain)", text: apiKey)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(12).frame(minHeight: 44).foregroundStyle(Alena.text)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised)
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.16))))
+                    .alenaField()
                     .accessibilityIdentifier("alena.settings.apiKey")
                 if !endpoint.wrappedValue.isEmpty && !endpoint.wrappedValue.lowercased().hasPrefix("https://") {
                     Label("Use a public https:// URL.", systemImage: "lock.trianglebadge.exclamationmark")
@@ -89,11 +87,37 @@ struct SettingsView: View {
                     .font(.caption2).foregroundStyle(Alena.textDim).fixedSize(horizontal: false, vertical: true)
             }
             .alenaCard()
+            .id("liveActivity")
             .onChange(of: store.liveActivityEnabled) { _, on in
                 #if canImport(ActivityKit) && os(iOS)
                 Task { await AlenaLiveActivityController.shared.sync(enabled: on, position: store.snapshot.positions.first) }
                 #endif
             }
+
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle(text: "Reference")
+                Button {
+                    ui.showSettings = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { ui.openGuide() }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "book.closed.fill").foregroundStyle(Alena.violet)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Playbook & Indicator Guide").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
+                            Text("Plain-English guide to all 11 indicators, active/shadow strategies & risk guardrails")
+                                .font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 6)
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Alena.textDim)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("alena.settings.guide")
+            }
+            .alenaCard()
+            .id("guide")
 
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "Alerts")
@@ -208,8 +232,6 @@ struct SettingsView: View {
     private func field(_ placeholder: String, text: Binding<String>) -> some View {
         TextField(placeholder, text: text)
             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-            .padding(12).frame(minHeight: 44).foregroundStyle(Alena.text)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised)
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.16))))
+            .alenaField()
     }
 }

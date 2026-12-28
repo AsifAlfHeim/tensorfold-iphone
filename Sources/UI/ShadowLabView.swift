@@ -49,9 +49,12 @@ struct StrategyCard: View {
         let s = strategy
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
-                Text("#\(rank)").font(.system(.title3, design: .rounded).weight(.bold)).foregroundStyle(rank == 1 ? Alena.amber : Alena.textMuted)
+                Text("#\(rank)").font(.system(.title3, design: .rounded).weight(.bold).monospacedDigit()).foregroundStyle(rank == 1 ? Alena.amber : Alena.textMuted)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(s.name).font(.headline).foregroundStyle(Alena.text).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 4) {
+                        Text(AlenaUIFormat.humanize(s.name)).font(.headline).foregroundStyle(Alena.text).fixedSize(horizontal: false, vertical: true)
+                        InfoPopoverButton(topicID: AlenaGuideCatalog.topicID(forStrategyName: s.name))
+                    }
                     Text(s.summary).font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
@@ -81,15 +84,19 @@ struct StrategyCard: View {
                         Text("No closed trades yet").font(.caption).foregroundStyle(Alena.textDim)
                     }
                     ForEach(s.trades) { t in
-                        HStack {
-                            Text(t.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
-                            Badge(text: t.side.rawValue, color: t.side == .long ? Alena.green : Alena.red)
-                            Spacer()
-                            Text("\(Fmt.price(t.entry)) → \(Fmt.price(t.exit))").font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted)
-                                .lineLimit(1).minimumScaleFactor(0.7)
-                            Text(Fmt.money(t.pnl)).font(.system(.caption, design: .monospaced).weight(.semibold).monospacedDigit()).lineLimit(1).foregroundStyle(pnlColor(t.pnl))
-                                .frame(minWidth: 62, alignment: .trailing)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(t.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
+                                Badge(text: t.side.rawValue, color: t.side == .long ? Alena.green : Alena.red)
+                                Spacer(minLength: 6)
+                                Text(Fmt.money(t.pnl)).font(.system(.caption, design: .monospaced).weight(.semibold).monospacedDigit()).lineLimit(1).foregroundStyle(pnlColor(t.pnl))
+                                    .frame(minWidth: 62, alignment: .trailing)
+                            }
+                            Text("\(Fmt.price(t.entry)) → \(Fmt.price(t.exit))")
+                                .font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted)
+                                .lineLimit(1).minimumScaleFactor(0.75)
                         }
+                        .padding(.vertical, 2)
                     }
                 }
             }

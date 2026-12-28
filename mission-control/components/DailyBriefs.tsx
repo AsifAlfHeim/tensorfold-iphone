@@ -1,4 +1,6 @@
 "use client";
+import { formatLabel } from "./format";
+import { InfoPopover } from "./PlaybookGuide";
 import { useEffect, useMemo, useState } from "react";
 import type { Brief } from "@/lib/briefs";
 import { TickerLink } from "./TickerLink";
@@ -13,7 +15,7 @@ const dateLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("
 
 function List({ title, xs }: { title: string; xs: unknown[] }) {
   if (!xs.length) return null;
-  return (<><h3>{title}</h3><ul className="blist">{xs.map((x, i) => <li key={i}>{item(x)}</li>)}</ul></>);
+  return (<><h3>{title}</h3><ul className="blist">{xs.map((x, i) => <li key={i}>{formatLabel(item(x))}</li>)}</ul></>);
 }
 
 function PreMarket({ b }: { b: Brief | null }) {
@@ -22,17 +24,17 @@ function PreMarket({ b }: { b: Brief | null }) {
   const m = b.metrics, vix = metric(m, "vix", "VIX"), dayType = metric(m, "expected_day_type", "day_type");
   return (
     <article className="brief pre">
-      <div className="brief-hd"><b>{b.title}</b><span className="chip dim">{dateLabel(b.date)} · 9:00 AM ET</span></div>
+      <div className="brief-hd"><b>{formatLabel(b.title)}</b><span className="chip dim">{dateLabel(b.date)} · 9:00 AM ET</span></div>
       <div className="chips">
-        {b.regime && <span className={`chip ${regimeCls(b.regime)}`}>Regime: {b.regime}</span>}
-        {vix !== null && <span className="chip warn">VIX {n(vix)}</span>}
-        {dayType !== null && <span className="chip acc">Expected day: {String(dayType)}</span>}
+        {b.regime && <span className={`chip ${regimeCls(b.regime)}`}>Regime: {formatLabel(b.regime)}</span>}
+        {vix !== null && <span className="chip warn">VIX <InfoPopover topicId="vix"/> {n(vix)}</span>}
+        {dayType !== null && <span className="chip acc">Expected day: {formatLabel(dayType)}</span>}
       </div>
-      {b.summary && <p className="cat">{b.summary}</p>}
+      {b.summary && <p className="cat">{formatLabel(b.summary)}</p>}
       <List title="Macro & news catalysts" xs={b.bullets} />
       {b.focus_symbols.length > 0 && (<><h3>Focus tickers</h3><div className="chips">{b.focus_symbols.map((s) => <TickerLink key={s} symbol={s} className="chip tchip" />)}</div></>)}
       <List title="Notes" xs={b.lessons} />
-      <div className="dim small">{b.source} · updated {ago(b.updated_at)}</div>
+      <div className="dim small">{formatLabel(b.source)} · updated {ago(b.updated_at)}</div>
     </article>
   );
 }
@@ -48,21 +50,21 @@ function PostClose({ b }: { b: Brief | null }) {
   const worked = Array.isArray(m.what_worked) ? m.what_worked : [], failed = Array.isArray(m.what_failed) ? m.what_failed : [];
   return (
     <article className="brief post">
-      <div className="brief-hd"><b>{b.title}</b><span className="chip dim">{dateLabel(b.date)} · 3:25 PM ET</span></div>
+      <div className="brief-hd"><b>{formatLabel(b.title)}</b><span className="chip dim">{dateLabel(b.date)} · 3:25 PM ET</span></div>
       <div className="statstrip sub">
         <div><small>Realized P&amp;L</small><b className={pnlCls(pnl)}>{usd(pnl)}</b></div>
         <div><small>Trades</small><b>{trades === null ? "—" : String(trades)}</b></div>
         <div><small>Win rate</small><b>{wr === null ? "—" : `${n(wr, 1)}%`}</b></div>
-        {extra.slice(0, 5).map(([k, v]) => <div key={k}><small>{label(k)}</small><b>{typeof v === "number" ? n(v) : String(v)}</b></div>)}
+        {extra.slice(0, 5).map(([k, v]) => <div key={k}><small>{label(k)}</small><b>{typeof v === "number" ? n(v) : formatLabel(v)}</b></div>)}
       </div>
-      {b.regime && <div className="chips"><span className={`chip ${regimeCls(b.regime)}`}>Regime: {b.regime}</span></div>}
-      {b.summary && <p className="cat">{b.summary}</p>}
+      {b.regime && <div className="chips"><span className={`chip ${regimeCls(b.regime)}`}>Regime: {formatLabel(b.regime)}</span></div>}
+      {b.summary && <p className="cat">{formatLabel(b.summary)}</p>}
       <List title="What worked" xs={worked} />
       <List title="What failed" xs={failed} />
       <List title="Replay" xs={b.bullets} />
       <List title="Lessons & strategy tweaks" xs={b.lessons} />
       {b.focus_symbols.length > 0 && <div className="chips">{b.focus_symbols.map((s) => <TickerLink key={s} symbol={s} className="chip tchip" />)}</div>}
-      <div className="dim small">{b.source} · updated {ago(b.updated_at)}</div>
+      <div className="dim small">{formatLabel(b.source)} · updated {ago(b.updated_at)}</div>
     </article>
   );
 }

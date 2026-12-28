@@ -34,16 +34,16 @@ extension KeyedDecodingContainer where K == FlexKey {
     func flexDouble(_ names: [String]) -> Double? {
         for k in flexKeys(names) where contains(k) {
             if (try? decodeNil(forKey: k)) == true { continue }
-            if let d = try? decode(Double.self, forKey: k) { return d }
+            if let d = try? decode(Double.self, forKey: k), d.isFinite { return d }
             if let s = try? decode(String.self, forKey: k) {
                 let t = s.trimmingCharacters(in: .whitespaces)
-                if let d = Double(t) { return d }
+                if let d = Double(t), d.isFinite { return d }
             }
         }
         return nil
     }
 
-    func flexInt(_ names: String...) -> Int? { flexDouble(Array(names)).map { Int($0) } }
+    func flexInt(_ names: String...) -> Int? { flexDouble(Array(names)).flatMap { Int(exactly: $0.rounded(.towardZero)) } }
 
     func flexBool(_ names: String...) -> Bool? {
         for k in flexKeys(names) where contains(k) {
@@ -177,7 +177,7 @@ extension MarketRegime {
         switch r {
         case "trendup", "trend_up", "up", "bull", "bullish": return .trendUp
         case "trenddown", "trend_down", "down", "bear", "bearish": return .trendDown
-        case "volatile", "high", "high_volatility": return .volatile
+        case "volatile", "high", "high_volatility", "catalyst_vol": return .volatile
         default: return .range   // range, chop, normal, low, warming
         }
     }
@@ -198,6 +198,10 @@ extension MarketIndicators {
         rvol = c.flexDouble("rvol") ?? 0
         atr = c.flexDouble("atr") ?? 0
         regime = MarketRegime.parse(c.flexString("regime", "volatility_regime"))
+        let names: [(String, [String])] = [("vwap", ["vwap"]), ("orbHigh", ["orbHigh", "orb_high"]), ("orbLow", ["orbLow", "orb_low"]),
+                                           ("ema9", ["ema9"]), ("ema20", ["ema20"]), ("rvol", ["rvol"]), ("atr", ["atr"])]
+        let sent = Set(names.filter { c.flexDouble($0.1) != nil }.map(\.0))
+        reportedFields = sent.count == names.count ? nil : sent
         asOf = c.flexDate("asOf", "updated_at", "updatedAt", "as_of") ?? Date()
         dayChange = c.flexDouble("day_change", "dayChange")
         dayChangePct = c.flexDouble("day_change_pct", "dayChangePct")
@@ -224,7 +228,7 @@ extension PositionMonitor {
         quantity = c.flexDouble("quantity", "qty") ?? 0
         entry = c.flexDouble("entry", "avg_entry", "avgEntry", "entry_price") ?? 0
         // The live table stores no last price; fall back to entry until the market snapshot fills it in.
-        if let l = c.flexDouble("last", "last_price", "current_price", "price", "mark_price") { last = l; lastIsLive = true }
+        if let l = c.flexDouble("last", "last_price", "current_price", "price", "mark_price", "mark") { last = l; lastIsLive = true }
         else { last = entry; lastIsLive = false }
         target = c.flexDouble("target", "target_price", "targetPrice", "profit_target") ?? entry
         stop = c.flexDouble("stop", "stop_price", "stopPrice", "trailing_stop", "stop_loss") ?? entry

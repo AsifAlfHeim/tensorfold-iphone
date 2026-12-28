@@ -203,6 +203,17 @@ public struct MarketIndicators: Codable, Sendable, Identifiable, Equatable {
     public var macd: MACDIndicator? = nil
     public var trendStrength: Double? = nil
     public var keyLevels: KeyLevels? = nil
+    /// Which of the core indicators the server actually sent; nil (built in code) means all of them.
+    public var reportedFields: Set<String>? = nil
+    private func reported(_ k: String, _ v: Double) -> Double? { reportedFields?.contains(k) == false ? nil : v }
+    /// Use these for display: nil means "not reported" (show —, no signal label). The non-optional fields hold fallbacks.
+    public var vwapValue: Double? { reported("vwap", vwap) }
+    public var orbHighValue: Double? { reported("orbHigh", orbHigh) }
+    public var orbLowValue: Double? { reported("orbLow", orbLow) }
+    public var ema9Value: Double? { reported("ema9", ema9) }
+    public var ema20Value: Double? { reported("ema20", ema20) }
+    public var rvolValue: Double? { reported("rvol", rvol) }
+    public var atrValue: Double? { reported("atr", atr) }
     public var id: String { symbol }
 
     public init(symbol: String, price: Double, vwap: Double, orbHigh: Double, orbLow: Double, ema9: Double,
@@ -288,7 +299,10 @@ public struct PositionMonitor: Codable, Sendable, Identifiable, Equatable {
     }
 
     private var sign: Double { side == .long ? 1 : -1 }
-    public var unrealizedPnL: Double { (last - entry) * quantity * sign }
+    public var unrealizedPnL: Double {
+        if isOption { return livePnL ?? (lastIsLive ? (last - entry) * quantity * sign * 100 : 0) }
+        return (last - entry) * quantity * sign
+    }
     /// Points still to travel before the target is hit (0 once reached).
     public var distanceToTarget: Double { max(0, (target - last) * sign) }
     /// Points of room before the stop is hit (0 once breached).
@@ -304,8 +318,10 @@ public struct PositionMonitor: Codable, Sendable, Identifiable, Equatable {
         let risk = (entry - stop) * sign
         return risk > 0 ? ((last - entry) * sign) / risk : 0
     }
-    public var targetHit: Bool { (last - target) * sign >= 0 }
-    public var stopHit: Bool { (last - stop) * sign <= 0 }
+    /// Missing levels decode as the entry; both equal to it means neither was set.
+    private var hasLevels: Bool { target != entry || stop != entry }
+    public var targetHit: Bool { hasLevels && (last - target) * sign >= 0 }
+    public var stopHit: Bool { hasLevels && (last - stop) * sign <= 0 }
 }
 
 // MARK: - Shadow / What-If

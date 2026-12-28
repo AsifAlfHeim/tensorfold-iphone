@@ -1,26 +1,33 @@
 "use client";
 import { useEffect, useState } from "react";
-import { closeoutCountdown, positionRisk } from "@/lib/hub";
-import { activeOptionStrategies, isOptionPosition, underlyingOf } from "@/lib/options";
+import {InfoPopover} from "./PlaybookGuide";
+import {strategyTopic} from "./playbookData";
+import {formatLabel} from "./format";
+import {TickerLink} from "./TickerLink";
+import { positionRisk } from "@/lib/hub";
+import { activeUiOptions as activeOptionStrategies, completeLegs } from "./positionDisplay";
+import { mergePositions,isOptionPosition, underlyingOf } from "@/lib/options";
 import { OptionStrategies } from "./OptionStrategies";
 import { GreeksMeter } from "./GreeksMeter";
-import { defaultIv, legsFromPosition } from "@/lib/optionsPayoff";
+import { analyzeStrategy,legIssues,defaultIv, flatCloseoutCountdown } from "@/lib/optionsPayoff";
 import { HouseMoneyTracker, houseMoneyEligible } from "./HouseMoneyTracker";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
 /** Live Open Positions & Risk Bar, polling /api/positions + /api/portfolio + /api/market (session cookie auth). */
-export function PositionsRisk({ initialPositions, initialMarket, initialRisk, initialOpenPositions = [] }: { initialPositions: Row[]; initialMarket: Row[]; initialRisk: Row | null; initialOpenPositions?: Row[] }) {
+export function PositionsRisk({ initialPositions, initialMarket, initialRisk, initialOpenPositions = [], lastClose={} }: { initialPositions: Row[]; initialMarket: Row[]; initialRisk: Row | null; initialOpenPositions?: Row[];lastClose?:Record<string,{price:number;ts:string}> }) {
   const [positions, setPositions] = useState(initialPositions);
   const [market, setMarket] = useState(initialMarket);
   const [risk, setRisk] = useState(initialRisk);
   const [openPositions, setOpenPositions] = useState(initialOpenPositions);
+  const [delayed,setDelayed]=useState(false);
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
     const tick = setInterval(() => setNow(new Date()), 1000);
     const load = async () => {
       try {
-        const [p, pf, m] = await Promise.all(["/api/positions", "/api/portfolio", "/api/market"].map((u) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))));
+        const [p, pf, m] = await Promise.all(["/api/positions", "/api/portfolio", "/api/market"].map((u) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(()=>null)));
+        setDelayed(!p||!pf||!m);
         if (p?.positions) setPositions(p.positions);
         if (pf && "risk" in pf) setRisk(pf.risk);
         if (Array.isArray(pf?.open_positions)) setOpenPositions(pf.open_positions);
@@ -30,45 +37,52 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
     const poll = setInterval(load, 15000);
     return () => { clearInterval(tick); clearInterval(poll); };
   }, []);
-  const px = new Map(market.map((m) => [m.symbol, m.price === null ? null : Number(m.price)]));
-  const cd = now ? closeoutCountdown(now) : null;
-  const equities = positions.filter((p) => !isOptionPosition(p));
+  const px = new Map(market.map((m) => [String(m.symbol).toUpperCase(), Number(m.price)>0?Number(m.price):null]));
+  const cd = now ? flatCloseoutCountdown(now) : null;
+  const equities:Row[] = mergePositions(positions,openPositions).filter((p) => !isOptionPosition(p));
   const options = activeOptionStrategies(positions, openPositions);
   return (
     <section className="card" id="positions"><h2>Live Open Positions &amp; Risk</h2>
-      <div className={`countdown ${cd?.state ?? ""}`}>{cd ? cd.label : "—"}</div>
-      {risk && (<div className="grid">
-        <div><small className="dim">Max risk / trade ({risk.max_risk_per_trade.pct}%)</small><b>{usd(risk.max_risk_per_trade.usd)}</b></div>
-        <div><small className="dim">Daily loss cap used</small><b className={risk.daily_loss_cap.breached ? "down" : ""}>{usd(risk.daily_loss_cap.drawdown_usd)} / {usd(risk.daily_loss_cap.cap_usd)}</b></div>
-        <div><small className="dim">Trades today</small><b className={risk.daily_trades.exhausted ? "down" : ""}>{risk.daily_trades.count}/{risk.daily_trades.limit}</b></div>
+      {delayed&&<div className="amber" role="status">Refresh delayed · showing last available positions and quotes</div>}
+      <div className={`countdown ${cd?.flat ? "flatten" : ""}`}>{cd ? cd.label : "3:20 PM ET"} <InfoPopover topicId="flat"/></div>
+      {risk?.available===false ? <div className="banner">Risk unavailable · refresh the account snapshot</div> : risk && (<div className="grid">
+        <div><small className="dim">Max risk / trade ({risk.max_risk_per_trade.pct}%) <InfoPopover topicId="risk"/></small><b>{usd(risk.max_risk_per_trade.usd)}</b></div>
+        <div><small className="dim">Daily loss cap used <InfoPopover topicId="daily"/></small><b className={risk.daily_loss_cap.breached ? "down" : ""}>{usd(risk.daily_loss_cap.drawdown_usd)} / {usd(risk.daily_loss_cap.cap_usd)}</b></div>
+        <div><small className="dim">Trades today <InfoPopover topicId="slots"/></small><b className={risk.daily_trades.exhausted ? "down" : ""}>{risk.daily_trades.count}/{risk.daily_trades.limit}</b></div>
       </div>)}
       {!equities.length && !options.length ? <div className="banner">No open positions. Flat.</div> : (
         <div className="pos">{equities.map((p) => {
-          const r = positionRisk(p, px.get(p.symbol) ?? null);
-          return (<div className="pc" key={p.id ?? `${p.symbol}:${p.side}`}>
-            <div className="row"><b className="sym">{p.symbol}</b><span className="chip">{p.side} · {n(p.qty, 0)}</span></div>
-            <div className="kv"><span>Entry</span><b>{n(p.avg_entry)}</b><span>Current</span><b>{n(r.price)}</b>
+          const r = positionRisk(p, px.get(String(p.symbol).toUpperCase()) ?? null);
+          return (<div className="pc" key={p.id ?? `${p.symbol}:${formatLabel(p.side)}`}>
+            <div className="row"><b className="sym"><TickerLink symbol={p.symbol}/></b><span className="chip">{p.side} · {n(p.qty, 0)}</span></div>
+            <div className="kv"><span>Entry</span><b>{usd(p.avg_entry)}</b><span>Current</span><b>{usd(r.price)}</b>
               <span>Unrealized</span><b className={pnlCls(r.pnl_usd)}>{usd(r.pnl_usd)} ({pct(r.pnl_pct)})</b></div>
-            <div className="sbar"><span className="down">{n(p.trailing_stop ?? p.stop_price)}</span>
+            <div className="sbar"><span className="down">{usd(p.trailing_stop ?? p.stop_price)}</span>
               {r.progress_pct === null ? <span className="dim">Stop/target not set</span> : <div className="bar"><u /><i style={{ left: `${r.progress_pct}%` }} /></div>}
-              <span className="up">{n(p.target_price)}</span></div>
-            <div className="chips">{r.house_money === "ready" && <span className="chip ok">House money: scale out half</span>}
-              {r.house_money === "armed" && <span className="chip">House-money scale-out armed{p.scale_out_price ? ` @ ${n(p.scale_out_price)}` : ""}</span>}</div>
+              <span className="up">{usd(p.target_price)}</span></div>
+            <div className="chips">{houseMoneyEligible(p) && r.house_money === "ready" && <span className="chip ok">House money: scale out half</span>}
+              {houseMoneyEligible(p) && r.house_money === "armed" && <span className="chip">House-money scale-out armed{p.scale_out_price ? ` @ ${n(p.scale_out_price)}` : ""}</span>}</div>
             {houseMoneyEligible(p) && <HouseMoneyTracker compact qty={Number(p.qty)} avgEntry={p.avg_entry == null ? null : Number(p.avg_entry)} mark={r.price} isOption={false}
-              scaledOut={!!p.scaled_out} costRecovered={!!p.initial_cost_recovered} contractsTrimmed={p.contracts_trimmed ?? null} />}
+              scaledOut={!!p.scaled_out} costRecovered={p.initial_cost_recovered===true} contractsTrimmed={p.contracts_trimmed ?? null} />}
           </div>);
         })}</div>)}
       {options.length > 0 && (<><h3>Options &amp; multi-leg strategies</h3><OptionStrategies items={options} />
-        <h3>Live Greeks &amp; theta decay</h3><div className="pos">{(options as Row[]).map((p, i) => {
-          const legs = legsFromPosition(p); const u = underlyingOf(p);
-          return (<div className="pc" key={`gk:${p.symbol}:${i}`}><div className="row"><b className="sym">{p.strategy_name ?? p.symbol}</b><span className="chip">{u}</span></div>
-            <GreeksMeter compact legs={legs} underlying={px.get(u) ?? null} iv={legs.find((l) => l.iv)?.iv ?? (p.iv ? Number(p.iv) : defaultIv(px.get("VIX") ?? null))} dte={p.dte == null ? null : Number(p.dte)} /></div>);
+        <h3>Greeks &amp; theta decay <InfoPopover topicId="greeks"/></h3><div className="pos">{(options as Row[]).map((p, i) => {
+          const legs = completeLegs(p); const u = underlyingOf(p);
+          const snapshot=market.find(m=>String(m.symbol).toUpperCase()===u);
+          const loss=legs.length?analyzeStrategy(legs,{spot:px.get(u)??lastClose[u]?.price,net:p.net_debit_credit,netType:p.net_type,dte:p.dte,steps:8}):null;
+          const over=!!loss?.valid && (loss.maxLoss===null || (risk?.available!==false&&risk?.max_risk_per_trade&&Math.abs(loss.maxLoss)>risk.max_risk_per_trade.usd));
+          return (<div className="pc" key={`gk:${p.symbol}:${i}`}><div className="row"><b className="sym">{formatLabel(p.strategy_name ?? p.symbol)}<InfoPopover topicId={strategyTopic(p.strategy_name)}/></b><span className="chip">{u}</span></div>
+            {loss?.valid&&<small className={over?"down":"dim"}>Max loss {loss.maxLoss==null?"Unlimited":usd(Math.abs(loss.maxLoss))}{over?" · Risk Guardrail exceeded":""}<InfoPopover topicId="risk"/></small>}
+            {!legs.length&&<small className="amber">{p.expired?"Contract expired":legIssues(p).join(" · ")||"Check contract expiry and quantity"}</small>}
+            {px.get(u)&&snapshot?.updated_at&&<small className="dim">Quote · {new Date(snapshot.updated_at).toLocaleString("en-US",{timeZone:"America/New_York"})} ET</small>}
+            {!px.get(u)&&lastClose[u]&&<small>Last close · {usd(lastClose[u].price)} · {new Date(lastClose[u].ts).toLocaleString("en-US",{timeZone:"America/New_York"})} ET</small>}<GreeksMeter breach={over||risk?.daily_loss_cap?.breached} compact legs={legs} underlying={px.get(u) ?? lastClose[u]?.price ?? null} iv={legs.find((l) => l.iv)?.iv ?? (Number(p.iv)>.01 ? Number(p.iv) : defaultIv(px.get("VIX") ?? null))} dte={p.dte == null ? null : Number(p.dte)} /></div>);
         })}</div>
-        {(options as Row[]).filter(houseMoneyEligible).length > 0 && (<><h3>House-money scale-out</h3><div className="pos">{(options as Row[]).filter(houseMoneyEligible).map((p, i) => {
-          const entry = p.avg_entry ?? p.entry_price ?? p.net_debit_credit; const mark = p.current_price ?? p.mark_price ?? null;
-          return (<div className="pc" key={`hm:${p.symbol}:${i}`}><div className="row"><b className="sym">{p.strategy_name ?? p.symbol}</b><span className="chip">{n(p.qty, 0)} contracts</span></div>
+        {(options as Row[]).filter(houseMoneyEligible).length > 0 && (<><h3>House-money scale-out <InfoPopover topicId="momentum"/></h3><div className="pos">{(options as Row[]).filter(houseMoneyEligible).map((p, i) => {
+          const entry = p.avg_entry ?? p.entry_price ?? p.net_debit_credit ?? p.legs?.[0]?.entry_price; const mark = p.current_price ?? p.mark_price ?? p.legs?.[0]?.mark_price ?? null;
+          return (<div className="pc" key={`hm:${p.symbol}:${i}`}><div className="row"><b className="sym">{formatLabel(p.strategy_name ?? p.symbol)}<InfoPopover topicId={strategyTopic(p.strategy_name)}/></b><span className="chip">{n(p.qty, 0)} contracts</span></div>
             <HouseMoneyTracker compact qty={Number(p.qty)} avgEntry={entry == null ? null : Number(entry)} mark={mark == null ? null : Number(mark)} isOption
-              scaledOut={!!p.scaled_out} costRecovered={!!p.initial_cost_recovered} contractsTrimmed={p.contracts_trimmed ?? null} /></div>);
+              scaledOut={!!p.scaled_out} costRecovered={p.initial_cost_recovered===true} contractsTrimmed={p.contracts_trimmed ?? null} /></div>);
         })}</div></>)}</>)}
     </section>
   );

@@ -11,7 +11,7 @@ export function EquityCurve() {
   const [range, setRange] = useState<string>("all");
   const [data, setData] = useState<Row | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [miles, setMiles] = useState<Record<number, boolean>>({ 1000: true, 5000: false });
+  const [miles, setMiles] = useState<Record<number, boolean>>({ 1000: false, 5000: false });
   const [hover, setHover] = useState<number | null>(null);
   const ref = useRef<SVGSVGElement | null>(null);
   useEffect(() => {
@@ -39,7 +39,9 @@ export function EquityCurve() {
     let lo = Math.min(...vals), hi = Math.max(...vals);
     const pad = (hi - lo) * 0.08 || Math.max(1, hi * 0.02); lo -= pad; hi += pad;
     const iw = W - PAD.l - PAD.r, ih = H - PAD.t - PAD.b;
-    const x = (i: number) => PAD.l + (pts.length === 1 ? iw / 2 : (i / (pts.length - 1)) * iw);
+    const dates=pts.map(p=>Date.parse(p.recorded_at));
+    const span=dates[dates.length-1]-dates[0];
+    const x=(i:number)=>PAD.l+(pts.length===1?iw/2:iw*(span>0?(dates[i]-dates[0])/span:i/(pts.length-1)));
     const y = (v: number) => PAD.t + (1 - (v - lo) / (hi - lo)) * ih;
     const d = pts.length === 1 ? `M${PAD.l},${y(vals[0])}L${W - PAD.r},${y(vals[0])}` : pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(Number(p.total_equity)).toFixed(1)}`).join("");
     return { x, y, d, iw };
@@ -54,8 +56,8 @@ export function EquityCurve() {
   const scrub = (cx: number) => {
     const el = ref.current; if (!el || !geo || pts.length < 2) return;
     const r = el.getBoundingClientRect();
-    const i = Math.round(((((cx - r.left) / r.width) * W - PAD.l) / geo.iw) * (pts.length - 1));
-    setHover(Math.max(0, Math.min(pts.length - 1, i)));
+    const px=(cx-r.left)/r.width*W;
+    setHover(pts.reduce((best,_,i)=>Math.abs(geo.x(i)-px)<Math.abs(geo.x(best)-px)?i:best,0));
   };
 
   return (
@@ -84,6 +86,7 @@ export function EquityCurve() {
           <path d={geo.d} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" />
           {hp && hover !== null && (<g><line x1={geo.x(hover)} x2={geo.x(hover)} y1={PAD.t} y2={H - PAD.b} stroke="#8a8a94" />
             <circle cx={geo.x(hover)} cy={geo.y(Number(hp.total_equity))} r={4} fill={color} stroke="#000" strokeWidth={1.5} /></g>)}
+          {pts.length>1&&[...new Set([0,Math.floor(pts.length/2),pts.length-1])].map(i=><text key={i} x={geo.x(i)} y={H-2} textAnchor={i===0?"start":i===pts.length-1?"end":"middle"} fontSize={11} fill="#aaaab4">{fmt(pts[i].recorded_at)}</text>)}
         </svg>)}
       {hp && <div className="mc-tip"><span>Cash <b>{usd(hp.cash)}</b></span><span>Buying power <b>{usd(hp.buying_power)}</b></span>
         <span>Day P&amp;L <b className={pnlCls(hp.day_pnl)}>{usd(hp.day_pnl)}</b></span></div>}

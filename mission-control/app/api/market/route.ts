@@ -3,7 +3,9 @@ import { sql } from "@/lib/db";
 import { ensureMarketBarsSchema, ensureMarketSchema } from "@/lib/migrate";
 import { parseBarsBody, upsertBars } from "@/lib/marketBars";
 import { orderQuotes } from "@/lib/queries";
-import { bad, guardRead, isObj, num, readIngest, str } from "@/lib/http";
+import { bad, guardRead, isObj, num, readIngest, str, ts } from "@/lib/http";
+import { latestSession } from "@/lib/marketCalendar";
+import { first } from "@/lib/options";
 import { watchlistSymbols } from "@/lib/watchlist";
 import { loadWatchlist } from "@/lib/watchlistData";
 import { parseKeyLevels, parseMacd } from "@/lib/marketFields";
@@ -44,26 +46,37 @@ export async function POST(req: Request) {
     const vol = num(s.volume);
     const macd = parseMacd(s.macd);
     const levels = parseKeyLevels(s.key_levels);
+    const quoteAt = ts(first(s, ["as_of", "quote_as_of", "quote_time", "timestamp"]));
+    const session = latestSession(quoteAt ? new Date(quoteAt) : new Date());
+    // A field omitted within the same session keeps its last value; a new session never inherits yesterday's indicators.
     await db`
       INSERT INTO market_snapshots (symbol, price, vwap, orb_high, orb_low, ema9, ema20, rvol, atr, regime,
-        day_change, day_change_pct, day_high, day_low, volume, rsi_14, macd, trend_strength, key_levels, updated_at)
+        day_change, day_change_pct, day_high, day_low, volume, rsi_14, macd, trend_strength, key_levels, updated_at, quote_as_of, session_date)
       VALUES (${symbol}, ${price}, ${num(s.vwap)}, ${num(s.orb_high)}, ${num(s.orb_low)}, ${num(s.ema9)},
         ${num(s.ema20)}, ${num(s.rvol)}, ${num(s.atr)}, ${str(s.regime)},
         ${num(s.day_change)}, ${num(s.day_change_pct)}, ${num(s.day_high)}, ${num(s.day_low)},
         ${vol === null ? null : Math.round(vol)}, ${num(s.rsi_14)}, ${macd ? JSON.stringify(macd) : null}::jsonb,
-        ${num(s.trend_strength)}, ${levels ? JSON.stringify(levels) : null}::jsonb, now())
-      ON CONFLICT (symbol) DO UPDATE SET price = EXCLUDED.price, vwap = EXCLUDED.vwap, orb_high = EXCLUDED.orb_high,
-        orb_low = EXCLUDED.orb_low, ema9 = EXCLUDED.ema9, ema20 = EXCLUDED.ema20, rvol = EXCLUDED.rvol,
-        atr = EXCLUDED.atr, regime = EXCLUDED.regime,
-        day_change = COALESCE(EXCLUDED.day_change, market_snapshots.day_change),
-        day_change_pct = COALESCE(EXCLUDED.day_change_pct, market_snapshots.day_change_pct),
-        day_high = COALESCE(EXCLUDED.day_high, market_snapshots.day_high),
-        day_low = COALESCE(EXCLUDED.day_low, market_snapshots.day_low),
-        volume = COALESCE(EXCLUDED.volume, market_snapshots.volume),
-        rsi_14 = COALESCE(EXCLUDED.rsi_14, market_snapshots.rsi_14),
-        macd = COALESCE(EXCLUDED.macd, market_snapshots.macd),
-        trend_strength = COALESCE(EXCLUDED.trend_strength, market_snapshots.trend_strength),
-        key_levels = COALESCE(EXCLUDED.key_levels, market_snapshots.key_levels), updated_at = now()`;
+        ${num(s.trend_strength)}, ${levels ? JSON.stringify(levels) : null}::jsonb, now(),
+        ${quoteAt}::timestamptz, ${session}::date)
+      ON CONFLICT (symbol) DO UPDATE SET price = EXCLUDED.price,
+        vwap = COALESCE(EXCLUDED.vwap, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.vwap END),
+        orb_high = COALESCE(EXCLUDED.orb_high, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.orb_high END),
+        orb_low = COALESCE(EXCLUDED.orb_low, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.orb_low END),
+        ema9 = COALESCE(EXCLUDED.ema9, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.ema9 END),
+        ema20 = COALESCE(EXCLUDED.ema20, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.ema20 END),
+        rvol = COALESCE(EXCLUDED.rvol, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.rvol END),
+        atr = COALESCE(EXCLUDED.atr, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.atr END),
+        regime = COALESCE(EXCLUDED.regime, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.regime END),
+        day_change = COALESCE(EXCLUDED.day_change, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.day_change END),
+        day_change_pct = COALESCE(EXCLUDED.day_change_pct, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.day_change_pct END),
+        day_high = COALESCE(EXCLUDED.day_high, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.day_high END),
+        day_low = COALESCE(EXCLUDED.day_low, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.day_low END),
+        volume = COALESCE(EXCLUDED.volume, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.volume END),
+        rsi_14 = COALESCE(EXCLUDED.rsi_14, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.rsi_14 END),
+        macd = COALESCE(EXCLUDED.macd, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.macd END),
+        trend_strength = COALESCE(EXCLUDED.trend_strength, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.trend_strength END),
+        key_levels = COALESCE(EXCLUDED.key_levels, market_snapshots.key_levels),
+        quote_as_of = EXCLUDED.quote_as_of, session_date = EXCLUDED.session_date, updated_at = now()`;
     n++;
   }
   if (hasBars) {

@@ -79,14 +79,13 @@ struct MarketView: View {
             if addingTicker {
                 HStack(spacing: 8) {
                     TextField("Ticker (e.g. NVDA)", text: $newTicker)
-                        .textFieldStyle(.roundedBorder)
                         #if os(iOS)
                         .textInputAutocapitalization(.characters)
                         #endif
                         .autocorrectionDisabled(true)
                         .submitLabel(.done)
                         .onSubmit(submitTicker)
-                        .frame(minHeight: 44)
+                        .alenaField()
                         .accessibilityIdentifier("alena.market.addTicker.field")
                     Button("Add", action: submitTicker)
                         .buttonStyle(.borderedProminent).tint(Alena.cyan)
@@ -139,16 +138,21 @@ struct MarketView: View {
     private func headerCard(_ i: MarketIndicators) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Button { route = TickerRoute(i.symbol) } label: {
-                    HStack(spacing: 6) {
-                        Text(i.symbol).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
-                        Image(systemName: "info.circle").font(.headline).foregroundStyle(Alena.cyan)
+                HStack(spacing: 6) {
+                    Button { route = TickerRoute(i.symbol) } label: {
+                        HStack(spacing: 6) {
+                            Text(i.symbol).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
+                            Image(systemName: "info.circle").font(.headline).foregroundStyle(Alena.cyan)
+                        }
+                        .frame(minHeight: 44)
                     }
-                    .frame(minHeight: 44)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("alena.market.detail.\(i.symbol)")
+                    .accessibilityLabel("Open \(i.symbol) details")
+                    if i.symbol.uppercased() == "VIX" {
+                        InfoPopoverButton(topicID: "vix")
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("alena.market.detail.\(i.symbol)")
-                .accessibilityLabel("Open \(i.symbol) details")
                 ConfluenceBadgeView(symbol: i.symbol, result: store.confluence(for: i.symbol, focus: store.snapshot.focus.items.first { $0.symbol == i.symbol }))
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Text("as of \(i.asOf.shortClock)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
@@ -171,22 +175,33 @@ struct MarketView: View {
     }
 
     private func vwap(_ i: MarketIndicators) -> some View {
-        indicator("VWAP", Fmt.price(i.vwap), i.aboveVWAP ? "Above" : "Below", i.aboveVWAP ? Alena.green : Alena.red)
+        let valid = (i.vwapValue ?? 0) > 0 && i.price > 0
+        return indicator("VWAP", valid ? Fmt.price(i.vwapValue) : "—", valid ? (i.aboveVWAP ? "Above" : "Below") : "—",
+                         valid ? (i.aboveVWAP ? Alena.green : Alena.red) : Alena.textDim, topicID: "vwap")
     }
     private func orb(_ i: MarketIndicators) -> some View {
+        let valid = (i.orbLowValue ?? 0) > 0 && (i.orbHighValue ?? 0) > 0 && i.price > 0
         let (t, c): (String, Color) = {
+            guard valid else { return ("—", Alena.textDim) }
             switch i.openingRange { case .aboveRange: return ("Breakout up", Alena.green); case .belowRange: return ("Breakdown", Alena.red); case .insideRange: return ("Inside", Alena.amber) }
         }()
-        return indicator("ORB", "\(Fmt.price(i.orbLow)) – \(Fmt.price(i.orbHigh))", t, c)
+        return indicator("ORB", valid ? "\(Fmt.price(i.orbLowValue)) – \(Fmt.price(i.orbHighValue))" : "—", t, c, topicID: "orb")
     }
     private func ema(_ i: MarketIndicators) -> some View {
-        indicator("EMA 9 / 20", "\(Fmt.price(i.ema9)) / \(Fmt.price(i.ema20))", i.emaBullish ? "Bullish" : "Bearish", i.emaBullish ? Alena.green : Alena.red)
+        let valid = (i.ema9Value ?? 0) > 0 && (i.ema20Value ?? 0) > 0
+        return indicator("EMA 9 / 20", valid ? "\(Fmt.price(i.ema9Value)) / \(Fmt.price(i.ema20Value))" : "—",
+                         valid ? (i.emaBullish ? "Bullish" : "Bearish") : "—",
+                         valid ? (i.emaBullish ? Alena.green : Alena.red) : Alena.textDim, topicID: "ema")
     }
     private func rvol(_ i: MarketIndicators) -> some View {
-        indicator("RVOL", String(format: "%.2fx", i.rvol), i.rvolElevated ? "Elevated" : "Normal", i.rvolElevated ? Alena.amber : Alena.textMuted)
+        let text = AlenaUIFormat.rvol(i.rvolValue)
+        let tag = text == "—" ? "Off-Hours" : (i.rvolElevated ? "Elevated" : "Normal")
+        let color = text == "—" ? Alena.textDim : (i.rvolElevated ? Alena.amber : Alena.textMuted)
+        return indicator("RVOL", text, tag, color, topicID: "rvol")
     }
     private func atr(_ i: MarketIndicators) -> some View {
-        indicator("ATR", Fmt.price(i.atr), "\(Fmt.percent(i.atr / max(i.price, 1))) of price", Alena.cyan)
+        let valid = (i.atrValue ?? 0) > 0 && i.price > 0
+        return indicator("ATR", valid ? Fmt.price(i.atr) : "—", valid ? "\(Fmt.percent(i.atr / max(i.price, 1))) of price" : "—", valid ? Alena.cyan : Alena.textDim, topicID: "atr")
     }
     private func dayRange(_ i: MarketIndicators) -> some View {
         indicator("Day Low / High", "\(Fmt.price(i.dayLow)) – \(Fmt.price(i.dayHigh))",
@@ -194,7 +209,8 @@ struct MarketView: View {
                   i.dayChange.map(pnlColor) ?? Alena.textDim)
     }
     private func volume(_ i: MarketIndicators) -> some View {
-        indicator("Volume", Fmt.volume(i.volume), "Session", Alena.textMuted)
+        let text = AlenaUIFormat.volume(i.volume)
+        return indicator("Volume", text, text == "—" ? "Off-Hours" : "Session", text == "—" ? Alena.textDim : Alena.textMuted)
     }
     private func rsi(_ i: MarketIndicators) -> some View {
         let (t, c): (String, Color) = {
@@ -203,14 +219,14 @@ struct MarketView: View {
             if r <= 30 { return ("Oversold", Alena.green) }
             return ("Neutral", Alena.cyan)
         }()
-        return indicator("RSI 14", Fmt.number(i.rsi14), t, c)
+        return indicator("RSI 14", Fmt.number(i.rsi14), t, c, topicID: "rsi")
     }
     private func macd(_ i: MarketIndicators) -> some View {
         let m = i.macd
         let hist = m?.histogram
         return indicator("MACD L / S / H",
                          "\(Fmt.number(m?.line, digits: 2)) / \(Fmt.number(m?.signal, digits: 2)) / \(Fmt.number(hist, digits: 2))",
-                         hist.map { $0 >= 0 ? "Bullish" : "Bearish" } ?? "—", hist.map(pnlColor) ?? Alena.textDim)
+                         hist.map { $0 >= 0 ? "Bullish" : "Bearish" } ?? "—", hist.map(pnlColor) ?? Alena.textDim, topicID: "macd")
     }
     private func trend(_ i: MarketIndicators) -> some View {
         let (t, c): (String, Color) = {
@@ -228,11 +244,15 @@ struct MarketView: View {
         .alenaCard()
     }
 
-    private func indicator(_ name: String, _ value: String, _ tag: String, _ color: Color) -> some View {
+    private func indicator(_ name: String, _ value: String, _ tag: String, _ color: Color, topicID: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(name).font(.caption.weight(.semibold)).textCase(.uppercase).tracking(1).foregroundStyle(Alena.textMuted)
-                .lineLimit(1).minimumScaleFactor(0.8)
-            Text(value).font(.system(.title3, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(Alena.text)
+            HStack(spacing: 4) {
+                Text(name).font(.caption.weight(.semibold)).textCase(.uppercase).tracking(1).foregroundStyle(Alena.textMuted)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 2)
+                if let topicID { InfoPopoverButton(topicID: topicID) }
+            }
+            Text(value).font(.system(.title3, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(value == "—" ? Alena.textDim : Alena.text)
                 .minimumScaleFactor(0.5).lineLimit(1)
             Badge(text: tag, color: color)
         }
@@ -269,7 +289,7 @@ struct OptionStrategyCard: View {
                 Text(Fmt.money(s.livePnL)).font(.system(.headline, design: .monospaced).monospacedDigit())
                     .foregroundStyle(s.livePnL.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
             }
-            Text(s.strategyName).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.textMuted).lineLimit(2)
+            Text(AlenaUIFormat.humanize(s.strategyName)).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.textMuted).lineLimit(2)
             ForEach(Array(s.legs.enumerated()), id: \.offset) { _, leg in
                 HStack(spacing: 6) {
                     Text(leg.summary).foregroundStyle(leg.isBuy ? Alena.green : Alena.red).lineLimit(1).minimumScaleFactor(0.6)
@@ -304,24 +324,24 @@ struct PositionCard: View {
                 Text(p.symbol).font(.headline).foregroundStyle(Alena.text).lineLimit(1)
                 Badge(text: p.side.rawValue, color: p.side == .long ? Alena.green : Alena.red)
                 Spacer(minLength: 8)
-                Text(Fmt.money(p.unrealizedPnL)).font(.system(.headline, design: .monospaced).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(pnlColor(p.unrealizedPnL))
+                Text(p.lastIsLive ? Fmt.money(p.unrealizedPnL) : "—").font(.system(.headline, design: .monospaced).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(p.lastIsLive ? pnlColor(p.unrealizedPnL) : Alena.textDim)
             }
             VStack(spacing: 4) {
-                Meter(value: p.progress, color: p.progress > 0.5 ? Alena.green : (p.progress < 0.2 ? Alena.red : Alena.amber))
+                Meter(value: p.lastIsLive ? p.progress : 0, color: !p.lastIsLive ? Alena.textDim : (p.progress > 0.5 ? Alena.green : (p.progress < 0.2 ? Alena.red : Alena.amber)))
                 HStack {
                     Text("Stop \(Fmt.price(p.stop))").foregroundStyle(Alena.red)
                     Spacer()
-                    Text(Fmt.price(p.last)).foregroundStyle(Alena.text)
+                    Text(p.lastIsLive ? Fmt.price(p.last) : "—").foregroundStyle(p.lastIsLive ? Alena.text : Alena.textDim)
                     Spacer()
                     Text("Target \(Fmt.price(p.target))").foregroundStyle(Alena.green)
                 }
                 .font(.system(.caption, design: .monospaced).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.7)
             }
-            MetricRow(label: "To target", value: Fmt.price(p.distanceToTarget) + (p.targetHit ? "  HIT" : ""))
-            MetricRow(label: "To stop", value: Fmt.price(p.distanceToStop) + (p.stopHit ? "  HIT" : ""))
-            MetricRow(label: "R multiple", value: String(format: "%+.2fR", p.rMultiple), color: pnlColor(p.rMultiple))
+            MetricRow(label: "To target", value: p.lastIsLive ? (Fmt.price(p.distanceToTarget) + (p.targetHit ? "  HIT" : "")) : "—")
+            MetricRow(label: "To stop", value: p.lastIsLive ? (Fmt.price(p.distanceToStop) + (p.stopHit ? "  HIT" : "")) : "—")
+            MetricRow(label: "R multiple", value: p.lastIsLive ? String(format: "%+.2fR", p.rMultiple) : "—", color: p.lastIsLive ? pnlColor(p.rMultiple) : Alena.textDim)
             Label("Monitor only", systemImage: "eye").font(.caption).foregroundStyle(Alena.textDim)
         }
         .alenaCard()

@@ -1,29 +1,24 @@
+import { flatClock, hms } from "./marketCalendar";
 /** Pure helpers for the Brokerage Manager Trade-Following Hub. Never fabricate numbers: unknown => null. */
 type Row = Record<string, any>;
 const f = (v: unknown): number | null =>
   v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
-export const CLOSEOUT_ET = { h: 15, m: 15 };
+export const CLOSEOUT_ET = { h: 15, m: 20 };
 export const LADDER_START = 254;
 
-/** Wall-clock parts in America/New_York. */
-export function etParts(now: Date) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-  }).formatToParts(now).map((x) => [x.type, x.value]));
-  return { weekday: p.weekday as string, h: Number(p.hour), m: Number(p.minute), s: Number(p.second) };
-}
-
-/** Countdown to the 3:15 PM ET flat-closeout rule. */
-export function closeoutCountdown(now: Date): { state: "weekend" | "counting" | "flatten" | "after"; seconds: number | null; label: string } {
-  const { weekday, h, m, s } = etParts(now);
-  if (weekday === "Sat" || weekday === "Sun") return { state: "weekend", seconds: null, label: "Market closed (weekend)" };
-  const secs = h * 3600 + m * 60 + s, cut = CLOSEOUT_ET.h * 3600 + CLOSEOUT_ET.m * 60;
-  if (secs >= 16 * 3600 + 15 * 60) return { state: "after", seconds: null, label: "Session over" };
-  if (secs >= cut) return { state: "flatten", seconds: 0, label: "3:15 PM ET passed: be flat" };
-  const left = cut - secs, hh = Math.floor(left / 3600), mm = Math.floor((left % 3600) / 60), ss = left % 60;
-  return { state: "counting", seconds: left, label: `${hh}h ${String(mm).padStart(2, "0")}m ${String(ss).padStart(2, "0")}s to 3:15 PM ET flat` };
+/** Countdown to the 3:20 PM ET hard-flat rule. Same clock as flatCloseoutCountdown, with per-phase copy. */
+export function closeoutCountdown(now: Date): { state: "weekend" | "holiday" | "premarket" | "counting" | "flatten" | "after"; seconds: number | null; label: string } {
+  const c = flatClock(now);
+  switch (c.phase) {
+    case "weekend": return { state: "weekend", seconds: null, label: "Market closed (weekend)" };
+    case "holiday": return { state: "holiday", seconds: null, label: "Market closed (holiday)" };
+    case "premarket": return { state: "premarket", seconds: null, label: `Opens 9:30 AM ET · flat by ${c.cutoff}` };
+    case "closed": return { state: "after", seconds: null, label: "Session over" };
+    case "flatten": return { state: "flatten", seconds: 0, label: `${c.cutoff} passed: be flat` };
+    default: return { state: "counting", seconds: c.seconds, label: `${hms(c.seconds ?? 0)} to ${c.cutoff} flat` };
+  }
 }
 
 export type PositionRisk = {

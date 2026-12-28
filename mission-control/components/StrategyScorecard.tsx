@@ -1,4 +1,7 @@
 "use client";
+import { formatLabel } from "./format";
+import { InfoPopover } from "./PlaybookGuide";
+import { strategyTopic } from "./playbookData";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
@@ -58,7 +61,7 @@ export function StrategyScorecard({ initial = null }: { initial?: Row | null }) 
         <div className="pills">{SERIES.map(([k, l, c]) => <button key={k} className={`pill ${on[k] ? "on" : ""}`} onClick={() => setOn((s) => ({ ...s, [k]: !s[k] }))}><i style={{ background: c }} />{l}</button>)}</div>
         <div className="seg compact"><button className={mode === "pct" ? "on" : ""} onClick={() => setMode("pct")}>%</button><button className={mode === "usd" ? "on" : ""} onClick={() => setMode("usd")}>$</button></div>
       </div>
-      {err && !data ? <div className="banner">{err}</div> : !geo ? <div className="banner">No comparison history yet. Curves build from real syncs and closed shadow trades only.</div> : (
+      {err && !data ? <div className="banner">{err}</div> : !Object.values(on).some(Boolean)?<div className="banner">All series hidden. Choose a series to show it.</div>: !geo ? <div className="banner">No comparison history yet. Curves build from real syncs and closed shadow trades only.</div> : (
         <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label="Live vs shadow comparison"
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
           onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)}>
@@ -78,7 +81,7 @@ export function StrategyScorecard({ initial = null }: { initial?: Row | null }) 
       </div>
       <table><thead><tr><th>Strategy</th><th>Rating</th><th>Weight</th><th>Trades</th><th>Win%</th><th>PF</th><th>Avg W / L</th><th>Total P&amp;L</th></tr></thead><tbody>
         {rows.map((r) => (<tr key={r.strategyId}>
-          <td>{r.name}<small className="dim" style={{ display: "block" }}>{r.category} · {r.status}</small></td>
+          <td>{formatLabel(r.name)}<InfoPopover topicId={strategyTopic(r.strategyId+' '+r.name)}/><small className="dim" style={{ display: "block" }}>{formatLabel(r.category)} · {formatLabel(r.status)}</small></td>
           <td><span className="stars" aria-label={`${r.rating ?? 0} of 5`}>{[1, 2, 3, 4, 5].map((i) => <i key={i} className={i <= Number(r.rating ?? 0) ? "on" : ""} />)}</span></td>
           <td><div className="wbar"><span style={{ width: `${(Number(r.weightPct ?? 0) / maxW) * 100}%` }} /></div><small>{r.weightPct === null ? "—" : `${n(r.weightPct, 0)}%`}</small></td>
           <td>{r.tradeCount}{r.tradeCount ? <small className="dim"> ({r.wins}W/{r.losses}L)</small> : null}</td>

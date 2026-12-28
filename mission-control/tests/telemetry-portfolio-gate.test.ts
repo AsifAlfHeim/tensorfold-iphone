@@ -104,7 +104,7 @@ describe("portfolio helpers", () => {
   it("risk meters for $254.09", () => {
     const k = computeRiskMeters(acct);
     expect(k.max_risk_per_trade).toEqual({ pct: 25, usd: 63.52 });
-    expect(k.daily_loss_cap).toMatchObject({ cap_usd: 60.98, drawdown_usd: 15.25, used_pct: 25.01, breached: false });
+    expect(k.daily_loss_cap).toMatchObject({ cap_usd: 64.64, drawdown_usd: 15.25, used_pct: 23.59, breached: false });
     expect(k.daily_trades).toMatchObject({ count: 1, limit: 2, remaining: 1, exhausted: false });
     expect(k.ladder).toMatchObject({ current_tier: 0, next_milestone: 1000, progress_to_next_pct: 25.41 });
     expect(k.ladder.steps.map((s) => s.progress_pct)).toEqual([25.41, 5.08]);

@@ -135,7 +135,7 @@ final class Round2Tests: XCTestCase {
             XCTAssertEqual(s.underlying, p.underlying); XCTAssertFalse(s.legs.isEmpty)
             XCTAssertTrue(s.legs.allSatisfy { abs($0.strike - 612) <= 20 })
         }
-        XCTAssertEqual(WhatIfPreset.spyBullPut.strategy(spot: 600).legs.map(\.strike), [595, 590])
+        XCTAssertEqual(WhatIfPreset.spyBullPut.strategy(spot: 600).legs.map(\.strike), [596, 595], "$1 wide, inside 25% of $254")
         XCTAssertTrue(WhatIfPreset.spyBullPut.strategy(spot: 600).isCredit)
         XCTAssertFalse(WhatIfPreset.spyCallDebit.strategy(spot: 600).isCredit)
         XCTAssertEqual(WhatIfPreset.spyIronCondor.strategy(spot: 600).legs.count, 4)

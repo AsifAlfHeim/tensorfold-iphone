@@ -110,10 +110,10 @@ final class ContractUpgradeTests: XCTestCase {
     }
 
     func testCloseoutCountdownDuringSession() {
-        XCTAssertEqual(CloseoutClock.status(at: et("2026-12-28 14:00:00")), .countingDown(remaining: 4500))   // Monday
+        XCTAssertEqual(CloseoutClock.status(at: et("2026-12-28 14:00:00")), .countingDown(remaining: 4800))   // Monday
         XCTAssertEqual(CloseoutClock.countdownText(4509), "1h 15m 09s")
         XCTAssertEqual(CloseoutClock.countdownText(65), "1m 05s")
-        XCTAssertTrue(CloseoutClock.label(at: et("2026-12-28 15:14:00")).hasPrefix("Flat by 3:15 PM ET"))
+        XCTAssertTrue(CloseoutClock.label(at: et("2026-12-28 15:14:00")).hasPrefix("Flat by 3:20 PM ET"))
         XCTAssertEqual(CloseoutClock.status(at: et("2026-12-28 15:30:00")), .pastCloseout)
     }
 
@@ -124,7 +124,7 @@ final class ContractUpgradeTests: XCTestCase {
         XCTAssertEqual(CloseoutClock.status(at: et("2026-12-28 08:00:00")), .closed(nextSessionOpen: et("2026-12-28 09:30:00")))
         XCTAssertTrue(CloseoutClock.label(at: et("2026-12-26 12:00:00")).contains("next session Mon 9:30 AM ET"))
         // DST: July is EDT (UTC-4); 14:00 ET is 18:00Z.
-        XCTAssertEqual(CloseoutClock.status(at: et("2026-07-15 14:00:00")), .countingDown(remaining: 4500))
+        XCTAssertEqual(CloseoutClock.status(at: et("2026-07-15 14:00:00")), .countingDown(remaining: 4800))
     }
 
     // MARK: 5-tab bar, no "More"

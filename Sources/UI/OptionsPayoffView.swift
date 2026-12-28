@@ -15,8 +15,8 @@ struct OptionsPayoffView: View {
     @State private var whatIf = false
     @State private var selectedID: String?
     @State private var preset: WhatIfPreset = .spyBullPut
-    @State private var offset: Double = 5
-    @State private var width: Double = 5
+    @State private var offset: Double?
+    @State private var width: Double = 1
     @State private var contracts: Double = 1
     @State private var dte: Double = 5
     @State private var ivPct: Double = 0
@@ -27,6 +27,9 @@ struct OptionsPayoffView: View {
 
     private var vix: Double? { store.livePrice("VIX") }
     private var isWhatIf: Bool { whatIf || positions.isEmpty }
+    private var equity: Double {
+        store.portfolio.account?.totalEquity ?? (isWhatIf ? WhatIfPreset.defaultEquity : 0)
+    }
 
     private func liveStrategy() -> OptionsStrategy? {
         let p = positions.first { $0.id == selectedID } ?? positions.first
@@ -46,9 +49,10 @@ struct OptionsPayoffView: View {
     }
 
     private func whatIfStrategy() -> OptionsStrategy? {
-        guard let spot = store.livePrice(preset.underlying) else { return nil }
+        guard let spot = store.livePrice(preset.underlying), spot.isFinite, spot > 0 else { return nil }
         let iv = ivPct > 0 ? ivPct / 100 : OptionIV.resolve(vix: vix)
-        var s = preset.strategy(spot: spot, iv: iv, dte: dte, offset: offset, width: preset == .qqq0DTECall ? nil : width, contracts: contracts)
+        var s = preset.strategy(spot: spot, iv: iv, dte: dte, offset: offset,
+                                width: preset == .qqq0DTECall ? nil : width, contracts: contracts, equity: equity)
         if useCustomPremium {
             let credit = preset == .spyBullPut || preset == .spyIronCondor
             s.netPremiumOverride = credit ? -abs(netPremium) : abs(netPremium)
@@ -63,6 +67,7 @@ struct OptionsPayoffView: View {
             modePicker
             if let s = strategy {
                 let a = OptionsPayoffEngine.analyze(s, steps: 100, heatRows: layout.posture == .compact ? 7 : 9)
+                if a.guardrailExceeded(equity: equity) { riskWarning(a) }
                 pills(a, s)
                 let wide = layout.posture == .landscape || layout.posture == .tabletop
                 if wide {
@@ -75,7 +80,7 @@ struct OptionsPayoffView: View {
                     HeatmapGrid(map: a.heatmap, spot: s.spot)
                 }
                 GreeksMeterView(title: s.name, underlying: s.underlying, legs: s.legs, dteDays: s.dte, embedded: true)
-                if isWhatIf { controls }
+                if isWhatIf { controls(s) }
                 if let hm = houseMoney(s) { HouseMoneyCardView(symbol: s.underlying, base: hm, title: isWhatIf ? "What-If scale-out" : "House-Money Scale-Out") }
             } else {
                 Text("Waiting for a live \(isWhatIf ? preset.underlying : (positions.first?.underlying ?? "SPY")) price to anchor the payoff.")
@@ -83,17 +88,48 @@ struct OptionsPayoffView: View {
                 if isWhatIf { presetChips }
             }
         }
+        .monospacedDigit()
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.options.payoff")
-        .onChange(of: preset) { _, p in offset = p == .qqq0DTECall ? 1 : (p == .spyIronCondor ? 8 : (p == .spyCallDebit ? 0 : 5)); width = p.defaultWidth; dte = p.defaultDTE; scrubPrice = nil }
+        .onChange(of: preset) { _, p in
+            offset = nil
+            width = p.defaultWidth
+            dte = p.defaultDTE
+            scrubPrice = nil
+        }
+    }
+
+    private func riskWarning(_ analysis: PayoffAnalysis) -> some View {
+        let known = equity.isFinite && equity > 0
+        let loss = analysis.maxLoss.map { PortfolioView.usd(abs($0)) } ?? "Unlimited"
+        let basis = store.portfolio.account == nil ? "assumed equity" : "equity"
+        let color = known ? Alena.red : Alena.amber
+        return VStack(alignment: .leading, spacing: 4) {
+            Label(known ? "Over 25% account risk limit" : "Cannot verify account risk", systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.bold())
+            Text(known ? "Max loss: \(loss). Limit: \(PortfolioView.usd(equity * 0.25)) on \(PortfolioView.usd(equity)) \(basis)."
+                       : "Max loss: \(loss). Account equity unavailable.")
+                .font(.footnote)
+        }
+        .foregroundStyle(color)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("alena.options.payoff.guardrail")
     }
 
     // MARK: Header / countdown
 
     private func header(_ s: OptionsStrategy?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionTitle(text: "Options payoff", trailing: isWhatIf ? "What-If preview" : s?.name)
+            SectionTitle(text: "Options payoff", trailing: isWhatIf ? "What-If preview" : s.map { AlenaUIFormat.humanize($0.name) })
+            AlenaFlowLayout {
+                InfoPopoverButton(topicID: AlenaGuideCatalog.topicID(forStrategyName: s?.name ?? preset.rawValue), label: "Strategy")
+                InfoPopoverButton(topicID: "risk_per_trade", label: "Risk guardrails")
+                if s == nil { InfoPopoverButton(topicID: "greeks", label: "Greeks") }
+            }
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 let st = FlatCloseoutClock.status(at: ctx.date)
                 let c: Color = { switch st { case .countingDown(let r): return r < 900 ? Alena.amber : Alena.cyan; case .flatWindow: return Alena.red; case .marketClosed: return Alena.textMuted } }()
@@ -127,7 +163,7 @@ struct OptionsPayoffView: View {
                 chip("Live", !whatIf, "alena.options.payoff.mode.live") { whatIf = false; scrubPrice = nil }
                 if positions.count > 1 && !whatIf {
                     Menu {
-                        ForEach(positions) { p in Button("\(p.underlying) · \(p.strategyName)") { selectedID = p.id } }
+                        ForEach(positions) { p in Button("\(p.underlying) · \(AlenaUIFormat.humanize(p.strategyName))") { selectedID = p.id } }
                     } label: { Image(systemName: "chevron.down.circle").foregroundStyle(Alena.cyan).frame(minWidth: 32, minHeight: 32) }
                 }
             }
@@ -271,12 +307,17 @@ struct OptionsPayoffView: View {
         }
     }
 
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func controls(_ strategy: OptionsStrategy) -> some View {
+        // Keep the engine's risk-sized strike until the user moves the slider.
+        let strike = strategy.legs.first?.strike ?? strategy.spot.rounded()
+        let delta = strike - strategy.spot.rounded()
+        let automatic = preset == .spyBullPut ? -delta : (preset == .spyIronCondor ? 8 : delta)
+        let strikeOffset = Binding<Double>(get: { offset ?? automatic }, set: { offset = $0 })
+        return VStack(alignment: .leading, spacing: 8) {
             presetChips
             AdaptiveGrid(columns: layout.posture == .compact ? 1 : 2) {
-                slider(preset == .spyCallDebit ? "Long strike offset" : (preset == .qqq0DTECall ? "Strike offset" : "Short strike offset"), $offset, -15...20, 1, "%+.0f")
-                if preset != .qqq0DTECall { slider("Spread width", $width, 1...20, 1, "%.0f") }
+                slider(preset == .spyCallDebit ? "Long strike offset" : (preset == .qqq0DTECall ? "Strike offset" : "Short strike offset"), strikeOffset, -15...20, 1, "%+.0f")
+                if preset != .qqq0DTECall { slider("Spread width", $width, 1...20, 1, "$%.0f") }
                 slider("DTE", $dte, 0...45, preset == .qqq0DTECall ? 0.25 : 1, "%.2f")
                 slider(ivPct > 0 ? "IV" : "IV (live VIX)", $ivPct, 0...80, 1, "%.0f%%")
                 Stepper(value: $contracts, in: 1...20, step: 1) {

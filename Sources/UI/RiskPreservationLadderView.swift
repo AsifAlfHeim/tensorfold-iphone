@@ -10,7 +10,10 @@ struct RiskPreservationLadderView: View {
     var body: some View {
         let s = state
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: "Preservation ladder", trailing: s.tier.name)
+            HStack {
+                SectionTitle(text: "Preservation ladder", trailing: AlenaUIFormat.humanize(s.tier.name))
+                InfoPopoverButton(topicID: "risk_preservation_ladder")
+            }
             if layout.posture == .compact {
                 VStack(alignment: .leading, spacing: 12) {
                     guardrails(s)
@@ -24,12 +27,16 @@ struct RiskPreservationLadderView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(s.rules, id: \.self) { r in
-                    Label(r, systemImage: "checkmark.shield").font(.caption).foregroundStyle(Alena.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 4) {
+                        Label(r, systemImage: "checkmark.shield").font(.caption).foregroundStyle(Alena.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if r.contains(AlenaFormatting.closeoutTimeText) { InfoPopoverButton(topicID: "closeout") }
+                    }
                 }
             }
             .accessibilityIdentifier("alena.portfolio.ladder.rules")
         }
+        .monospacedDigit()
         .alenaCard(tint: s.lossCapBreached ? Alena.red : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.ladder")
@@ -41,6 +48,7 @@ struct RiskPreservationLadderView: View {
             Text("Daily guardrails").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).accessibilityIdentifier("alena.portfolio.ladder.losscap")
             HStack {
                 Text("Loss cap \(Int(PreservationLadderState.dailyLossCapPct))%").font(.subheadline).foregroundStyle(Alena.textMuted)
+                InfoPopoverButton(topicID: "daily_loss_cap")
                 Spacer(minLength: 6)
                 Text("\(PortfolioView.usd(s.dailyLossUsedUSD)) / \(PortfolioView.usd(s.dailyLossCapUSD))")
                     .font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(c)
@@ -60,6 +68,7 @@ struct RiskPreservationLadderView: View {
             Text("\(PortfolioView.usd(s.lossCapRemainingUSD)) headroom before stop").font(.caption2).foregroundStyle(Alena.textDim)
             HStack(spacing: 6) {
                 Text("Trades").font(.subheadline).foregroundStyle(Alena.textMuted)
+                InfoPopoverButton(topicID: "trade_limit")
                 ForEach(0..<s.dailyTradesLimit, id: \.self) { i in
                     let used = i < s.dailyTradesCount
                     Capsule().fill(used ? (s.tradesExhausted ? Alena.red : Alena.cyan) : Color.clear)
@@ -70,8 +79,11 @@ struct RiskPreservationLadderView: View {
                 Text("\(s.dailyTradesCount)/\(s.dailyTradesLimit)").font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit())
                     .foregroundStyle(s.tradesExhausted ? Alena.red : Alena.text)
             }
-            .accessibilityElement(children: .combine).accessibilityIdentifier("alena.portfolio.ladder.trades")
-            MetricRow(label: "Max risk / trade", value: "\(PortfolioView.pct(s.maxRiskPct)) · \(PortfolioView.usd(s.maxRiskUSD))", color: Alena.cyan)
+            .accessibilityElement(children: .contain).accessibilityIdentifier("alena.portfolio.ladder.trades")
+            HStack {
+                MetricRow(label: "Max risk / trade", value: "\(PortfolioView.pct(s.maxRiskPct)) · \(PortfolioView.usd(s.maxRiskUSD))", color: Alena.cyan)
+                InfoPopoverButton(topicID: "risk_per_trade")
+            }
         }
 
     }
@@ -81,7 +93,7 @@ struct RiskPreservationLadderView: View {
             HStack {
                 Text("Ladder track").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).accessibilityIdentifier("alena.portfolio.ladder.track")
                 Spacer(minLength: 6)
-                Badge(text: s.tier.name, color: s.tier == .growth ? Alena.amber : (s.tier == .tenPercent ? Alena.cyan : Alena.green), filled: true)
+                Badge(text: AlenaUIFormat.humanize(s.tier.name), color: s.tier == .growth ? Alena.amber : (s.tier == .tenPercent ? Alena.cyan : Alena.green), filled: true)
             }
             // Track scaled 0...5,000 (clamped) with milestone ticks.
             GeometryReader { g in
@@ -106,7 +118,8 @@ struct RiskPreservationLadderView: View {
                     VStack(alignment: .center, spacing: 1) {
                         Text(m.isCurrent ? PortfolioView.usd(m.value) : m.label).font(.system(.caption2, design: .monospaced).weight(.bold))
                             .foregroundStyle(m.isCurrent ? Alena.violet : (m.reached ? Alena.green : Alena.textMuted)).lineLimit(1).minimumScaleFactor(0.6)
-                        Text(m.riskLabel).font(.caption2).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(AlenaUIFormat.humanize(m.riskLabel)).font(.caption2).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.6)
+                        if m.value > 0 { InfoPopoverButton(topicID: "risk_per_trade") }
                     }
                     .frame(maxWidth: .infinity)
                 }

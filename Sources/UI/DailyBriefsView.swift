@@ -21,6 +21,7 @@ struct DailyBriefsView: View {
                 preCard; postCard
             }
         }
+        .monospacedDigit()
         .tickerDetailSheet($route)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("daily.briefs.card")
@@ -55,9 +56,10 @@ struct DailyBriefsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 cardHeader(b, icon: "sunrise.fill", window: "9:00-9:30 AM ET", color: Alena.amber)
                 HStack(spacing: 6) {
-                    if let vix = b.metric("vix", "VIX")?.doubleValue { Badge(text: "VIX \(String(format: "%.1f", vix))", color: vix >= 20 ? Alena.red : Alena.green, filled: true) }
-                    if let r = b.regime, !r.isEmpty { Badge(text: r.replacingOccurrences(of: "_", with: " "), color: Alena.violet) }
-                    if let bias = b.metric("bias")?.display { Badge(text: bias, color: Alena.cyan) }
+                    let vix = b.metric("vix", "VIX")?.doubleValue
+                    Badge(text: "VIX \(AlenaFormatting.cleanMetric(vix))", color: (vix ?? 0) <= 0 ? Alena.textDim : ((vix ?? 0) >= 20 ? Alena.red : Alena.green), filled: true)
+                    if let r = b.regime, !r.isEmpty { Badge(text: AlenaFormatting.humanizeLabel(r), color: Alena.violet) }
+                    if let bias = b.metric("bias")?.display { Badge(text: AlenaUIFormat.humanize(bias), color: Alena.cyan) }
                 }
                 summary(b)
                 bullets(b.bullets, icon: "bolt.fill", color: Alena.amber)
@@ -116,7 +118,7 @@ struct DailyBriefsView: View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: icon).foregroundStyle(color).padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
-                Text(b.title.isEmpty ? b.type.title : b.title).font(.headline).foregroundStyle(Alena.text).lineLimit(2)
+                Text(b.title.isEmpty ? b.type.title : AlenaUIFormat.humanize(b.title)).font(.headline).foregroundStyle(Alena.text).lineLimit(2)
                 Text("\(b.date) · \(window)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -142,18 +144,20 @@ struct DailyBriefsView: View {
     }
 
     @ViewBuilder private func metricsStrip(_ b: DailyBrief) -> some View {
-        let m = b.sortedMetrics.filter { $0.value != .null }
+        let m = b.sortedMetrics
         if !m.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(m, id: \.key) { kv in
                         let isPnL = kv.key.lowercased().contains("pnl")
                         let v = kv.value.doubleValue
+                        let absent = v.map { !$0.isFinite || $0 == 0 } ?? (kv.value == .null || kv.value.display.isEmpty)
+                        let display = isPnL ? Fmt.money(v) : AlenaUIFormat.humanize(kv.value.display)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(kv.key.replacingOccurrences(of: "_", with: " ")).font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim)
-                            Text(isPnL && v != nil ? Fmt.money(v!) : kv.value.display)
+                            Text(AlenaUIFormat.humanize(kv.key)).font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim)
+                            Text(absent ? AlenaFormatting.missing : display)
                                 .font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit())
-                                .foregroundStyle(isPnL && v != nil ? pnlColor(v!) : Alena.text).lineLimit(1)
+                                .foregroundStyle(isPnL && !absent ? pnlColor(v ?? 0) : Alena.text).lineLimit(1)
                         }
                         .padding(8)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))

@@ -45,7 +45,7 @@ struct PriceAlertsSection: View {
                 HStack(spacing: 8) {
                     Image(systemName: a.direction == .above ? "arrow.up.right" : "arrow.down.right")
                         .foregroundStyle(a.isTriggered ? Alena.textDim : Alena.amber)
-                    Text(a.label ?? a.direction.rawValue.capitalized).font(.caption.weight(.semibold)).foregroundStyle(Alena.text)
+                    Text(AlenaUIFormat.humanize(a.label ?? a.direction.rawValue.capitalized)).font(.caption.weight(.semibold)).foregroundStyle(Alena.text)
                     Text(Fmt.price(a.targetPrice)).font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.amber)
                     if a.isTriggered { Badge(text: "Triggered \(Fmt.price(a.triggeredPrice))", color: Alena.green) }
                     Spacer()
@@ -60,10 +60,11 @@ struct PriceAlertsSection: View {
             if let e = store.priceAlertError { Text(e).font(.caption2).foregroundStyle(Alena.red) }
         }
         .accessibilityElement(children: .contain)
+        .monospacedDigit()
         .accessibilityIdentifier("price-alerts-section")
         .task(id: "\(symbol)|\(store.isDemo)") { await store.fetchPriceAlerts(symbol: symbol) }
         .sheet(isPresented: $showCustom) {
-            PriceAlertSheetView(symbol: symbol, current: current).presentationDetents([.medium]).preferredColorScheme(.dark)
+            PriceAlertSheetView(symbol: symbol, current: current).id(symbol).presentationDetents([.medium]).preferredColorScheme(.dark)
         }
     }
 
@@ -102,6 +103,12 @@ struct PriceAlertSheetView: View {
                 }
                 Section("Note") { TextField("Optional", text: $note) }
             }
+            .monospacedDigit()
+            .onChange(of: symbol) { _, _ in
+                text = ""
+                note = ""
+                direction = .above
+            }
             .navigationTitle("\(symbol) alert")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -109,7 +116,7 @@ struct PriceAlertSheetView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Set Alert") {
                         guard let p = price else { return }
-                        Task {
+                        Task { [symbol, direction, note] in
                             await store.createPriceAlert(symbol: symbol, targetPrice: p, direction: direction.rawValue, label: "Custom",
                                                          note: note.isEmpty ? nil : note)
                             dismiss()

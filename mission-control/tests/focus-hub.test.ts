@@ -125,9 +125,9 @@ describe("hub helpers", () => {
     const { tempC } = await import("@/components/format");
     expect(tempC(null)).toBe("—"); expect(tempC(undefined)).toBe("—"); expect(tempC(47.26)).toBe("47.3°C");
   });
-  it("counts down to 3:15 PM ET", async () => {
+  it("counts down to 3:20 PM ET", async () => {
     const { closeoutCountdown } = await import("@/lib/hub");
-    expect(closeoutCountdown(new Date("2026-12-22T19:00:00Z"))).toMatchObject({ state: "counting", seconds: 75 * 60 });
+    expect(closeoutCountdown(new Date("2026-12-22T19:00:00Z"))).toMatchObject({ state: "counting", seconds: 80 * 60 });
     expect(closeoutCountdown(new Date("2026-12-22T20:20:00Z")).state).toBe("flatten");
     expect(closeoutCountdown(new Date("2026-12-26T18:00:00Z")).state).toBe("weekend");
   });

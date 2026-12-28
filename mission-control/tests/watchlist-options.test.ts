@@ -24,6 +24,8 @@ const req = (method: string, body?: unknown, { auth = `Bearer ${KEY}`, url = URL
     body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
   });
 const textOf = (re: RegExp) => calls.find((c) => re.test(c.text));
+/** Option POSTs look up open rows for the same contract before writing. */
+const upsert = () => textOf(/INSERT INTO position_monitors/)!;
 
 beforeEach(() => {
   calls.length = 0; rows = []; queue = [];
@@ -214,7 +216,7 @@ describe("/api/positions options", () => {
     const { POST } = await import("@/app/api/positions/route");
     const res = await POST(req("POST", IRON_CONDOR));
     expect(await res.json()).toEqual({ ok: true });
-    const v = calls[0].values;
+    const v = upsert().values;
     expect(v.slice(0, 7)).toEqual(["SPY IRON CONDOR", "short", 2, 1.35, 0.65, 2.7, null]);
     expect(v[7]).toBe("multi_leg_option");
     expect(v[8]).toBe("SPY");
@@ -222,14 +224,14 @@ describe("/api/positions options", () => {
     expect(JSON.parse(v[10] as string)).toHaveLength(4);
     expect(v.slice(11, 14)).toEqual([1.35, "credit", 42.5]);
     expect(Number.isInteger(v[14])).toBe(true);
-    expect(calls[0].text).toContain("legs = EXCLUDED.legs");
+    expect(upsert().text).toContain("legs = EXCLUDED.legs");
   });
 
   it("stores a single long option with explicit dte and debit default side", async () => {
     const { POST } = await import("@/app/api/positions/route");
     await POST(req("POST", { underlying: "NVDA", net_price: -3.2, dte: 7, live_pnl: -15,
       legs: [{ option_symbol: "NVDA270115C00150000", strike: 150, expiry: "2027-01-15", option_type: "call", side: "buy", qty: 1, entry_price: 3.2, mark_price: 3.05 }] }));
-    const v = calls[0].values;
+    const v = upsert().values;
     expect(v.slice(0, 4)).toEqual(["NVDA270115C00150000", "long", 1, 3.2]);
     expect(v[7]).toBe("option");
     expect(v[14]).toBe(7);
@@ -249,15 +251,29 @@ describe("/api/positions options", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("keeps a second strike in its own row and reuses the row for the same contract", async () => {
+    const { POST } = await import("@/app/api/positions/route");
+    const put = (strike: number) => ({ underlying: "SPY", strategy_name: "Long Put", net_price: 1, legs: [{ strike, expiry: "2027-01-15", option_type: "put", side: "buy", qty: 1 }] });
+    const open = [{ symbol: "SPY LONG PUT", underlying: "SPY", legs: put(590).legs }];
+    queue = [open];
+    await POST(req("POST", put(580)));
+    expect(upsert().values[0]).toBe("SPY LONG PUT · 580P 2027-01-15");
+    calls.length = 0; queue = [open];
+    await POST(req("POST", put(590)));
+    expect(upsert().values[0]).toBe("SPY LONG PUT");
+  });
+
   it("GET returns parsed legs and numeric fields", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-28T15:00:00Z") });
     const { GET } = await import("@/app/api/positions/route");
     rows = [{ id: 1, symbol: "SPY IRON CONDOR", side: "short", qty: "2.000000", avg_entry: "1.3500", legs: JSON.stringify(IRON_CONDOR.legs),
       instrument_type: "multi_leg_option", net_debit_credit: "1.3500", live_pnl: "42.5000", dte: 20, status: "open" },
       { id: 2, symbol: "AAPL", side: "long", qty: "1", avg_entry: "200", legs: [], instrument_type: "equity", status: "open" }];
     const j = await (await GET(req("GET"))).json();
-    expect(j.positions[0]).toMatchObject({ qty: 2, avg_entry: 1.35, net_debit_credit: 1.35, live_pnl: 42.5, dte: 20, instrument_type: "multi_leg_option" });
+    expect(j.positions[0]).toMatchObject({ qty: 2, avg_entry: 1.35, net_debit_credit: 1.35, live_pnl: 42.5, dte: 18, instrument_type: "multi_leg_option" });
     expect(j.positions[0].legs[1]).toMatchObject({ strike: 595, side: "sell", option_type: "put" });
     expect(j.positions[1]).toMatchObject({ symbol: "AAPL", instrument_type: "equity", legs: [], avg_entry: 200 });
+    vi.useRealTimers();
   });
 });
 

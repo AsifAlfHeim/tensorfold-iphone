@@ -36,8 +36,8 @@ struct LiveVsShadowChart: View {
                         Button { if on { hidden.insert(c.id) } else { hidden.remove(c.id) } } label: {
                             HStack(spacing: 4) {
                                 Circle().fill(on ? Self.color(c) : Color.clear).overlay(Circle().stroke(Self.color(c), lineWidth: 1)).frame(width: 8, height: 8)
-                                Text(c.label).font(.caption.weight(.semibold)).foregroundStyle(on ? Alena.text : Alena.textDim)
-                                Text(v.map { showPct ? Fmt.signedPct($0.pct) : Fmt.money($0.pnl) } ?? (showPct ? "0.00%" : "$0.00"))
+                                Text(AlenaUIFormat.humanize(c.label)).font(.caption.weight(.semibold)).foregroundStyle(on ? Alena.text : Alena.textDim)
+                                Text(v.map { showPct ? Fmt.signedPct($0.pct) : Fmt.money($0.pnl) } ?? AlenaFormatting.missing)
                                     .font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(pnlColor(v?.pnl ?? 0))
                             }
                             .padding(.horizontal, 8).frame(minHeight: 32).background(Capsule().fill(Alena.cardRaised))
@@ -47,7 +47,7 @@ struct LiveVsShadowChart: View {
                 }
             }
             if visible.allSatisfy({ $0.points.isEmpty }) {
-                Text("No closed trades yet: curves start at $0 and fill in as trades close.")
+                Text(visible.isEmpty && !curves.isEmpty ? "Select a curve to display." : "No closed trades yet.")
                     .font(.footnote).foregroundStyle(Alena.textDim).frame(maxWidth: .infinity, minHeight: 80)
             } else {
                 #if canImport(Charts)
@@ -55,7 +55,7 @@ struct LiveVsShadowChart: View {
                     RuleMark(y: .value("Zero", 0)).foregroundStyle(Alena.hairline)
                     ForEach(visible) { c in
                         ForEach(c.points) { p in
-                            LineMark(x: .value("Time", p.ts), y: .value("P&L", showPct ? p.pct : p.pnl), series: .value("Curve", c.label))
+                            LineMark(x: .value("Time", p.ts), y: .value("P&L", showPct ? p.pct : p.pnl), series: .value("Curve", AlenaUIFormat.humanize(c.label)))
                                 .foregroundStyle(Self.color(c)).interpolationMethod(.stepEnd)
                                 .lineStyle(StrokeStyle(lineWidth: c.kind == .live ? 2.5 : 1.5, dash: c.kind == .live ? [] : [5, 3]))
                         }
@@ -100,6 +100,7 @@ struct StrategyScorecardView: View {
                 if !sc.shadowRows.isEmpty { group("Parked shadow · SPY & QQQ", sc.shadowRows) }
             }
         }
+        .monospacedDigit()
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.scorecard")
@@ -124,7 +125,10 @@ struct ScorecardRowCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(r.name).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 2) {
+                        Text(AlenaUIFormat.humanize(r.name)).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        InfoPopoverButton(topicID: AlenaGuideCatalog.topicID(forStrategyName: "\(r.id) \(r.name)"))
+                    }
                     HStack(spacing: 4) {
                         Badge(text: r.kind == .live ? "Live" : "Shadow", color: r.kind == .live ? Alena.green : Alena.cyan)
                         if let s = r.symbol { Badge(text: s, color: Alena.violet) }
@@ -132,7 +136,7 @@ struct ScorecardRowCard: View {
                     }
                 }
                 Spacer(minLength: 6)
-                Text(Fmt.money(r.totalPnL)).font(.system(.headline, design: .monospaced).monospacedDigit()).foregroundStyle(pnlColor(r.totalPnL))
+                Text(r.tradeCount > 0 ? Fmt.money(r.totalPnL) : AlenaFormatting.missing).font(.system(.headline, design: .monospaced).monospacedDigit()).foregroundStyle(pnlColor(r.totalPnL))
                     .lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
             }
             if r.kind == .live {
@@ -158,14 +162,14 @@ struct ScorecardRowCard: View {
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(Alena.cardRaised))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.scorecard.row.\(r.id)")
     }
 
     private func stat(_ n: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(n).font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim)
-            Text(v).font(.system(.caption, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(Alena.text)
+            Text(row.tradeCount > 0 ? v : AlenaFormatting.missing).font(.system(.caption, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(Alena.text)
                 .lineLimit(1).minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

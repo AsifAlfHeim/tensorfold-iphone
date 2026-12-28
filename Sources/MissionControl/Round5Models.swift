@@ -197,7 +197,7 @@ public struct NewsAccuracySummary: Codable, Sendable, Equatable {
         self.evaluated60m = evaluated60m; self.hits60m = hits60m; self.hitRate60m = hitRate60m
     }
     public static let empty = NewsAccuracySummary()
-    static func pct(_ r: Double?) -> String { r.map { String(format: "%.0f%%", $0 > 1 ? $0 : $0 * 100) } ?? "—" }
+    static func pct(_ r: Double?) -> String { r.map { String(format: "%.0f%%", $0) } ?? "—" }
     public var label15m: String { Self.pct(hitRate15m) }
     public var label60m: String { Self.pct(hitRate60m) }
     public init(from decoder: Decoder) throws {
@@ -361,8 +361,8 @@ public struct OptionChainContract: Codable, Sendable, Equatable, Identifiable, H
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: FlexKey.self)
         let strike = c.flexDouble("strike") ?? 0
-        let kind = (c.flexString("kind", "type", "option_type") ?? "call").lowercased()
-        let expiry = c.flexString("expiry", "expiration") ?? ""
+        let kind = (c.flexString("kind", "type", "option_type", "right") ?? "call").lowercased()
+        let expiry = c.flexString("expiry", "expiration", "exp") ?? ""
         self.init(contractSymbol: c.flexString("contract_symbol", "contractSymbol", "symbol") ?? "\(expiry)-\(kind)-\(strike)",
                   strike: strike, kind: kind, expiry: expiry, bid: c.flexDouble("bid"), ask: c.flexDouble("ask"), last: c.flexDouble("last"),
                   mid: c.flexDouble("mid"), spread: c.flexDouble("spread"), spreadPct: c.flexDouble("spread_pct", "spreadPct"),
@@ -410,12 +410,15 @@ public enum LiveActivityPreference {
     /// Strictly OFF unless the user turned it on.
     public static func isEnabled(_ defaults: UserDefaults = .standard) -> Bool { defaults.object(forKey: key) as? Bool ?? false }
 
-    /// Next 3:20 PM America/New_York flat-closeout at or after `now` (same day if before 15:20 ET).
+    /// 3:20 PM America/New_York flat-closeout: today's on a weekday (even once passed, so an open position reads
+    /// overdue instead of "24h left"), else the next weekday's.
     public static func closeoutTarget(after now: Date = Date()) -> Date {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
         var comps = cal.dateComponents([.year, .month, .day], from: now); comps.hour = 15; comps.minute = 20
         let today = cal.date(from: comps) ?? now
-        return today >= now ? today : cal.date(byAdding: .day, value: 1, to: today) ?? today
+        var day = today
+        while cal.isDateInWeekend(day), let next = cal.date(byAdding: .day, value: 1, to: day) { day = next }
+        return day
     }
 }
 
@@ -442,18 +445,22 @@ extension TradeReplayMarker {
 }
 
 extension TradeReplayMarker {
-    /// Replay markers for a calendar day. Closed-at stamps are used when present; otherwise fills are placed on a
-    /// deterministic 5m grid from 9:45 ET so the drill-down still reads in order.
+    /// Replay markers for a calendar day, from real fill timestamps only. A missing time is anchored at the 4:00 PM ET
+    /// close of that day and labelled "(time unavailable)" so it is never mistaken for a fill time.
     public static func markers(for day: PortfolioCalendarDay) -> [TradeReplayMarker] {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
         let parts = day.date.split(separator: "-").compactMap { Int($0) }
-        let open = parts.count == 3 ? cal.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 9, minute: 45)) : nil
-        return day.trades.enumerated().flatMap { i, t -> [TradeReplayMarker] in
-            let exitAt = t.closedAt ?? open?.addingTimeInterval(Double(i) * 3600 + 35 * 60)
-            let entryAt = exitAt?.addingTimeInterval(-35 * 60)
-            return markers(entryAt: entryAt, entryPrice: t.entry, exitAt: exitAt, exitPrice: t.exit, pnl: t.pnl)
-                .map { m in var m = m; m.id = "\(t.id)-\(m.kind.rawValue)"; m.label = "\(t.symbol) \(m.label)"; return m }
-        }
+        let close = parts.count == 3 ? cal.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 16)) : nil
+        return day.trades.flatMap { t -> [TradeReplayMarker] in
+            markers(entryAt: t.openedAt ?? close, entryPrice: t.entry, exitAt: t.closedAt ?? close, exitPrice: t.exit, pnl: t.pnl)
+                .map { m in
+                    var m = m
+                    let estimated = (m.kind == .entry ? t.openedAt : t.closedAt) == nil
+                    m.id = "\(t.id)-\(m.kind.rawValue)"
+                    m.label = "\(t.symbol) \(m.label)" + (estimated ? " (time unavailable)" : "")
+                    return m
+                }
+        }.sorted { $0.timestamp < $1.timestamp }
     }
 }
 
@@ -464,11 +471,11 @@ extension MissionControlStore {
         let m = snapshot.indicators.first { $0.symbol == sym }
         let bars = bars(for: sym, range: .oneDay)?.bars ?? []
         let vix = livePrice("VIX")
-        if let focus { return ConfluenceEngine.compute(focus: focus, bars: bars, rvol: m?.rvol ?? self.bars(for: sym, range: .oneDay)?.stats.rvol, vix: vix) }
+        if let focus { return ConfluenceEngine.compute(focus: focus, bars: bars, rvol: m?.rvolValue ?? self.bars(for: sym, range: .oneDay)?.stats.rvol, vix: vix) }
         let last = bars.last
-        return ConfluenceEngine.compute(ConfluenceInput(price: m?.price ?? last?.close, vwap: m?.vwap ?? last?.vwap, orbHigh: m?.orbHigh,
-                                                        orbLow: m?.orbLow, ema9: m?.ema9 ?? last?.ema9, ema20: m?.ema20 ?? last?.ema20,
-                                                        rvol: m?.rvol ?? self.bars(for: sym, range: .oneDay)?.stats.rvol, vix: vix))
+        return ConfluenceEngine.compute(ConfluenceInput(price: m?.price ?? last?.close, vwap: m?.vwapValue ?? last?.vwap, orbHigh: m?.orbHighValue,
+                                                        orbLow: m?.orbLowValue, ema9: m?.ema9Value ?? last?.ema9, ema20: m?.ema20Value ?? last?.ema20,
+                                                        rvol: m?.rvolValue ?? self.bars(for: sym, range: .oneDay)?.stats.rvol, vix: vix))
     }
 }
 

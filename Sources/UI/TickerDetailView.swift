@@ -97,7 +97,11 @@ struct TickerDetailView: View {
                     statsCard
                 }
                 ForEach(positions.filter { $0.side == .long }) { p in
-                    if let hm = p.houseMoney() { HouseMoneyCardView(symbol: p.symbol, base: hm) }
+                    if let hm = p.houseMoney() {
+                        HouseMoneyCardView(symbol: p.symbol, base: hm)
+                    } else if p.scaledOut == true || p.initialCostRecovered == true {
+                        HouseMoneyCardView(symbol: p.symbol, runnerPosition: p)
+                    }
                 }
                 HStack { OptionsChainLauncher(symbol: sym); Spacer(minLength: 0) }
                 positionsSection
@@ -122,6 +126,7 @@ struct TickerDetailView: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(sym).font(.system(size: 32, weight: .bold, design: .rounded)).foregroundStyle(Alena.text)
                     .lineLimit(1).minimumScaleFactor(0.6)
+                if sym == "VIX" { InfoPopoverButton(topicID: "vix") }
                 if isCore { Badge(text: "Core", color: Alena.violet) }
                 ConfluenceBadgeView(symbol: sym, result: store.confluence(for: sym, focus: store.snapshot.focus.items.first { $0.symbol == sym }))
                 if loading { ProgressView().controlSize(.small) }
@@ -187,12 +192,12 @@ struct TickerDetailView: View {
 
     private var statsCard: some View {
         let s = snap
-        let rows: [(String, String)] = [
-            ("Open", Fmt.price(s?.open)), ("Prev Close", Fmt.price(s?.prevClose)),
-            ("Day High", Fmt.price(s?.dayHigh)), ("Day Low", Fmt.price(s?.dayLow)),
-            ("Volume", s?.volume.map(Self.compactVolume) ?? "—"), ("RVOL", s?.rvol.map { String(format: "%.2fx", $0) } ?? "—"),
-            ("ATR", Fmt.price(s?.atr)), ("RSI-14", Fmt.number(s?.rsi14)),
-            ("MACD", s?.macd.map { String(format: "%+.2f", $0) } ?? "—"), ("Trend", Fmt.number(s?.trendStrength, digits: 0)),
+        let rows: [(String, String, String?)] = [
+            ("Open", Fmt.price(s?.open), nil), ("Prev Close", Fmt.price(s?.prevClose), nil),
+            ("Day High", Fmt.price(s?.dayHigh), nil), ("Day Low", Fmt.price(s?.dayLow), nil),
+            ("Volume", AlenaUIFormat.volume(s?.volume), nil), ("RVOL", AlenaUIFormat.rvol(s?.rvol), "rvol"),
+            ("ATR", (s?.atr ?? 0) > 0 ? Fmt.price(s?.atr) : "—", "atr"), ("RSI-14", Fmt.number(s?.rsi14), "rsi"),
+            ("MACD", s?.macd.map { String(format: "%+.2f", $0) } ?? "—", "macd"), ("Trend", Fmt.number(s?.trendStrength, digits: 0), nil),
         ]
         return VStack(alignment: .leading, spacing: 10) {
             SectionTitle(text: "Day stats")
@@ -216,9 +221,13 @@ struct TickerDetailView: View {
         .accessibilityIdentifier("ticker.detail.stats")
     }
 
-    private func statCell(_ r: (String, String)) -> some View {
+    private func statCell(_ r: (String, String, String?)) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(r.0).font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim)
+            HStack(spacing: 4) {
+                Text(r.0).font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim)
+                Spacer(minLength: 0)
+                if let topic = r.2 { InfoPopoverButton(topicID: topic) }
+            }
             Text(r.1).font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit())
                 .foregroundStyle(r.1 == "—" ? Alena.textDim : Alena.text).lineLimit(1).minimumScaleFactor(0.7)
         }
@@ -309,7 +318,7 @@ struct TickerDetailView: View {
                     ForEach(sh.strategies) { s in
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Text(s.strategy).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(1)
+                                Text(AlenaUIFormat.humanize(s.strategy)).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(1)
                                 if let st = s.status { Badge(text: st, color: st == "active" ? Alena.green : Alena.amber) }
                                 Spacer(minLength: 6)
                                 Text(Fmt.money(s.totalPnL)).font(.system(.subheadline, design: .monospaced).monospacedDigit())

@@ -18,7 +18,7 @@ struct NewsView: View {
             filterBar.id("filter")
             SectionTitle(text: "Live headlines", trailing: "\(headlines.count)").id("headlines-title")
             if headlines.isEmpty {
-                EmptyState(icon: "newspaper", title: direction == nil ? "No headlines yet" : "No \(direction!.rawValue) headlines",
+                EmptyState(icon: "newspaper", title: direction.map { "No \(AlenaUIFormat.humanize($0.rawValue)) headlines" } ?? "No headlines yet",
                            detail: direction == nil ? "Pull to refresh or tap Refresh." : "Try another filter.").id("headlines-empty")
             } else {
                 AdaptiveGrid {
@@ -39,13 +39,14 @@ struct NewsView: View {
                 }
             }.id("packets")
         }
+        .monospacedDigit()
     }
 
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 chip("All", nil)
-                ForEach(PredictedDirection.allCases, id: \.self) { chip($0.rawValue.capitalized, $0) }
+                ForEach(PredictedDirection.allCases, id: \.self) { chip(AlenaFormatting.humanizeLabel($0.rawValue), $0) }
             }
         }
     }
@@ -80,9 +81,9 @@ struct HeadlineCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 if let p = headline.prediction {
-                    Badge(text: p.direction.rawValue, color: directionColor(p.direction), filled: true)
-                    Badge(text: "\(p.impact.rawValue) impact", color: impactColor(p.impact))
-                    Text(Fmt.percent(p.confidence)).font(.caption.monospaced().monospacedDigit()).lineLimit(1).foregroundStyle(Alena.textMuted)
+                    Badge(text: AlenaFormatting.humanizeLabel(p.direction.rawValue), color: directionColor(p.direction), filled: true)
+                    Badge(text: "\(AlenaFormatting.humanizeLabel(p.impact.rawValue)) impact", color: impactColor(p.impact))
+                    Text(p.confidence > 0 ? Fmt.percent(p.confidence) : AlenaFormatting.missing).font(.caption.monospaced().monospacedDigit()).lineLimit(1).foregroundStyle(Alena.textMuted)
                 } else {
                     Badge(text: "awaiting prediction", color: Alena.textDim)
                 }
@@ -95,7 +96,7 @@ struct HeadlineCard: View {
                 Text(headline.symbols.joined(separator: " · ")).font(.caption.weight(.semibold)).foregroundStyle(Alena.cyan)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text("\(headline.source) · \(headline.publishedAt.formatted(.relative(presentation: .numeric)))")
+                Text("\(AlenaUIFormat.humanize(headline.source)) · \(headline.publishedAt.formatted(.relative(presentation: .numeric)))")
                     .font(.caption).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
@@ -112,7 +113,7 @@ struct PacketCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(packet.symbol).font(.headline).foregroundStyle(Alena.text)
-                Badge(text: packet.prediction.direction.rawValue, color: directionColor(packet.prediction.direction))
+                Badge(text: AlenaFormatting.humanizeLabel(packet.prediction.direction.rawValue), color: directionColor(packet.prediction.direction))
                 Spacer()
                 Text(packet.createdAt.shortClock).font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1)
             }
@@ -168,8 +169,8 @@ struct NewsAccuracyPill: View {
     private func rate(_ w: String, _ v: String, _ n: Int) -> some View {
         HStack(spacing: 3) {
             Text(w).font(.caption2.weight(.bold)).foregroundStyle(Alena.textDim)
-            Text(v).font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit()).foregroundStyle(Alena.green)
-            Text("(\(n))").font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim)
+            Text(n > 0 ? v : AlenaFormatting.missing).font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit()).foregroundStyle(n > 0 ? Alena.green : Alena.textDim)
+            if n > 0 { Text("(\(n))").font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim) }
         }
         .lineLimit(1).fixedSize()
     }
@@ -190,6 +191,6 @@ struct NewsOutcomeBadges: View {
     private func badge(_ w: String, _ o: NewsOutcome?, _ move: Double?) -> some View {
         let o = o ?? .pending
         let c: Color = o == .hit ? Alena.green : (o == .miss ? Alena.red : Alena.textMuted)
-        return Badge(text: "\(w) \(o.rawValue)\(move.map { String(format: " %+.2f%%", $0) } ?? "")", color: c)
+        return Badge(text: "\(w) \(AlenaFormatting.humanizeLabel(o.rawValue))\(move.map { String(format: " %+.2f%%", $0) } ?? "")", color: c)
     }
 }

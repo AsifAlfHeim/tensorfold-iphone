@@ -19,6 +19,7 @@ struct PortfolioCalendarView: View {
             summary
             grid
         }
+        .monospacedDigit()
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("portfolio-calendar-heatmap")
@@ -54,7 +55,8 @@ struct PortfolioCalendarView: View {
     private var summary: some View {
         let s = cal.summary
         return HStack(spacing: 0) {
-            stat("Win rate", String(format: "%.0f%%", s.winRate), s.winRate >= 50 ? Alena.green : Alena.amber)
+            stat("Win rate", s.totalTrades > 0 ? String(format: "%.0f%%", s.winRate) : AlenaFormatting.missing,
+                 s.totalTrades == 0 ? Alena.textDim : (s.winRate >= 50 ? Alena.green : Alena.amber))
             stat("Days", "\(s.greenDays)G · \(s.redDays)R", Alena.text)
             stat("Trades", "\(s.totalTrades)", Alena.text)
             if !compact { stat("Net %", Fmt.signedPct(s.netPnLPct), pnlColor(s.netPnLPct)) }
@@ -115,12 +117,42 @@ struct PortfolioCalendarView: View {
     }
 }
 
+// Calendar fills can lack a time. Only dated fills belong on the chart.
+private struct CalendarFill: Identifiable {
+    let id: String
+    let kind: TradeMarkerKind
+    let timestamp: Date?
+    let price: Double
+    let pnl: Double?
+    let label: String
+
+    var marker: TradeReplayMarker? {
+        guard let timestamp else { return nil }
+        return TradeReplayMarker(id: id, kind: kind, timestamp: timestamp, price: price, pnl: pnl, label: label)
+    }
+}
+
 /// Drawer for a single calendar day.
 struct PortfolioCalendarDayDetail: View {
     let day: PortfolioCalendarDay
     @Environment(\.dismiss) private var dismiss
     @State private var showMarkers = true
     @State private var selectedMarker: TradeReplayMarker?
+
+    private var fills: [CalendarFill] {
+        var result: [CalendarFill] = []
+        for trade in day.trades {
+            if let price = trade.entry {
+                result.append(CalendarFill(id: "\(trade.id)-entry", kind: .entry, timestamp: trade.openedAt,
+                                           price: price, pnl: nil, label: "\(trade.symbol) Entry"))
+            }
+            if let price = trade.exit {
+                result.append(CalendarFill(id: "\(trade.id)-exit", kind: .exit, timestamp: trade.closedAt,
+                                           price: price, pnl: trade.pnl, label: "\(trade.symbol) Exit"))
+            }
+        }
+        return result.sorted { ($0.timestamp ?? .distantFuture) < ($1.timestamp ?? .distantFuture) }
+    }
 
     var body: some View {
         ScrollView {
@@ -136,23 +168,26 @@ struct PortfolioCalendarDayDetail: View {
                 ForEach(day.trades) { t in
                     HStack {
                         Text(t.symbol).font(.subheadline.weight(.semibold).monospaced()).foregroundStyle(Alena.text)
-                        Text(t.strategy ?? "").font(.caption).foregroundStyle(Alena.textMuted).lineLimit(1)
+                        Text(AlenaUIFormat.humanize(t.strategy ?? "")).font(.caption).foregroundStyle(Alena.textMuted).lineLimit(1)
                         Spacer()
                         Text(Fmt.money(t.pnl)).font(.system(.subheadline, design: .monospaced).monospacedDigit())
                             .foregroundStyle(t.pnl.map(pnlColor) ?? Alena.textDim)
                     }
                     .alenaCard()
                 }
-                let markers = TradeReplayMarker.markers(for: day)
-                if !markers.isEmpty {
-                    SectionTitle(text: "5m Trade Replay", trailing: "\(markers.count) fills")
+                let rows = fills
+                let markers = rows.compactMap(\.marker)
+                if !rows.isEmpty {
+                    SectionTitle(text: "5m Trade Replay", trailing: "\(rows.count) fills")
                     VStack(alignment: .leading, spacing: 8) {
-                        TradeMarkerStrip(markers: markers, show: $showMarkers, selected: $selectedMarker)
+                        if !markers.isEmpty {
+                            TradeMarkerStrip(markers: markers, show: $showMarkers, selected: $selectedMarker)
+                        }
                         if showMarkers {
-                            ForEach(markers) { m in
+                            ForEach(rows) { m in
                                 HStack(spacing: 8) {
                                     Circle().fill(m.kind.color).frame(width: 8, height: 8)
-                                    Text(m.timestamp.formatted(date: .omitted, time: .shortened)).font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                                    Text(m.timestamp.map(AlenaUIFormat.etTime) ?? "Time unrecorded").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
                                     Text(m.label).font(.caption.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.8)
                                     Spacer(minLength: 4)
                                     Text(Fmt.price(m.price)).font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
@@ -168,7 +203,7 @@ struct PortfolioCalendarDayDetail: View {
                 ForEach(day.decisions) { d in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Badge(text: d.action ?? "note", color: Alena.violet)
+                            Badge(text: AlenaUIFormat.humanize(d.action ?? "note"), color: Alena.violet)
                             if let s = d.symbol { Text(s).font(.caption.monospaced()).foregroundStyle(Alena.textMuted) }
                         }
                         if let r = d.reasoning { Text(r).font(.footnote).foregroundStyle(Alena.text) }
@@ -189,6 +224,7 @@ struct PortfolioCalendarDayDetail: View {
             }
             .padding(16)
         }
+        .monospacedDigit()
         .background(Alena.bg)
         .navigationTitle(day.date)
         .navigationBarTitleDisplayMode(.inline)

@@ -79,6 +79,7 @@ public final class MissionControlStore: ObservableObject {
     @Published public private(set) var feedbackUnreadCount: Int = 0
     @Published public private(set) var feedbackError: String?
     @Published public private(set) var optionsChains: [String: OptionsChainResponse] = [:]
+    private var latestExpiry: [String: String] = [:]
     /// Optional Lock Screen / Dynamic Island Live Activity. Strictly OFF by default.
     @Published public var liveActivityEnabled: Bool = false {
         didSet { defaults.set(liveActivityEnabled, forKey: LiveActivityPreference.key) }
@@ -162,7 +163,7 @@ public final class MissionControlStore: ObservableObject {
         marketBars = [:]; portfolioHistory = .empty; decisions = .empty; strategyScorecard = .empty; chartError = nil
         briefs = .empty; dailyControl = .defaultToday; tickerDetails = [:]; controlError = nil; isUpdatingControl = false
         portfolioCalendar = .empty; catalystCalendar = .empty; marketInternals = .empty; priceAlerts = []; priceAlertError = nil
-        analyticsBreakdown = .empty; newsAccuracy = .empty; feedback = []; feedbackUnreadCount = 0; feedbackError = nil; optionsChains = [:]
+        analyticsBreakdown = .empty; newsAccuracy = .empty; feedback = []; feedbackUnreadCount = 0; feedbackError = nil; optionsChains = [:]; latestExpiry = [:]
     }
 
     /// Runs a Round 1 fetch; ignores CancellationError / URLError.cancelled and stale generations.
@@ -362,10 +363,26 @@ public final class MissionControlStore: ObservableObject {
     @discardableResult
     public func fetchOptionsChain(symbol: String, expiry: String? = nil) async -> Bool {
         let sym = symbol.uppercased()
-        return await fetchQuiet({ try await $0.fetchOptionsChain(symbol: sym, expiry: expiry) }) { self.optionsChains[sym] = $0 }
+        latestExpiry[sym] = expiry ?? "default"
+        return await fetchQuiet({ try await $0.fetchOptionsChain(symbol: sym, expiry: expiry) }) {
+            // Never file a response for a different expiry under the requested one.
+            if let expiry, let got = $0.expiry, got != expiry { return }
+            self.optionsChains[Self.chainKey(sym, expiry)] = $0
+        }
     }
 
-    public func optionsChain(_ symbol: String) -> OptionsChainResponse? { optionsChains[symbol.uppercased()] }
+    public static func chainKey(_ symbol: String, _ expiry: String?) -> String { "\(symbol.uppercased())|\(expiry ?? "default")" }
+
+    /// Chain for exactly this expiry; with none given, the most recently requested one. nil until it has loaded.
+    public func optionsChain(_ symbol: String, expiry: String? = nil) -> OptionsChainResponse? {
+        let wanted = expiry ?? latestExpiry[symbol.uppercased()]
+        if let hit = optionsChains[Self.chainKey(symbol, wanted)] { return hit }
+        // Not loaded: keep the expiry list (so the user can switch or retry) but never show another expiry's strikes.
+        let prefix = symbol.uppercased() + "|"
+        guard var other = optionsChains.first(where: { $0.key.hasPrefix(prefix) })?.value else { return nil }
+        other.expiry = wanted == "default" ? nil : wanted; other.calls = []; other.puts = []
+        return other
+    }
 
     public func priceAlerts(for symbol: String) -> [PriceAlert] { priceAlerts.filter { $0.symbol == symbol.uppercased() } }
 

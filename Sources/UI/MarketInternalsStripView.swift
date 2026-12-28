@@ -13,10 +13,16 @@ struct MarketInternalsStripView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 regimeBadge
+                InfoPopoverButton(topicID: "internals")
                 if internals.items.isEmpty {
                     Text("Internals loading…").font(.caption).foregroundStyle(Alena.textDim).padding(.horizontal, 8)
                 } else {
-                    ForEach(internals.items) { pill($0) }
+                    ForEach(internals.items) { item in
+                        pill(item)
+                        if item.label.uppercased() == "VIX" {
+                            InfoPopoverButton(topicID: "vix")
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 2).padding(.vertical, 2)

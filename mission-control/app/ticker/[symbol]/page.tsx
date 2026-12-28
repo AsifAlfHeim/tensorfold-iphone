@@ -13,5 +13,5 @@ export default async function TickerPage({ params }: { params: Promise<{ symbol:
   const symbol = tickerSymbol((await params).symbol);
   if (!symbol) return <main><Link href="/" className="back">← Mission Control</Link><div className="banner">Invalid ticker symbol.</div></main>;
   const detail = JSON.parse(JSON.stringify(await loadTickerDetail(symbol)));
-  return <TickerDetailClient initial={detail} />;
+  return <TickerDetailClient key={symbol} initial={detail} />;
 }

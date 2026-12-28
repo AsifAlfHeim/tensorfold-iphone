@@ -176,7 +176,7 @@ public extension MissionControlSnapshot {
         var out = self
         let prices = Dictionary(indicators.map { ($0.symbol.uppercased(), $0.price) }, uniquingKeysWith: { a, _ in a })
         out.positions = positions.map { p in
-            guard !p.lastIsLive, let px = prices[p.symbol.uppercased()] else { return p }
+            guard !p.lastIsLive, !p.isOption, let px = prices[p.symbol.uppercased()] else { return p }
             var q = p; q.last = px; q.lastIsLive = true
             return q
         }

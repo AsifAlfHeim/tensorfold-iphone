@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
 import { isObj, num, str, ts } from "./http";
+import { humanizeLabel, normalizeConfidence } from "./marketFields";
 
 export const ACTIONS = ["enter", "trim", "exit", "skip"] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -85,7 +86,9 @@ export function toDecision(r: Record<string, any>) {
   return {
     ...r, timestamp: r.timestamp ? new Date(r.timestamp).toISOString() : null,
     created_at: r.created_at ? new Date(r.created_at).toISOString() : null,
-    technical_triggers: normalizeTriggers(trig), risk_math: risk,
+    technical_triggers: normalizeTriggers(trig),
+    day_type: humanizeLabel(r.day_type) || null,
+    risk_math: risk.confidence === undefined || risk.confidence === null ? risk : { ...risk, confidence: normalizeConfidence(risk.confidence) },
   };
 }
 

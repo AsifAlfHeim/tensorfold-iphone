@@ -29,11 +29,11 @@ export function DailyControlPanel({ initial }: { initial: Control | null }) {
     <section className="card" id="control"><h2>Daily Control Panel{c ? ` · ${c.trading_date}` : ""}</h2>
       {!c && <div className="banner">Control state unavailable. Changes will create today&apos;s record.</div>}
       <div className="ctl">
-        <label className="ctl-row">
-          <span><b>Pause New Entries Today</b><small>Open positions still close flat by 3:20 PM ET</small></span>
-          <button role="switch" aria-checked={paused} className={`toggle ${paused ? "on" : ""}`} disabled={busy}
+        <div className="ctl-row">
+          <span><b>Pause New Entries Today · {paused?"Paused":"Enabled"}</b><small>Open positions still close flat by 3:20 PM ET</small></span>
+          <button role="switch" aria-label="Pause new entries today" aria-checked={paused} className={`toggle ${paused ? "on" : ""}`} disabled={busy}
             onClick={() => void send({ paused_new_entries: !paused })}><i /></button>
-        </label>
+        </div>
         <div className="ctl-row"><span><b>Daily Risk Preference</b><small>Sizing bias for today&apos;s plan</small></span>
           <div className="dial" role="radiogroup" aria-label="Daily risk preference">{PREFS.map(([k, l]) => (
             <button key={k} role="radio" aria-checked={pref === k} className={`${k} ${pref === k ? "on" : ""}`} disabled={busy}

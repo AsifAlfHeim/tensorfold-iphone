@@ -1,4 +1,5 @@
 "use client";
+import { InfoPopover } from "./PlaybookGuide";
 import { useState } from "react";
 import { n, usd, type Row } from "./format";
 import { C, pillStyle, tint } from "./ui";
@@ -13,15 +14,15 @@ export function houseMoneyPlan(p: { qty: number; avgEntry: number; isOption: boo
   const totalCostBasis = entry * qty * multiplier;
   const trimTargetPrice = trimQty > 0 ? (entry * qty) / trimQty : null;
   return { qty, multiplier, trimQty, defaultTrim: def, totalCostBasis, trimTargetPrice, remainingRunners: Math.max(0, qty - trimQty),
-    riskFreeRunner: Boolean(p.scaled_out || p.initial_cost_recovered) };
+    riskFreeRunner: qty >= 1 && p.initial_cost_recovered === true };
 }
-export const houseMoneyEligible = (p: Row) => Math.abs(Number(p.qty ?? 0)) >= 2 || !!p.scaled_out || !!p.initial_cost_recovered;
+export const houseMoneyEligible = (p: Row) => Number(p.qty)>=1 && (Number(p.qty)>=2 || p.initial_cost_recovered===true) && !/short|sell|credit/i.test([p.side,p.net_type,p.strategy_name,p.strategy].join(" ")) && !(Number(p.net_debit_credit)<0) && !(p.legs?.length>1) && !/sell|short/i.test(p.legs?.[0]?.side??"");
 
 /** Scale-out stepper: trim N contracts at target to recover 100% of cost, ride the rest risk-free. */
 export function HouseMoneyTracker({ qty, avgEntry, mark, isOption, scaledOut, costRecovered, contractsTrimmed, compact }:
   { qty: number; avgEntry: number | null; mark: number | null; isOption: boolean; scaledOut?: boolean; costRecovered?: boolean; contractsTrimmed?: number | null; compact?: boolean }) {
   const [trim, setTrim] = useState<number | null>(null);
-  if (avgEntry == null || !Number.isFinite(Number(avgEntry))) return null;
+  if (!(qty>=1) || (!costRecovered && (!(Number(avgEntry)>0)||!Number.isFinite(Number(avgEntry))))) return null;
   const plan = houseMoneyPlan({ qty, avgEntry: Number(avgEntry), isOption, trimQty: trim ?? undefined, scaled_out: scaledOut, initial_cost_recovered: costRecovered });
   const unit = isOption ? "contract" : "share";
   const entry = Math.abs(Number(avgEntry));
@@ -31,7 +32,7 @@ export function HouseMoneyTracker({ qty, avgEntry, mark, isOption, scaledOut, co
   return (
     <div style={{ background: C.bg, border: `1px solid ${plan.riskFreeRunner ? tint(C.up, 0.45) : C.line}`, borderRadius: 10, padding: compact ? 8 : 10, marginTop: 8, display: "grid", gap: 6, fontSize: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <b style={{ color: C.text, fontSize: 12, letterSpacing: 0.2 }}>House-Money Scale-Out</b>
+        <b style={{ color: C.text, fontSize: 12, letterSpacing: 0.2 }}>House-Money Scale-Out <InfoPopover topicId="momentum"/></b>
         {plan.riskFreeRunner ? <span style={pillStyle(C.up, true)}>✓ Risk-Free Runner</span>
           : hit ? <span style={pillStyle(C.up)}>Trim target reached</span> : <span style={pillStyle(C.amber)}>Armed</span>}
       </div>

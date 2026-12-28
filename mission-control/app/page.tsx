@@ -1,3 +1,6 @@
+import { Suspense } from "react";
+import { DashboardShell } from "@/components/DashboardShell";
+import { formatLabel } from "@/components/format";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, verifySession } from "@/lib/auth";
 import { sql } from "@/lib/db";
@@ -5,10 +8,11 @@ import { LABEL, computeFailover } from "@/lib/failover";
 import { orderFocus, toFocusItem } from "@/lib/focus";
 import { leaderboardQuery, orderQuotes } from "@/lib/queries";
 import { ensureDecisionsSchema, ensureFocusSchema, ensureMarketBarsSchema, ensureMarketSchema, ensurePortfolioHistorySchema, ensurePortfolioSchema, ensurePositionsSchema, ensureShadowClean, ensureTelemetrySchema } from "@/lib/migrate";
-import { normalizePositionRow } from "@/lib/options";
+import { normalizePositionRow,mergePositions } from "@/lib/options";
 import { watchlistSymbols } from "@/lib/watchlist";
 import { loadWatchlist } from "@/lib/watchlistData";
-import { loadPortfolio } from "@/lib/portfolioData";
+import {computeRiskMeters} from "@/lib/portfolio";
+import { loadPortfolio, toAccount } from "@/lib/portfolioData";
 import { CopyButtons } from "@/components/CopyButtons";
 import { FleetCards } from "@/components/FleetCards";
 import { FocusSection } from "@/components/FocusSection";
@@ -50,13 +54,26 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const jar = await cookies();
   if (!verifySession(jar.get(SESSION_COOKIE)?.value)) return <Login err={!!(await searchParams).err} />;
 
-  await Promise.all([ensureTelemetrySchema(), ensurePortfolioSchema(), ensureFocusSchema(), ensureShadowClean(),
-    ensureMarketSchema(), ensurePositionsSchema(), ensureDecisionsSchema(), ensurePortfolioHistorySchema(), ensureMarketBarsSchema()]);
-  const db = sql();
-  const pf = await loadPortfolio({ decisions: true });
-  const scorecard = await loadScorecard().catch(() => null);
-  const watchlist = watchlistSymbols(await loadWatchlist());
-  const [briefs, control] = await Promise.all([loadBriefs({ limit: 30 }).catch(() => null), loadControl().catch(() => null)]);
+  // Stream the glance independently of history, scorecard and fleet queries.
+  await ensurePortfolioSchema();
+  const db=sql();
+  const rows=await db`SELECT * FROM portfolio_snapshots ORDER BY updated_at DESC, id DESC LIMIT 1` as Row[];
+  const account=rows[0]?toAccount(rows[0]):null;
+  return <main><DashboardShell account={plain(account)} risk={account?plain(computeRiskMeters(account)):null}>
+    <Suspense fallback={<div className="banner">Loading positions…</div>}><Sections/></Suspense>
+  </DashboardShell></main>;
+}
+
+async function Sections() {
+  await Promise.all([ensureTelemetrySchema(),ensureFocusSchema(),ensureShadowClean(),ensureMarketSchema(),
+    ensurePositionsSchema(),ensureDecisionsSchema(),ensurePortfolioHistorySchema(),ensureMarketBarsSchema()]);
+  const db=sql();
+  const [pf,scorecard,watchlist,briefs,control,history,closes]=await Promise.all([
+    loadPortfolio({decisions:true}),loadScorecard().catch(()=>null),loadWatchlist().then(load=>watchlistSymbols(load)),
+    loadBriefs({limit:30}).catch(()=>null),loadControl().catch(()=>null),
+    db`SELECT strategy_id,symbol,side,qty,entry_price,exit_price,pnl,closed_at FROM shadow_trades WHERE UPPER(symbol) IN ('SPY','QQQ') AND closed_at IS NOT NULL ORDER BY closed_at,id`.catch(()=>null),
+    db`SELECT DISTINCT ON (symbol) symbol,close,ts FROM market_bars WHERE close>0 ORDER BY symbol,ts DESC`.catch(()=>[])
+  ]);
   const [beats, market, rawPositions, board, packets, catalysts, focus] = (await Promise.all([
     db`SELECT * FROM machine_heartbeats`, db`SELECT * FROM market_snapshots ORDER BY symbol`,
     db`SELECT * FROM position_monitors WHERE status = 'open' ORDER BY symbol`, leaderboardQuery(),
@@ -64,36 +81,44 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
     db`SELECT * FROM news_catalysts ORDER BY published_at DESC LIMIT 12`,
     db`SELECT * FROM focus_items ORDER BY updated_at DESC LIMIT 100`,
   ])) as Row[][];
-  const positions = rawPositions.map(normalizePositionRow);
+  const positions = rawPositions.map(row=>normalizePositionRow(row));
   const fo = computeFailover(beats as never[]);
   const focusItems = orderFocus(focus.map(toFocusItem));
 
   return (
-    <main>
-      <div className="hd"><h1>Alena: Trade Companion</h1>
-        <span className="dim">{fo.leader ? `Leader: ${LABEL[fo.leader]}` : "No leader"}{fo.degraded && fo.leader ? " (failover)" : ""}</span></div>
-      <nav className="tabs">{[["fleet", "Fleet"], ["focus", "Focus"], ["briefs", "Game Plan"], ["control", "Control"], ["portfolio", "Portfolio"], ["ladder", "Ladder"], ["payoff", "Payoff"], ["positions", "Positions"], ["feed", "Trades"], ["decisions", "Decisions"], ["recap", "Recap"],
-        ["market", "Market"], ["scorecard", "Scorecard"], ["shadow", "Shadow Lab"], ["news", "News"]].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}</nav>
-      <FleetCards beats={plain(beats)} states={fo.states as Record<string, string>} />
-      <FocusSection items={focusItems} market={plain(market)} catalysts={plain(catalysts)} />
+    <>
+      <div data-space="Trade">
+      <PositionsRisk lastClose={plain(Object.fromEntries((closes as Row[]).map(r=>[String(r.symbol).toUpperCase(),{price:Number(r.close),ts:r.ts}])))} initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} />
       <DailyBriefs initial={plain(briefs)} />
       <DailyControlPanel initial={plain(control)} />
+      <FocusSection items={focusItems} market={plain(market)} catalysts={plain(catalysts)} />
+      </div>
+      <div data-space="Portfolio">
       <section className="card" id="portfolio"><h2>Portfolio</h2><EquityCurve /><h3>P&amp;L Calendar</h3><PortfolioCalendar /><AnalyticsBreakdown /></section>
       <RiskPreservationLadder initialAccount={plain(pf.account)} />
-      <OptionsPayoffVisualizer initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} />
-      <PositionsRisk initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} />
       <TradeFeed trades={plain(pf.trades)} />
       <DecisionLog initial={plain(pf.decisions ?? [])} />
-      <SessionRecap pf={plain(pf)} openCount={positions.length} />
-      <MarketView rows={plain(orderQuotes(market))} watchlist={watchlist} positions={plain(positions)} openPositions={plain(pf.open_positions)} />
+      <SessionRecap pf={plain(pf)} openCount={mergePositions(positions,pf.open_positions??[]).length} />
+      </div>
+      <div data-space="Lab">
+      <OptionsPayoffVisualizer initialEquity={pf.account?.total_equity} initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} />
       <StrategyScorecard initial={plain(scorecard)} />
-      <ShadowLab board={plain(board.filter((r) => !isVix(r)))} />
+      <ShadowLab history={plain(history as Row[]|null)} board={plain(board.filter((r) => !isVix(r)))} />
+      </div>
+      <div data-space="Market">
+      <MarketView rows={plain(orderQuotes(market))} watchlist={watchlist} positions={plain(positions)} openPositions={plain(pf.open_positions)} />
       <section className="card" id="news"><h2>News &amp; catalysts</h2>
         <NewsAccuracyPanel initial={plain(catalysts)} />
         <h3>Event packets</h3>
-        {packets.map((p) => (<div className="pk" key={p.id}><span>{p.title}<small>{p.symbol ?? "MKT"} · {ago(p.created_at)}</small></span>
+        {packets.map((p) => (<div className="pk" key={p.id}><span>{formatLabel(p.title)}<small>{p.symbol ?? "MKT"} · {ago(p.created_at)}</small></span>
           <CopyButtons md={p.packet_md} json={JSON.stringify(p.packet_json, null, 2)} /></div>))}
         {!packets.length && <span className="dim">No packets</span>}</section>
-    </main>
+      </div>
+      <div data-space="Fleet">
+      <div className="hd"><h1>Alena: Trade Companion</h1>
+        <span className="dim">{fo.leader ? `Leader: ${LABEL[fo.leader]}` : "No leader"}{fo.degraded && fo.leader ? " (failover)" : ""}</span></div>
+      <FleetCards beats={plain(beats)} states={fo.states as Record<string, string>} />
+      </div>
+    </>
   );
 }

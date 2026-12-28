@@ -35,6 +35,7 @@ struct FeedbackInlineView: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .monospacedDigit()
         .accessibilityIdentifier(idBase)
     }
 

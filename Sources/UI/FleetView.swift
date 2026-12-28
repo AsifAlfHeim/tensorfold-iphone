@@ -12,6 +12,7 @@ struct FleetView: View {
             }.id("machines")
             keepaliveCard(fleet).id("keepalive")
         }
+        .monospacedDigit()
     }
 
     private func leaderCard(_ fleet: FleetStatus) -> some View {
@@ -39,7 +40,7 @@ struct FleetView: View {
                     Text(e.id.displayName).foregroundStyle(Alena.text).lineLimit(1)
                     Spacer(minLength: 8)
                     if let k = e.heartbeat?.keepalive { Badge(text: label(k), color: color(k)) }
-                    else { Badge(text: "no data", color: Alena.textDim) }
+                    else { Badge(text: AlenaFormatting.missing, color: Alena.textDim) }
                 }
             }
         }
@@ -47,7 +48,7 @@ struct FleetView: View {
     }
 
     private func label(_ k: KeepaliveState) -> String {
-        switch k { case .active: return "active"; case .idle: return "idle"; case .offHours: return "off hours"; case .failed: return "failed" }
+        switch k { case .active: return "Active"; case .idle: return "Idle"; case .offHours: return AlenaFormatting.humanizeLabel("off_hours"); case .failed: return "Failed" }
     }
     private func color(_ k: KeepaliveState) -> Color {
         switch k { case .active: return Alena.green; case .idle: return Alena.cyan; case .offHours: return Alena.textMuted; case .failed: return Alena.red }
@@ -81,7 +82,7 @@ struct MachineCard: View {
                 if let up = hb.uptimeText {
                     MetricRow(label: "Uptime", value: up, color: Alena.textMuted)
                 }
-                Text("Heartbeat \(Int(entry.age ?? 0))s ago").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                Text(entry.age.map { "Heartbeat \(Int($0))s ago" } ?? AlenaFormatting.missing).font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
             } else {
                 Text("No heartbeat received").font(.footnote).foregroundStyle(Alena.textMuted)
             }

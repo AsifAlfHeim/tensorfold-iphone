@@ -1,6 +1,7 @@
 import { sql } from "./db";
 import { leaderboardQuery } from "./queries";
-import { normalizeOpenPosition } from "./options";
+import { normalizeOpenPosition, normalizePositionRow } from "./options";
+import { withUnderlyingPrices } from "./underlyingPrice";
 import { loadDecisions, normalizeTriggers } from "./decisions";
 import { buildPredictionScorecard, computeRiskMeters, type Account } from "./portfolio";
 
@@ -38,11 +39,19 @@ export async function loadPortfolio(opts: { decisions?: boolean } = {}) {
     db`SELECT * FROM market_snapshots`,
   ])) as Row[][];
   const snap = snaps?.[0];
-  const account = snap ? toAccount(snap) : null;
   const meta = snap?.meta && typeof snap.meta === "object" ? snap.meta : typeof snap?.meta === "string" ? safeJson(snap.meta) : {};
-  const open_positions = Array.isArray(meta?.open_positions)
-    ? meta.open_positions.map((p: unknown, i: number) => normalizeOpenPosition(p, i)).filter((p: unknown) => typeof p !== "string")
-    : [];
+  const missing = Array.isArray(meta?.missing_risk_fields) ? meta.missing_risk_fields.map(String) : [];
+  const account = snap ? { ...toAccount(snap), ...(missing.length ? { missing_risk_fields: missing } : {}) } : null;
+  // A stored position that fails validation is still real exposure: keep it, flagged, so the account never looks flat.
+  const invalid_positions: { index: number; symbol: string | null; reason: string }[] = [];
+  const parsed = (Array.isArray(meta?.open_positions) ? meta.open_positions : []).flatMap((p: unknown, i: number): Record<string, unknown>[] => {
+    const v = normalizeOpenPosition(p, i);
+    if (typeof v !== "string") return [v];
+    const raw = p && typeof p === "object" && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
+    invalid_positions.push({ index: i, symbol: raw?.symbol ? String(raw.symbol) : null, reason: v });
+    return raw ? [{ ...normalizePositionRow(raw), data_error: v }] : [];
+  });
+  const open_positions = await withUnderlyingPrices(parsed);
   const tradeRows: Row[] = (trades ?? []).map((t) => ({
     ...t, qty: f(t.qty), entry_price: f(t.entry_price), exit_price: f(t.exit_price), pnl: f(t.pnl),
     thought_process: parseThought(t.thought_process),
@@ -60,6 +69,7 @@ export async function loadPortfolio(opts: { decisions?: boolean } = {}) {
     account,
     risk: account ? computeRiskMeters(account) : null,
     open_positions,
+    invalid_positions,
     trades: tradeRows,
     strategies: (strategies ?? []).map((s) => ({ ...s, rating: f(s.rating), weight_pct: f(s.weight_pct) })),
     real_vs_shadow: {

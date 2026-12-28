@@ -1,6 +1,8 @@
 "use client";
+import { metric } from "./format";
+import { InfoPopover } from "./PlaybookGuide";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { n, pct, pnlCls, type Row } from "./format";
+import { formatLabel, n, pct, pnlCls, type Row } from "./format";
 import { PriceAlertsPanel, usePriceAlerts } from "./PriceAlertsPanel";
 import { etDate, type TradeMarker } from "./tradeMarkers";
 
@@ -10,49 +12,59 @@ const RANGES = [["1d", "1D"], ["5d", "5D"], ["1m", "1M"]] as const;
 const OVERLAYS = [["vwap", "VWAP"], ["ema9", "EMA 9"], ["ema20", "EMA 20"], ["orb", "ORB Band"], ["sr", "S/R Levels"], ["pos", "Position"], ["lower", "Volume / RSI"]] as const;
 type OKey = (typeof OVERLAYS)[number][0];
 const COL = { vwap: "#a78bfa", ema9: "#fbbf24", ema20: "#60a5fa", up: "#34d399", down: "#f87171" };
-const W = 720, H = 260, LH = 90, PAD = { l: 8, r: 56, t: 10, b: 18 };
+const H = 260, LH = 90, PAD = { l: 8, r: 92, t: 10, b: 18 };
 
-const vol = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : String(Math.round(v)));
+const vol = (v: number) => (!(v>0)?"—":v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : String(Math.round(v)));
 const tsFmt = (iso: string, daily: boolean) => new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York",
   ...(daily ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) });
 
 /** Brokerage-style interactive price chart with indicator overlays and hover/touch scrubbing. */
 const MK = { entry: { color: "#34d399", label: "Entry" }, trim: { color: "#22d3ee", label: "House-Money Trim" }, exit: { color: "#fbbf24", label: "Exit" } } as const;
 
-export function MarketChart({ symbol, tradeMarkers = [], replayDate }: { symbol: string; tradeMarkers?: TradeMarker[]; replayDate?: string }) {
-  const [range, setRange] = useState<string>(replayDate ? "5d" : "1d");
+export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest }: {onLatest?:(bar:Bar|null)=>void; symbol: string; tradeMarkers?: TradeMarker[]; replayDate?: string }) {
+  const [W,setW]=useState(720);
+  const frame=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const observer=new ResizeObserver(([entry])=>{if(entry.contentRect.width>0)setW(Math.max(315,Math.floor(entry.contentRect.width)))});
+    if(frame.current)observer.observe(frame.current);return()=>observer.disconnect()
+  },[]);
+  const [range, setRange] = useState<string>("1d");
   const [showMarks, setShowMarks] = useState(true);
   const [mSel, setMSel] = useState<string | null>(null);
-  const [data, setData] = useState<Payload | null>(null);
+  const [payload, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [on, setOn] = useState<Record<OKey, boolean>>({ vwap: true, ema9: true, ema20: false, orb: true, sr: true, pos: true, lower: true });
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const alertsApi = usePriceAlerts(symbol);
+  const alertsApi = usePriceAlerts(symbol,!replayDate);
+  const [candidate,setCandidate]=useState<number|null>(null);
   const [pending, setPending] = useState<number | null>(null);
-  useEffect(() => setPending(null), [symbol]);
+  useEffect(()=>{setCandidate(null);setPending(null)},[symbol,range]);
 
   useEffect(() => {
     let live = true;
     const load = async () => {
       try {
-        const res = await fetch(`/api/market/bars?symbol=${encodeURIComponent(symbol)}&range=${range}`, { cache: "no-store", credentials: "same-origin" });
+        const res = await fetch(`/api/market/bars?symbol=${encodeURIComponent(symbol)}&range=${range}${replayDate?"&date="+replayDate+"&timeframe=5m":""}`, { cache: "no-store", credentials: "same-origin" });
         const j = await res.json().catch(() => null);
         if (!live) return;
         if (!res.ok || !j) { setErr(j?.error ?? `Chart unavailable (${res.status})`); return; }
+        if(j.symbol!==symbol||j.range!==range){setErr("Unexpected chart response");return}
         setData(j); setErr(null);
       } catch { if (live) setErr("Network error"); } finally { if (live) setLoading(false); }
     };
-    setLoading(true); setHover(null); void load();
+    setLoading(true); setMSel(null);setErr(null); setHover(null); void load();
     const t = setInterval(load, range === "1d" ? 60000 : 300000);
     return () => { live = false; clearInterval(t); };
-  }, [symbol, range]);
+  }, [symbol, range,replayDate]);
 
+  const expected=replayDate?"5m":range==="1m"?"1d":range==="5d"?"15m":"5m";
+  const data=payload?.symbol===symbol && payload.range===range && payload.timeframe===expected?payload:null;
   const allBars = data?.symbol === symbol ? data.bars : [];
   const bars = useMemo(() => (replayDate && data?.timeframe !== "1d" ? allBars.filter((b) => etDate(b.ts) === replayDate) : allBars), [allBars, replayDate, data?.timeframe]);
-  const ov = data?.overlays ?? {};
-  const pos = on.pos ? ov.position : null;
+  const ov: Row = replayDate?{}:data?.overlays ?? {};
+  const pos = on.pos && !/option|spread|call|put|vertical/i.test(ov.position?.instrument_type??ov.position?.strategy_name??"") ? ov.position : null;
   const geo = useMemo(() => {
     if (!bars.length) return null;
     const lv: number[] = [];
@@ -71,12 +83,12 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate }: { symbol:
     const y = (v: number) => PAD.t + (1 - (v - lo) / (hi - lo)) * ih;
     const line = (pick: (b: Bar) => number | null) => {
       let d = "", pen = false;
-      bars.forEach((b, i) => { const v = pick(b); if (v === null || v === undefined) { pen = false; return; } d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; });
+      bars.forEach((b, i) => { const v = pick(b); if (v==null || !(v>0)) { pen = false; return; } d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; });
       return d;
     };
     const ticks = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4);
     return { x, y, lo, hi, line, ticks, iw };
-  }, [bars, on.vwap, on.orb, ov.orb_high, ov.orb_low, pos, tradeMarkers]);
+  }, [W,bars, on.vwap, on.orb, ov.orb_high, ov.orb_low, pos, tradeMarkers]);
 
   const daily = data?.timeframe === "1d";
   const marks = useMemo(() => {
@@ -92,9 +104,10 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate }: { symbol:
   const marksOn = showMarks && marks.length > 0;
   const selMark = marksOn ? marks.find((m) => m.id === mSel) ?? null : null;
   const first = bars[0], last = bars[bars.length - 1];
+  useEffect(()=>{if(!replayDate&&range==="1d"&&last?.close>0)onLatest?.(last)},[last,onLatest,replayDate,range]);
   const hb = hover !== null ? bars[hover] : null;
   const shown = hb ?? last;
-  const base = range === "1d" ? (data?.stats?.price != null && data?.stats?.day_change != null ? Number(data.stats.price) - Number(data.stats.day_change) : first?.open) : first?.open;
+  const base = !replayDate && range === "1d" ? (data?.stats?.price != null && data?.stats?.day_change != null ? Number(data.stats.price) - Number(data.stats.day_change) : first?.open) : first?.open;
   const delta = shown && base ? shown.close - base : null;
   const deltaPct = delta !== null && base ? (delta / base) * 100 : null;
   const trendUp = (last && base ? last.close >= base : true);
@@ -109,9 +122,9 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate }: { symbol:
   };
 
   const maxVol = Math.max(1, ...bars.map((b) => b.volume));
-  const st = data?.stats ?? {};
+  const st:Row = replayDate?{price:last?.close,day_change:delta,day_change_pct:deltaPct,day_high:bars.length?Math.max(...bars.map(b=>b.high)):null,day_low:bars.length?Math.min(...bars.map(b=>b.low)):null,vwap:last?.vwap,rsi14:last?.rsi14}:data?.stats ?? {};
   const hLine = (v: number | null | undefined, color: string, label: string, dash = "4 4") => {
-    if (v === null || v === undefined || !geo || v < geo.lo || v > geo.hi) return null;
+    if (v==null || !(v>0) || !geo || v < geo.lo || v > geo.hi) return null;
     const yy = geo.y(Number(v));
     return (<g key={label}><line x1={PAD.l} x2={W - PAD.r} y1={yy} y2={yy} stroke={color} strokeDasharray={dash} strokeWidth={1} opacity={0.85} />
       <text x={W - PAD.r + 4} y={yy + 3} fill={color} fontSize={10}>{label} {n(v)}</text></g>);
@@ -123,9 +136,9 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate }: { symbol:
     const py = ((clientY - rect.top) / rect.height) * H;
     const ih = H - PAD.t - PAD.b;
     if (py < PAD.t || py > H - PAD.b) return;
-    setPending(Math.round((geo.lo + (1 - (py - PAD.t) / ih) * (geo.hi - geo.lo)) * 100) / 100);
+    setCandidate(Math.round((geo.lo + (1 - (py - PAD.t) / ih) * (geo.hi - geo.lo)) * 100) / 100);
   };
-  const activeAlerts = alertsApi.alerts.filter((a) => a.active && !a.triggered_at);
+  const activeAlerts = replayDate?[]:alertsApi.alerts.filter((a) => a.active && !a.triggered_at);
   const curPx = last?.close ?? (st.price != null ? Number(st.price) : null);
   const alertLine = (v: number, key: string, label: string, opacity = 1) => {
     if (!geo || v < geo.lo || v > geo.hi) return null;
@@ -136,32 +149,33 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate }: { symbol:
   };
 
   return (
-    <div className="mchart">
+    <div ref={frame} className="mchart">
       <div className="mc-head">
         <div>
           <div className="mc-price">{n(shown?.close ?? st.price)}</div>
-          <div className={`mc-delta ${pnlCls(delta)}`}>{delta === null ? "—" : `${delta >= 0 ? "+" : ""}${n(delta)} (${pct(deltaPct)})`}
-            <span className="dim"> {hb ? tsFmt(hb.ts, daily) + (daily ? "" : " ET") : range === "1d" ? "Today" : range === "5d" ? "Past 5 days" : "Past month"}</span></div>
+          <div className={`mc-delta ${pnlCls(delta)}`}>{delta === null ? "—" : `${delta > 0 ? "+" : ""}${n(delta)} (${pct(deltaPct)})`}
+            <span className="dim"> {hb ? tsFmt(hb.ts, daily) + (daily ? "" : " ET") : replayDate?replayDate:range === "1d" ? "Today" : range === "5d" ? "Past 5 days" : "Past month"}</span></div>
         </div>
         {replayDate ? <span className="chip acc">Trade Replay · {replayDate} · 5m</span> : <div className="seg compact">{RANGES.map(([k, l]) => <button key={k} className={k === range ? "on" : ""} onClick={() => setRange(k)}>{l}</button>)}</div>}
       </div>
       <div className="pills">{OVERLAYS.map(([k, l]) => {
         const disabled = k === "pos" && !ov.position;
-        return <button key={k} className={`pill ${on[k] && !disabled ? "on" : ""}`} disabled={disabled} title={disabled ? "No open position on this symbol" : l}
+        return <span key={k} style={{display:"inline-flex",alignItems:"center"}}><button className={`pill ${on[k] && !disabled ? "on" : ""}`} disabled={disabled} title={disabled ? "No open position on this symbol" : l}
           onClick={() => setOn((s) => ({ ...s, [k]: !s[k] }))}>
-          {k === "vwap" || k === "ema9" || k === "ema20" ? <i style={{ background: COL[k] }} /> : null}{l}</button>;
+          {k === "vwap" || k === "ema9" || k === "ema20" ? <i style={{ background: COL[k] }} /> : null}{l}</button>{!["pos","sr"].includes(k)&&<InfoPopover topicId={k==="lower"?"rsi":k.startsWith("ema")?"ema":k}/>}</span>;
       })}
         {!daily && marks.length > 0 && <button className={`pill ${showMarks ? "on" : ""}`} aria-pressed={showMarks} onClick={() => { setShowMarks((v) => !v); setMSel(null); }}>
           <i style={{ background: MK.entry.color }} />Trade Markers<span className="cnt">{marks.length}</span></button>}</div>
+      {err&&bars.length>0&&<div className="amber">Refresh delayed · last bar {last?tsFmt(last.ts,daily):"—"}</div>}
       {err && !bars.length ? <div className="banner">{err}</div>
         : loading && !bars.length ? <div className="banner">Loading {symbol} chart…</div>
-        : !bars.length || !geo ? <div className="banner">{replayDate ? `No 5m bars retained for ${symbol} on ${replayDate} (intraday replay covers the last 5 sessions).` : `No bars for ${symbol} yet.`}</div> : (<>
+        : !bars.length || !geo ? <div className="banner">{replayDate ? `No matching 5m bars for ${symbol} on ${replayDate}.` : `No bars for ${symbol} yet.`}</div> : (<>
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label={`${symbol} price chart`}
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
-          onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)} onClick={(e) => pick(e.clientY)} style={{ cursor: "crosshair" }}>
+          onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)} onClick={(e) => !replayDate&&pick(e.clientY)} style={{ cursor: "crosshair" }}>
           <defs><linearGradient id="mcfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={stroke} stopOpacity={0.22} /><stop offset="100%" stopColor={stroke} stopOpacity={0} /></linearGradient></defs>
           {geo.ticks.map((t) => <g key={t}><line x1={PAD.l} x2={W - PAD.r} y1={geo.y(t)} y2={geo.y(t)} stroke="#1c1c21" />
-            <text x={W - PAD.r + 4} y={geo.y(t) + 3} fill="#5c5c66" fontSize={10}>{n(t)}</text></g>)}
+            <text x={W - PAD.r + 4} y={geo.y(t) + 3} fill="#9999a4" fontSize={10}>{n(t)}</text></g>)}
           {on.orb && ov.orb_high != null && ov.orb_low != null && (
             <rect x={PAD.l} width={geo.iw} y={geo.y(Math.min(geo.hi, ov.orb_high))} height={Math.max(0, geo.y(Math.max(geo.lo, ov.orb_low)) - geo.y(Math.min(geo.hi, ov.orb_high)))} fill="#60a5fa" opacity={0.08} />)}
           {on.orb && hLine(ov.orb_high, "#60a5fa", "ORB H", "2 3")}
@@ -182,59 +196,60 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate }: { symbol:
             const c = MK[m.kind].color, cx = geo.x(m.i), cy = geo.y(m.price), act = m.id === mSel;
             const exitCol = m.kind === "exit" && m.pnl != null && m.pnl < 0 ? COL.down : c;
             return (<g key={m.id} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); setMSel(act ? null : m.id); }}
-              onMouseEnter={() => setMSel(m.id)} aria-label={`${MK[m.kind].label} ${n(m.price)}`}>
+              role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setMSel(act?null:m.id)}}} aria-label={`${MK[m.kind].label} ${n(m.price)}`}>
               <line x1={cx} x2={cx} y1={cy} y2={m.kind === "entry" ? cy + 14 : cy - 14} stroke={exitCol} strokeWidth={1} opacity={0.6} />
               {m.kind === "entry" ? <path d={`M${cx},${cy + 4}l-6,10h12z`} fill={c} stroke="#000" strokeWidth={1} />
                 : m.kind === "trim" ? <path d={`M${cx},${cy - 7}l6,7l-6,7l-6,-7z`} fill={c} stroke="#000" strokeWidth={1} />
                 : <path d={`M${cx},${cy - 4}l-6,-10h12z`} fill={exitCol} stroke="#000" strokeWidth={1} />}
               <circle cx={cx} cy={cy} r={act ? 4 : 2.5} fill="#09090b" stroke={exitCol} strokeWidth={1.5} />
-              <text x={cx} y={m.kind === "entry" ? cy + 25 : cy - 17} fill={exitCol} fontSize={9} fontWeight={700} textAnchor="middle">{m.kind === "entry" ? "IN" : m.kind === "trim" ? "TRIM" : "OUT"}</text>
+              <text x={cx} y={m.kind === "entry" ? cy + 25 : cy - 17} fill={exitCol} fontSize={11} fontWeight={700} textAnchor="middle">{m.kind === "entry" ? "IN" : m.kind === "trim" ? "TRIM" : "OUT"}</text>
             </g>);
           })}
           {hb && hover !== null && (<g>
             <line x1={geo.x(hover)} x2={geo.x(hover)} y1={PAD.t} y2={H - PAD.b} stroke="#8a8a94" strokeWidth={1} />
             <circle cx={geo.x(hover)} cy={geo.y(hb.close)} r={4} fill={stroke} stroke="#000" strokeWidth={1.5} /></g>)}
-          <text x={PAD.l} y={H - 4} fill="#5c5c66" fontSize={10}>{tsFmt(first.ts, daily)}</text>
-          <text x={W - PAD.r} y={H - 4} fill="#5c5c66" fontSize={10} textAnchor="end">{tsFmt(last.ts, daily)}</text>
+          <text x={PAD.l} y={H - 4} fill="#9999a4" fontSize={10}>{tsFmt(first.ts, daily)}</text>
+          <text x={W - PAD.r} y={H - 4} fill="#9999a4" fontSize={10} textAnchor="end">{tsFmt(last.ts, daily)}</text>
         </svg>
         {selMark && (<div className="mc-tip" role="status" style={{ borderColor: MK[selMark.kind].color }}>
           <span style={{ color: MK[selMark.kind].color }}><b>{MK[selMark.kind].label}</b></span>
           <span>{tsFmt(selMark.timestamp, false)} ET</span><span>Price <b>{n(selMark.price)}</b></span>
           {selMark.pnl != null && <span>P&amp;L <b className={pnlCls(selMark.pnl)}>{selMark.pnl >= 0 ? "+" : "-"}${Math.abs(selMark.pnl).toFixed(2)}</b></span>}
-          {selMark.label && <span className="dim">{selMark.label}</span>}
+          {selMark.label && <span className="dim">{formatLabel(selMark.label)}</span>}
           <button className="pill" onClick={() => setMSel(null)} aria-label="Close marker details">✕</button></div>)}
         {hb && (<div className="mc-tip">
           <span>O <b>{n(hb.open)}</b></span><span>H <b>{n(hb.high)}</b></span><span>L <b>{n(hb.low)}</b></span><span>C <b>{n(hb.close)}</b></span>
           <span>Vol <b>{vol(hb.volume)}</b></span>
-          {on.vwap && <span style={{ color: COL.vwap }}>VWAP <b>{n(hb.vwap)}</b></span>}
+          {on.vwap && <span style={{ color: COL.vwap }}>VWAP <b>{metric(hb.vwap)}</b></span>}
           {on.ema9 && <span style={{ color: COL.ema9 }}>EMA9 <b>{n(hb.ema9)}</b></span>}
           {on.ema20 && <span style={{ color: COL.ema20 }}>EMA20 <b>{n(hb.ema20)}</b></span>}
-          <span>RSI <b>{n(hb.rsi14, 1)}</b></span></div>)}
+          <span>RSI <b>{metric(hb.rsi14, 1)}</b></span></div>)}
         {on.lower && (<svg viewBox={`0 0 ${W} ${LH}`} className="mc-svg lower" aria-label="Volume and RSI"
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)}>
           {bars.map((b, i) => {
             const bw = Math.max(1, geo.iw / bars.length - 1), h = (b.volume / maxVol) * (LH - 20);
-            return <rect key={b.ts} x={geo.x(i) - bw / 2} y={LH - 4 - h} width={bw} height={h} fill={b.close >= b.open ? COL.up : COL.down} opacity={hover === i ? 0.9 : 0.35} />;
+            return <rect key={b.ts} x={Math.max(PAD.l,geo.x(i) - bw / 2)} y={LH - 4 - h} width={Math.min(bw,W-PAD.r-Math.max(PAD.l,geo.x(i)-bw/2))} height={h} fill={b.close >= b.open ? COL.up : COL.down} opacity={hover === i ? 0.9 : 0.35} />;
           })}
-          {[70, 30].map((lvl) => <g key={lvl}><line x1={PAD.l} x2={W - PAD.r} y1={4 + (1 - lvl / 100) * (LH - 8)} y2={4 + (1 - lvl / 100) * (LH - 8)} stroke="#5c5c66" strokeDasharray="3 3" />
-            <text x={W - PAD.r + 4} y={4 + (1 - lvl / 100) * (LH - 8) + 3} fill="#5c5c66" fontSize={9}>{lvl}</text></g>)}
+          {[70, 30].map((lvl) => <g key={lvl}><line x1={PAD.l} x2={W - PAD.r} y1={4 + (1 - lvl / 100) * (LH - 8)} y2={4 + (1 - lvl / 100) * (LH - 8)} stroke="#9999a4" strokeDasharray="3 3" />
+            <text x={W - PAD.r + 4} y={4 + (1 - lvl / 100) * (LH - 8) + 3} fill="#9999a4" fontSize={9}>{lvl}</text></g>)}
           <path d={(() => { let d = "", pen = false; bars.forEach((b, i) => { if (b.rsi14 == null) { pen = false; return; } d += `${pen ? "L" : "M"}${geo.x(i).toFixed(1)},${(4 + (1 - b.rsi14 / 100) * (LH - 8)).toFixed(1)}`; pen = true; }); return d; })()}
             fill="none" stroke="#e879f9" strokeWidth={1.2} />
-          <text x={PAD.l + 2} y={11} fill="#8a8a94" fontSize={9}>VOL · RSI (14)</text>
+          <text x={PAD.l + 2} y={11} fill="#aaaab4" fontSize={9}>VOL · RSI (14)</text>
           {hover !== null && <line x1={geo.x(hover)} x2={geo.x(hover)} y1={0} y2={LH} stroke="#8a8a94" />}
         </svg>)}
       </>)}
-      <PriceAlertsPanel symbol={symbol} current={curPx} api={alertsApi} pending={pending} onClearPending={() => setPending(null)}
+      {!replayDate&&candidate!=null&&<div className="row"><button onClick={()=>{setPending(candidate);setCandidate(null)}}>Add alert at {n(candidate)}</button><button onClick={()=>setCandidate(null)}>Cancel</button></div>}
+      {!replayDate&&<PriceAlertsPanel key={symbol} symbol={symbol} current={curPx} api={alertsApi} pending={pending} onClearPending={() => setPending(null)}
         levels={[{ key: "vwap", label: "VWAP", price: st.vwap ?? last?.vwap }, { key: "orbh", label: "ORB High", price: ov.orb_high }, { key: "orbl", label: "ORB Low", price: ov.orb_low },
-          { key: "sup", label: "Support", price: Array.isArray(ov.support) ? ov.support[0] : null }, { key: "res", label: "Resistance", price: Array.isArray(ov.resistance) ? ov.resistance[0] : null }]} />
+          { key: "sup", label: "Support", price: Array.isArray(ov.support) ? ov.support[0] : null }, { key: "res", label: "Resistance", price: Array.isArray(ov.resistance) ? ov.resistance[0] : null }]} />}
       <div className="statstrip">
-        <div><small>Day change</small><b className={pnlCls(st.day_change)}>{st.day_change == null ? "—" : `${Number(st.day_change) >= 0 ? "+" : ""}${n(st.day_change)}`} <span>{pct(st.day_change_pct)}</span></b></div>
+        <div><small>Day change</small><b className={pnlCls(st.day_change)}>{st.day_change == null ? "—" : `${Number(st.day_change) > 0 ? "+" : ""}${n(st.day_change)}`} <span>{pct(st.day_change_pct)}</span></b></div>
         <div><small>Day high</small><b>{n(st.day_high)}</b></div>
         <div><small>Day low</small><b>{n(st.day_low)}</b></div>
-        <div><small>RVOL</small><b>{st.rvol == null ? "—" : `${n(st.rvol, 1)}x`}</b></div>
-        <div><small>ATR</small><b>{n(st.atr)}</b></div>
-        <div><small>VWAP</small><b>{n(st.vwap)}</b></div>
-        <div><small>RSI 14</small><b className={st.rsi14 == null ? "" : Number(st.rsi14) >= 70 ? "down" : Number(st.rsi14) <= 30 ? "up" : ""}>{n(st.rsi14, 1)}</b></div>
+        <div><small>RVOL <InfoPopover topicId="rvol"/></small><b>{metric(st.rvol,1,"x")}</b></div>
+        <div><small>ATR <InfoPopover topicId="atr"/></small><b>{metric(st.atr)}</b></div>
+        <div><small>VWAP <InfoPopover topicId="vwap"/></small><b>{metric(st.vwap)}</b></div>
+        <div><small>RSI 14 <InfoPopover topicId="rsi"/></small><b className={st.rsi14 == null ? "" : Number(st.rsi14) >= 70 ? "down" : Number(st.rsi14) <= 30 ? "up" : ""}>{metric(st.rsi14, 1)}</b></div>
       </div>
       {data && <div className="dim small mc-src">{data.timeframe} bars · {data.source === "yahoo" ? "Yahoo Finance (cached to Neon)" : data.source === "neon" ? "Neon" : "unavailable"}</div>}
     </div>

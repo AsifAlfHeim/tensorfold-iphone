@@ -10,7 +10,7 @@ enum ChartOverlay: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var color: Color {
         switch self {
-        case .vwap: return Alena.amber; case .ema9: return Alena.cyan; case .ema20: return Alena.violet
+        case .vwap: return Alena.violet; case .ema9: return Alena.amber; case .ema20: return Alena.cyan
         case .orb: return Alena.cyan; case .levels: return Alena.textMuted; case .position: return Alena.text
         }
     }
@@ -22,7 +22,7 @@ struct MarketChartView: View {
     let symbol: String
     var compact: Bool = false
     @State private var range: ChartRange = .oneDay
-    @State private var overlays: Set<ChartOverlay> = [.vwap, .ema9, .position]
+    @State private var overlays: Set<ChartOverlay> = [.vwap, .ema9, .orb, .position]
     @State private var showSubPane = true
     @State private var scrubbed: MarketBar?
     @State private var showMarkers = true
@@ -44,6 +44,9 @@ struct MarketChartView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             readout
+            if let d = data, let optPos = optionScalePosition(d) {
+                optionPositionPills(optPos)
+            }
             // Keep replay chips above the plot so they stay on screen in the folded Duo viewport.
             if range == .oneDay { TradeMarkerStrip(markers: markers, show: $showMarkers, selected: $selectedMarker) }
             chartArea
@@ -55,7 +58,48 @@ struct MarketChartView: View {
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.market.chart")
-        .task(id: "\(symbol)|\(range.rawValue)|\(store.isDemo)") { await store.loadMarketBars(symbol: symbol, range: range) }
+        .task(id: "\(symbol)|\(range.rawValue)|\(store.isDemo)|\(store.lastSuccessAt?.timeIntervalSince1970 ?? 0)") {
+            await store.loadMarketBars(symbol: symbol, range: range)
+        }
+    }
+
+    /// True when `price` is on the same scale as the underlying stock bars (±15%), filtering out option premiums (e.g. $1.40 on $600 SPY).
+    private func isUnderlyingScale(_ price: Double, barLo: Double, barHi: Double) -> Bool {
+        guard price.isFinite, price > 0, barLo > 0, barHi >= barLo else { return false }
+        return price >= barLo * 0.85 && price <= barHi * 1.15
+    }
+
+    /// Returns the position overlay when its prices are option-premium scale (off the underlying stock Y-axis).
+    private func optionScalePosition(_ d: MarketBarsResponse) -> MarketBarPositionOverlay? {
+        guard let p = d.overlays.position, !d.bars.isEmpty else { return nil }
+        let barLo = d.bars.map(\.low).min() ?? 0
+        let barHi = d.bars.map(\.high).max() ?? 0
+        let onScale = isUnderlyingScale(p.entry, barLo: barLo, barHi: barHi)
+            && isUnderlyingScale(p.stop, barLo: barLo, barHi: barHi)
+            && isUnderlyingScale(p.target, barLo: barLo, barHi: barHi)
+        return onScale ? nil : p
+    }
+
+    private func optionPositionPills(_ p: MarketBarPositionOverlay) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Badge(text: AlenaUIFormat.humanize(p.strategyName ?? "Option levels"), color: Alena.violet)
+                optionLevelPill("Entry", Fmt.price(p.entry), Alena.text)
+                optionLevelPill("Stop", Fmt.price(p.stop), Alena.red)
+                optionLevelPill("Target", Fmt.price(p.target), Alena.green)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("alena.market.chart.optionLevels")
+    }
+
+    private func optionLevelPill(_ k: String, _ v: String, _ c: Color) -> some View {
+        HStack(spacing: 4) {
+            Text(k).font(.caption2).textCase(.uppercase).foregroundStyle(Alena.textDim)
+            Text(v).font(.system(.caption, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(c)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(Capsule().fill(Alena.cardRaised))
     }
 
     /// Quick-tap alert levels from the live overlays.
@@ -77,19 +121,30 @@ struct MarketChartView: View {
     private var readout: some View {
         let d = data
         let bar = scrubbed ?? d?.bars.last
-        let base = d?.bars.first?.open ?? 0
-        let delta = (bar?.close ?? 0) - base
-        let pct = base > 0 ? delta / base * 100 : 0
+        let base: Double? = {
+            if range == .oneDay, let px = d?.stats.price, let ch = d?.stats.dayChange {
+                let prev = px - ch
+                if prev > 0 { return prev }
+            }
+            return d?.bars.first?.open
+        }()
+        let delta: Double? = (bar != nil && base != nil) ? (bar!.close - base!) : nil
+        let pct: Double? = (delta != nil && (base ?? 0) > 0) ? (delta! / base! * 100) : nil
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(Fmt.price(bar?.close)).font(.system(size: compact ? 24 : 30, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.6)
-                Text("\(Fmt.signedPrice(delta)) (\(Fmt.signedPct(pct)))").font(.system(.subheadline, design: .monospaced).monospacedDigit())
-                    .foregroundStyle(pnlColor(delta)).lineLimit(1).minimumScaleFactor(0.6)
+                if let delta, let pct {
+                    Text("\(Fmt.signedPrice(delta)) (\(Fmt.signedPct(pct)))").font(.system(.subheadline, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(pnlColor(delta)).lineLimit(1).minimumScaleFactor(0.6)
+                } else {
+                    Text("—").font(.system(.subheadline, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(Alena.textDim)
+                }
                 Spacer(minLength: 0)
             }
             if let b = bar {
-                Text(scrubbed == nil ? "Latest · \(b.ts.formatted(date: .abbreviated, time: .shortened))" : b.ts.formatted(date: .abbreviated, time: .shortened))
+                Text(scrubbed == nil ? "Latest · \(AlenaUIFormat.etTime(b.ts))" : AlenaUIFormat.etTime(b.ts))
                     .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
                 Text("O \(Fmt.price(b.open))  H \(Fmt.price(b.high))  L \(Fmt.price(b.low))  C \(Fmt.price(b.close))")
                     .font(.system(.caption2, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.6)
@@ -122,17 +177,33 @@ struct MarketChartView: View {
         switch k { case .entry: return .triangle; case .trim: return .diamond; case .exit: return .square }
     }
 
-    /// Markers that fall inside the loaded 5m window.
+    /// Markers that fall inside the loaded 5m window AND are on the underlying stock price scale.
     private func visibleMarkers(_ d: MarketBarsResponse) -> [TradeReplayMarker] {
         guard let f = d.bars.first?.ts, let l = d.bars.last?.ts else { return [] }
-        return markers.filter { $0.timestamp >= f.addingTimeInterval(-300) && $0.timestamp <= l.addingTimeInterval(300) }
+        let barLo = d.bars.map(\.low).min() ?? 0, barHi = d.bars.map(\.high).max() ?? 1
+        return markers.filter {
+            $0.timestamp >= f.addingTimeInterval(-300)
+                && $0.timestamp <= l.addingTimeInterval(300)
+                && isUnderlyingScale($0.price, barLo: barLo, barHi: barHi)
+        }
     }
 
     private func yDomain(_ d: MarketBarsResponse) -> ClosedRange<Double> {
-        var lo = d.bars.map(\.low).min() ?? 0, hi = d.bars.map(\.high).max() ?? 1
-        if showMarkers { for m in visibleMarkers(d) { lo = min(lo, m.price); hi = max(hi, m.price) } }
-        if overlays.contains(.position), let p = d.overlays.position { lo = min(lo, p.stop, p.target); hi = max(hi, p.stop, p.target) }
-        for a in chartAlerts(d) { lo = min(lo, a.targetPrice); hi = max(hi, a.targetPrice) }
+        let barLo = d.bars.map(\.low).min() ?? 0, barHi = d.bars.map(\.high).max() ?? 1
+        var lo = barLo, hi = barHi
+        if showMarkers {
+            for m in visibleMarkers(d) where isUnderlyingScale(m.price, barLo: barLo, barHi: barHi) {
+                lo = min(lo, m.price); hi = max(hi, m.price)
+            }
+        }
+        if overlays.contains(.position), let p = d.overlays.position {
+            if isUnderlyingScale(p.entry, barLo: barLo, barHi: barHi) { lo = min(lo, p.entry); hi = max(hi, p.entry) }
+            if isUnderlyingScale(p.stop, barLo: barLo, barHi: barHi) { lo = min(lo, p.stop); hi = max(hi, p.stop) }
+            if isUnderlyingScale(p.target, barLo: barLo, barHi: barHi) { lo = min(lo, p.target); hi = max(hi, p.target) }
+        }
+        for a in chartAlerts(d) where isUnderlyingScale(a.targetPrice, barLo: barLo, barHi: barHi) {
+            lo = min(lo, a.targetPrice); hi = max(hi, a.targetPrice)
+        }
         let pad = max((hi - lo) * 0.06, 0.01)
         return (lo - pad)...(hi + pad)
     }
@@ -141,10 +212,15 @@ struct MarketChartView: View {
         let up = d.rangeChange >= 0
         let line = up ? Alena.green : Alena.red
         let dom = yDomain(d)
+        let barLo = d.bars.map(\.low).min() ?? 0, barHi = d.bars.map(\.high).max() ?? 1
         return Chart {
             if overlays.contains(.orb), let h = d.overlays.orbHigh, let l = d.overlays.orbLow, let f = d.bars.first, let e = d.bars.last {
                 RectangleMark(xStart: .value("Start", f.ts), xEnd: .value("End", e.ts), yStart: .value("ORB low", l), yEnd: .value("ORB high", h))
                     .foregroundStyle(Alena.cyan.opacity(0.08))
+                RuleMark(y: .value("ORB High", h)).foregroundStyle(Alena.cyan.opacity(0.45)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .annotation(position: .top, alignment: .trailing) { tag("ORB H \(Fmt.price(h))", Alena.cyan) }
+                RuleMark(y: .value("ORB Low", l)).foregroundStyle(Alena.cyan.opacity(0.45)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .annotation(position: .bottom, alignment: .trailing) { tag("ORB L \(Fmt.price(l))", Alena.cyan) }
             }
             ForEach(d.bars) { b in
                 AreaMark(x: .value("Time", b.ts), yStart: .value("Base", dom.lowerBound), yEnd: .value("Close", b.close))
@@ -173,13 +249,18 @@ struct MarketChartView: View {
                     RuleMark(y: .value("Resistance", r)).foregroundStyle(Alena.red.opacity(0.45)).lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
                 }
             }
-            if overlays.contains(.position), let p = d.overlays.position {
+            if overlays.contains(.position), let p = d.overlays.position,
+               isUnderlyingScale(p.entry, barLo: barLo, barHi: barHi) {
                 RuleMark(y: .value("Entry", p.entry)).foregroundStyle(Alena.text.opacity(0.8)).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
                     .annotation(position: .top, alignment: .leading) { tag("Entry \(Fmt.price(p.entry))", Alena.text) }
-                RuleMark(y: .value("Target", p.target)).foregroundStyle(Alena.green).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
-                    .annotation(position: .top, alignment: .leading) { tag("Target \(Fmt.price(p.target))", Alena.green) }
-                RuleMark(y: .value("Stop", p.stop)).foregroundStyle(Alena.red).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
-                    .annotation(position: .bottom, alignment: .leading) { tag("Stop \(Fmt.price(p.stop))", Alena.red) }
+                if isUnderlyingScale(p.target, barLo: barLo, barHi: barHi) {
+                    RuleMark(y: .value("Target", p.target)).foregroundStyle(Alena.green).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                        .annotation(position: .top, alignment: .leading) { tag("Target \(Fmt.price(p.target))", Alena.green) }
+                }
+                if isUnderlyingScale(p.stop, barLo: barLo, barHi: barHi) {
+                    RuleMark(y: .value("Stop", p.stop)).foregroundStyle(Alena.red).lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                        .annotation(position: .bottom, alignment: .leading) { tag("Stop \(Fmt.price(p.stop))", Alena.red) }
+                }
             }
             ForEach(chartAlerts(d)) { a in
                 RuleMark(y: .value("Alert", a.targetPrice)).foregroundStyle(Alena.amber).lineStyle(StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
@@ -227,7 +308,11 @@ struct MarketChartView: View {
         .chartXAxis(.hidden)
         .chartYAxis { AxisMarks(position: .trailing, values: [30, 70]) { _ in AxisValueLabel().foregroundStyle(Alena.textDim) } }
         .overlay(alignment: .topLeading) {
-            Text("Volume · RSI (14)").font(.caption2).foregroundStyle(Alena.textDim).padding(.leading, 2)
+            HStack(spacing: 4) {
+                Text("Volume · RSI (14)").font(.caption2).foregroundStyle(Alena.textDim)
+                InfoPopoverButton(topicID: "rsi")
+            }
+            .padding(.leading, 2)
         }
         .chartOverlay { proxy in scrubLayer(proxy, d) }
         .accessibilityIdentifier("alena.market.chart.subpane")
@@ -251,26 +336,33 @@ struct MarketChartView: View {
     #endif
 
     private func tag(_ s: String, _ c: Color) -> some View {
-        Text(s).font(.system(.caption2, design: .monospaced).weight(.semibold)).foregroundStyle(c)
+        Text(s).font(.system(.caption2, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(c)
             .padding(.horizontal, 4).background(Alena.bg.opacity(0.7))
     }
 
     // MARK: Controls
 
     private var rangePills: some View {
-        HStack(spacing: 6) {
+        let activeColor: Color = {
+            guard let d = data, !d.bars.isEmpty else { return Alena.cyan }
+            return d.rangeChange >= 0 ? Alena.green : Alena.red
+        }()
+        return HStack(spacing: 6) {
             ForEach(ChartRange.allCases) { r in
                 Button { range = r; scrubbed = nil } label: {
-                    Text(r.label).font(.subheadline.weight(.bold)).frame(minWidth: 44, minHeight: 32)
+                    Text(r.label).font(.subheadline.weight(.bold)).frame(minWidth: 44, minHeight: 36)
                         .foregroundStyle(range == r ? Color.black : Alena.textMuted)
-                        .background(Capsule().fill(range == r ? (data?.rangeChange ?? 0 >= 0 ? Alena.green : Alena.red) : Color.clear))
+                        .background(Capsule().fill(range == r ? activeColor : Color.clear))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("alena.market.range.\(r.rawValue)")
             }
             Spacer(minLength: 0)
             Button { showSubPane.toggle() } label: {
-                Image(systemName: showSubPane ? "chart.bar.fill" : "chart.bar").frame(width: 44, height: 32).foregroundStyle(Alena.cyan)
+                Image(systemName: showSubPane ? "chart.bar.fill" : "chart.bar").frame(width: 44, height: 44).foregroundStyle(Alena.cyan)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityLabel("Toggle Volume and RSI")
             .accessibilityIdentifier("alena.market.subpane.toggle")
@@ -287,10 +379,12 @@ struct MarketChartView: View {
                             Circle().fill(o.color).frame(width: 6, height: 6)
                             Text(o.rawValue).font(.caption.weight(.semibold))
                         }
-                        .padding(.horizontal, 10).frame(minHeight: 30)
+                        .padding(.horizontal, 10).frame(minHeight: 32)
                         .foregroundStyle(on ? Alena.text : Alena.textDim)
                         .background(Capsule().fill(on ? Alena.cardRaised : Color.clear))
                         .overlay(Capsule().stroke(on ? o.color.opacity(0.6) : Alena.hairline, lineWidth: 1))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("alena.market.overlay.\(o.rawValue.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "/", with: ""))")
@@ -304,7 +398,7 @@ struct MarketChartView: View {
         return HStack(spacing: 0) {
             stat("Day", "\(Fmt.signedPrice(s.dayChange)) \(Fmt.signedPct(s.dayChangePct))", s.dayChange.map(pnlColor) ?? Alena.textDim)
             stat("High / Low", "\(Fmt.price(s.dayHigh)) / \(Fmt.price(s.dayLow))", Alena.text)
-            stat("RVOL", s.rvol.map { String(format: "%.2fx", $0) } ?? Fmt.missing, (s.rvol ?? 0) >= 1.5 ? Alena.amber : Alena.text)
+            stat("RVOL", AlenaUIFormat.rvol(s.rvol), (s.rvol ?? 0) >= 1.5 ? Alena.amber : Alena.text)
             stat("ATR", Fmt.price(s.atr), Alena.text)
         }
         .accessibilityIdentifier("alena.market.statstrip")

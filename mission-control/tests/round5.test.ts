@@ -70,7 +70,7 @@ describe("Greeks & hourly theta", () => {
     expect(g.delta).toBeGreaterThan(45); expect(g.delta).toBeLessThan(60);
     expect(g.gamma).toBeGreaterThan(0); expect(g.vega).toBeGreaterThan(0);
     expect(g.thetaPerDay).toBeLessThan(0);
-    expect(g.thetaPerHour).toBeCloseTo(Math.round((g.thetaPerDay / 6.5) * 100) / 100, 1);
+    expect(g.thetaPerHour).toBeCloseTo(g.thetaPerDay / 24, 1) // one calendar hour of decay;
     expect(g.thetaDirection).toBe("against");
     expect(g).toMatchObject({ ivUsed: 0.2, dteDays: 7 });
   });
@@ -249,7 +249,7 @@ describe("options chain", () => {
     expect(c).toMatchObject({ symbol: "SPY", underlying_price: 600, expiry: "2027-01-15", expirations: ["2027-01-15", "2027-01-22"], source: "yahoo" });
     expect(c.calls[0]).toMatchObject({ mid: 10, spread: 0.4, spread_pct: 4, kind: "call", open_interest: 500 });
     expect(c.calls[0].delta!).toBeGreaterThan(0.45); expect(c.calls[0].delta!).toBeLessThan(0.6);
-    expect(c.puts[0]).toMatchObject({ mid: 14, spread: null, in_the_money: true });
+    expect(c.puts[0]).toMatchObject({ mid: null, last: 14, spread: null, in_the_money: true }); // no two-sided quote
     expect(c.puts[0].delta!).toBeLessThan(0);
     expect(parseYahooOptions({}, "SPY")).toBeNull();
     expect(buildRow("call", { strike: null }, "2027-01-15", 600)).toBeNull();

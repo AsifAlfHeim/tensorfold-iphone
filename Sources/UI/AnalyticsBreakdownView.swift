@@ -22,6 +22,7 @@ struct AnalyticsBreakdownView: View {
                 }
             }
         }
+        .monospacedDigit()
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.analytics.breakdown")
@@ -40,10 +41,10 @@ struct AnalyticsBreakdownView: View {
     }
 
     private func row(_ b: AnalyticsBucket, _ maxAbs: Double) -> some View {
-        let wr = b.winFraction
+        let wr = b.tradeCount > 0 ? b.winFraction : nil
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(b.label).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.75)
+                Text(AlenaUIFormat.humanize(b.label)).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.75)
                 Spacer(minLength: 4)
                 Text("\(b.wins)W·\(b.losses)L").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1).fixedSize()
             }
@@ -54,7 +55,7 @@ struct AnalyticsBreakdownView: View {
             }
             HStack(spacing: 6) {
                 Meter(value: abs(b.netPnL) / maxAbs, color: pnlColor(b.netPnL))
-                Text(Fmt.money(b.netPnL)).font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(pnlColor(b.netPnL))
+                Text(b.tradeCount > 0 ? Fmt.money(b.netPnL) : AlenaFormatting.missing).font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(pnlColor(b.netPnL))
                     .lineLimit(1).minimumScaleFactor(0.6).frame(width: 78, alignment: .trailing)
             }
         }

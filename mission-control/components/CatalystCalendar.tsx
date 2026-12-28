@@ -8,7 +8,7 @@ type Ev = { id: string; date: string; time_et: string | null; title: string; cat
 const F = [["all", "All"], ["macro", "Macro"], ["earnings", "Earnings"]] as const;
 
 /** Upcoming macro & earnings catalysts (30 days) with countdowns and volatility flags. */
-export function CatalystCalendar({ limit = 12 }: { limit?: number }) {
+export function CatalystCalendar({ limit = 12,symbol }: { limit?: number; symbol?:string }) {
   const [type, setType] = useState<(typeof F)[number][0]>("all");
   const [ev, setEv] = useState<Ev[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export function CatalystCalendar({ limit = 12 }: { limit?: number }) {
     void load(); const t = setInterval(load, 15 * 60000);
     return () => { live = false; clearInterval(t); };
   }, [type]);
-  const list = (ev ?? []).filter((e) => type === "all" || e.category === type)
+  const list = (ev ?? []).filter(e=>!symbol||e.category==="macro"||e.symbol===symbol).filter((e) => type === "all" || e.category === type)
     .sort((a, b) => a.date.localeCompare(b.date) || String(a.time_et ?? "99").localeCompare(String(b.time_et ?? "99")));
   const shown = more ? list : list.slice(0, limit);
   return (

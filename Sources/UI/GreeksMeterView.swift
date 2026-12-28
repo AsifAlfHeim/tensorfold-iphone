@@ -20,7 +20,10 @@ struct GreeksMeterView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "Live Greeks", trailing: "\(underlying) · \(title)")
+            HStack(spacing: 6) {
+                SectionTitle(text: "Live Greeks", trailing: "\(underlying) · \(AlenaUIFormat.humanize(title))")
+                InfoPopoverButton(topicID: "greeks")
+            }
             if let g = snapshot {
                 thetaMeter(g)
                 let cols = layout.posture == .compact ? 2 : 4
@@ -28,7 +31,7 @@ struct GreeksMeterView: View {
                     cell("Delta", String(format: "%+.1f", g.delta), "alena.greeks.delta")
                     cell("Gamma", String(format: "%+.3f", g.gamma), "alena.greeks.gamma")
                     cell("Vega", Fmt.money(g.vega), "alena.greeks.vega")
-                    cell("Theta / day", Fmt.money(g.thetaPerDay), "alena.greeks.thetaDay", pnlColor(g.thetaPerDay))
+                    cell("Theta / day", Fmt.money(g.thetaPerDay), "alena.greeks.thetaDay", thetaColor(g))
                 }
                 Text("IV \(String(format: "%.1f%%", g.ivUsed * 100)) · \(String(format: "%.1f", g.dteDays)) DTE · per position (x100)")
                     .font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
@@ -41,11 +44,28 @@ struct GreeksMeterView: View {
         .accessibilityIdentifier("alena.greeks.meter")
     }
 
+    /// Unified semantic color: green = theta FOR you, amber = theta AGAINST you, red = guardrail breached (severe theta burn / 0DTE late burn).
+    private func thetaColor(_ g: LiveGreeksSnapshot) -> Color {
+        switch g.thetaDirection {
+        case .for: return Alena.green
+        case .against:
+            let breached = g.thetaPerHour <= -25 || (g.dteDays <= 0.15 && g.thetaPerHour < -5)
+            return breached ? Alena.red : Alena.amber
+        case .neutral: return Alena.textMuted
+        }
+    }
+
     private func thetaMeter(_ g: LiveGreeksSnapshot) -> some View {
-        let c: Color = g.thetaDirection == .for ? Alena.green : (g.thetaDirection == .against ? Alena.red : Alena.textMuted)
-        let label = g.thetaDirection == .for ? "Theta working FOR you" : (g.thetaDirection == .against ? "Theta working AGAINST you" : "Theta neutral")
+        let c = thetaColor(g)
+        let label: String = {
+            if g.thetaDirection == .for { return "Theta working FOR you" }
+            if g.thetaDirection == .against {
+                return c == Alena.red ? "Theta guardrail breached" : "Theta working AGAINST you"
+            }
+            return "Theta neutral"
+        }()
         // Scale: $25/hr fills the meter.
-        let fill = min(1, abs(g.thetaPerHour) / 25)
+        let fill = min(1, max(0, abs(g.thetaPerHour) / 25))
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(c).lineLimit(1).minimumScaleFactor(0.75)

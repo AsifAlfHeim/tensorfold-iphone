@@ -1,4 +1,5 @@
 "use client";
+import { InfoPopover } from "./PlaybookGuide";
 import { useEffect, useState } from "react";
 import { n, pct } from "./format";
 import { C, pillStyle } from "./ui";
@@ -11,13 +12,23 @@ const FALLBACK: Item[] = [["^VIX", "VIX", "macro"], ["^TNX", "10Y", "macro"], ["
 /** VIX / yields / dollar rising is risk-off, so invert their color. */
 const inverse = (s: string) => s === "^VIX" || s === "^TNX" || s === "DX-Y.NYB";
 
+let shared:Promise<Payload|null>|null=null;
+let fetched=0;
+function internals(){
+  if(!shared||Date.now()-fetched>30000){
+    fetched=Date.now();
+    shared=fetch("/api/market/internals",{cache:"no-store",credentials:"same-origin"}).then(r=>r.ok?r.json():null).catch(()=>null);
+  }
+  return shared;
+}
+
 /** Compact market-internals pulse bar: regime pill + macro & sector tape. Refreshes every 60s. */
 export function MarketInternalsStrip() {
   const [d, setD] = useState<Payload | null>(null);
   useEffect(() => {
     let live = true;
     const load = async () => {
-      try { const r = await fetch("/api/market/internals", { cache: "no-store", credentials: "same-origin" }); const j = r.ok ? await r.json() : null; if (live && j?.items) setD(j); } catch { /* keep last */ }
+      const j=await internals();if(live&&j?.items)setD(j);
     };
     void load(); const t = setInterval(load, 60000);
     return () => { live = false; clearInterval(t); };
@@ -25,16 +36,16 @@ export function MarketInternalsStrip() {
   const items = d?.items?.length ? d.items : FALLBACK;
   const reg = d?.regime ?? null;
   return (
-    <div role="status" aria-label="Market internals" style={{ display: "flex", alignItems: "center", gap: 8, overflowX: "auto", padding: "6px 8px", margin: "0 0 10px",
-      background: C.bg, border: `1px solid ${C.line}`, borderRadius: 10, fontSize: 12, scrollbarWidth: "none" }}>
-      <span style={pillStyle(reg ? REG[reg] : C.mute)} title={d?.updated_at ? `Updated ${new Date(d.updated_at).toLocaleTimeString()} · ${d.source}` : "Waiting for internals"}>
+    <div className="internals" tabIndex={0} role="status" aria-label="Market internals" style={{ display: "flex", alignItems: "center", gap: 8, overflowX: "auto", padding: "6px 8px", margin: "0 0 10px",
+      background: C.bg, border: `1px solid ${C.line}`, borderRadius: 10, fontSize: 12, scrollbarWidth: "thin" }}>
+      <span>Internals <InfoPopover topicId="internals"/></span><span style={pillStyle(reg ? REG[reg] : C.mute)} title={d?.updated_at ? `Updated ${new Date(d.updated_at).toLocaleTimeString()} · ${d.source}` : "Waiting for internals"}>
         <i style={{ width: 6, height: 6, borderRadius: 6, background: reg ? REG[reg] : C.mute }} />{reg ?? "—"}</span>
       {items.map((it, i) => {
-        const v = it.change_pct; const good = v == null ? null : inverse(it.symbol) ? v <= 0 : v >= 0;
+        const v = it.change_pct; const good = !v ? null : inverse(it.symbol) ? v <= 0 : v >= 0;
         const col = good == null ? C.mute : good ? C.up : C.down;
         return (<span key={it.symbol} style={{ display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
           paddingLeft: i === 3 ? 8 : 0, borderLeft: i === 3 ? `1px solid ${C.line}` : undefined }}>
-          <b style={{ color: C.dim, fontWeight: 600 }}>{it.label}</b>
+          <b style={{ color: C.dim, fontWeight: 600 }}>{it.label}<InfoPopover topicId={it.label==="VIX"?"vix":"internals"}/></b>
           <span style={{ color: C.text, fontVariantNumeric: "tabular-nums" }}>{n(it.price)}</span>
           <span style={{ ...pillStyle(col), padding: "0 5px", fontVariantNumeric: "tabular-nums" }}>{pct(v)}</span></span>);
       })}

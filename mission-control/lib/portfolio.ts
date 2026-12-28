@@ -1,11 +1,17 @@
+import { etClock, latestSession } from "./marketCalendar";
+import { DAILY_LOSS_CAP_PCT, maxRiskPerTrade } from "./preservationLadder";
+
 export type Account = {
   account_mask: string; total_equity: number; cash: number; buying_power: number;
   day_realized_pnl: number; day_unrealized_pnl: number; open_positions_count: number;
   daily_trades_count: number; daily_trades_limit: number;
   max_risk_per_trade_pct: number; daily_loss_cap_pct: number; updated_at?: string | null;
+  /** Risk inputs the last sync omitted; their stored value is a placeholder 0. */
+  missing_risk_fields?: string[];
 };
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
+const numOrNull = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const clamp = (x: number) => Math.min(100, Math.max(0, x));
 
 export const LADDER = [
@@ -13,15 +19,27 @@ export const LADDER = [
   { target: 5000, risk_label: "2-5% preservation" },
 ] as const;
 
-export function computeRiskMeters(a: Account) {
+/** Policy ceiling: a configured limit may tighten the rule, never loosen it. Missing or invalid values fall back to the ceiling; 0 means zero tolerance. */
+export const policyPct = (configured: unknown, ceiling: number) => {
+  const v = numOrNull(configured);
+  return v === null || v < 0 ? ceiling : Math.min(v, ceiling);
+};
+/** Session-opening equity: current equity with today's P&L backed out, so the loss cap does not shrink as losses grow. */
+export const sessionOpenEquity = (equity: number, dayPnl: number) => r2(Math.max(0, equity - dayPnl));
+
+export function computeRiskMeters(a: Account, now = new Date()) {
   const eq = Number(a.total_equity);
-  const riskPct = Number(a.max_risk_per_trade_pct ?? 25);
-  const capPct = Number(a.daily_loss_cap_pct ?? 24);
+  const riskPct = policyPct(a.max_risk_per_trade_pct, maxRiskPerTrade(eq).pct);
+  const capPct = policyPct(a.daily_loss_cap_pct, DAILY_LOSS_CAP_PCT);
   const dayPnl = Number(a.day_realized_pnl ?? 0) + Number(a.day_unrealized_pnl ?? 0);
-  const capUsd = r2((eq * capPct) / 100);
+  const openEq = sessionOpenEquity(eq, dayPnl);
+  const capUsd = r2((openEq * capPct) / 100);
   const drawdown = r2(Math.max(0, -dayPnl));
   const limit = Number(a.daily_trades_limit ?? 2);
   const count = Number(a.daily_trades_count ?? 0);
+  const missing = a.missing_risk_fields ?? [];
+  const at = a.updated_at ? new Date(a.updated_at) : null;
+  const stale = at !== null && Number.isFinite(at.getTime()) && etClock(at).date < latestSession(now);
 
   const tier = eq >= 5000 ? 2 : eq >= 1000 ? 1 : 0;
   const tierNames = ["Growth (25% risk)", "Tier 1: $1,000 (10% risk)", "Tier 2: $5,000 (2-5% preservation)"];
@@ -30,9 +48,12 @@ export function computeRiskMeters(a: Account) {
     max_risk_per_trade: { pct: riskPct, usd: r2((eq * riskPct) / 100) },
     daily_loss_cap: {
       pct: capPct, cap_usd: capUsd, drawdown_usd: drawdown,
-      used_pct: capUsd > 0 ? r2(clamp((drawdown / capUsd) * 100)) : 0,
-      breached: capUsd > 0 && drawdown >= capUsd,
+      used_pct: capUsd > 0 ? r2(clamp((drawdown / capUsd) * 100)) : drawdown > 0 ? 100 : 0,
+      breached: capUsd > 0 ? drawdown >= capUsd : drawdown > 0,
+      session_open_equity: openEq,
     },
+    /** False when today's numbers are incomplete or from an earlier session: show "Risk unavailable", not "OK". */
+    available: missing.length === 0 && !stale, stale, missing_fields: missing,
     daily_trades: { count, limit, remaining: Math.max(0, limit - count), exhausted: count >= limit },
     ladder: {
       equity: r2(eq), current_tier: tier, current_tier_name: tierNames[tier],
@@ -44,7 +65,6 @@ export function computeRiskMeters(a: Account) {
 }
 
 type Row = Record<string, any>;
-const numOrNull = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
 /** Grades pre-move catalyst calls only against recorded actual moves. Never fabricates a score. */
 export function buildPredictionScorecard(catalysts: Row[], marketBySymbol: Record<string, Row> = {}) {

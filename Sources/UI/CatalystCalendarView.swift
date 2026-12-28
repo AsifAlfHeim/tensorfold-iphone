@@ -22,6 +22,7 @@ struct CatalystCalendarView: View {
             }
             ForEach(events) { row($0) }
         }
+        .monospacedDigit()
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("catalyst-calendar-section")
@@ -32,17 +33,17 @@ struct CatalystCalendarView: View {
     private func row(_ e: CatalystEvent) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 2) {
-                Text(e.countdownLabel).font(.system(size: 11, weight: .bold, design: .rounded))
+                Text(AlenaUIFormat.humanize(e.countdownLabel)).font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(e.daysUntil <= 1 ? Color.black : Alena.cyan)
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(Capsule().fill(e.daysUntil <= 1 ? Alena.amber : Alena.cyan.opacity(0.16)))
-                Text(e.timeET.map { "\($0) ET" } ?? "").font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim)
+                Text(e.timeET.map { "\($0) ET" } ?? AlenaFormatting.missing).font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim)
             }
             .frame(width: 74)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(e.title).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(2)
-                    Badge(text: e.category.rawValue, color: e.category == .macro ? Alena.violet : Alena.cyan)
+                    Text(AlenaUIFormat.humanize(e.title)).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text).lineLimit(2)
+                    Badge(text: AlenaFormatting.humanizeLabel(e.category.rawValue), color: e.category == .macro ? Alena.violet : Alena.cyan)
                 }
                 if e.highVolatilityExpected {
                     Badge(text: "High-Volatility / Trend Day Expected", color: Alena.red)
