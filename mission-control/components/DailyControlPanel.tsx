@@ -30,7 +30,7 @@ export function DailyControlPanel({ initial }: { initial: Control | null }) {
       {!c && <div className="banner">Control state unavailable. Changes will create today&apos;s record.</div>}
       <div className="ctl">
         <div className="ctl-row">
-          <span><b>Pause New Entries Today · {paused?"Paused":"Enabled"}</b><small>Open positions still close flat by 3:20 PM ET</small></span>
+          <span><b>Pause New Entries Today · {paused?"Paused":"Enabled"}</b><small>0DTE positions still close flat by 3:20 PM ET; non-0DTE swings may hold past close</small></span>
           <button role="switch" aria-label="Pause new entries today" aria-checked={paused} className={`toggle ${paused ? "on" : ""}`} disabled={busy}
             onClick={() => void send({ paused_new_entries: !paused })}><i /></button>
         </div>

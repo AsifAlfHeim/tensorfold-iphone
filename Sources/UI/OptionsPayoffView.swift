@@ -68,7 +68,8 @@ struct OptionsPayoffView: View {
             modePicker
             if let s = strategy {
                 let a = OptionsPayoffEngine.analyze(s, steps: 100, heatRows: layout.posture == .compact ? 7 : 9)
-                if a.guardrailExceeded(equity: equity) { riskWarning(a) }
+                // Dec 28: no per-trade cap; warn only when a defined max loss exceeds available buying power (or loss is unlimited).
+                if exceedsBuyingPower(a) { riskWarning(a) }
                 pills(a, s)
                 let wide = layout.posture == .landscape || layout.posture == .tabletop
                 if wide {
@@ -105,15 +106,22 @@ struct OptionsPayoffView: View {
         }
     }
 
+    private var buyingPower: Double? { store.portfolio.account?.buyingPower }
+
+    private func exceedsBuyingPower(_ a: PayoffAnalysis) -> Bool {
+        guard let bp = buyingPower, bp > 0 else { return false }
+        guard let l = a.maxLoss else { return true }
+        return abs(l) > bp + 0.005
+    }
+
     private func riskWarning(_ analysis: PayoffAnalysis) -> some View {
-        let known = equity.isFinite && equity > 0
+        let known = (buyingPower ?? 0) > 0
         let loss = analysis.maxLoss.map { PortfolioView.usd(abs($0)) } ?? "Unlimited"
-        let basis = store.portfolio.account == nil ? "assumed equity" : "equity"
         let color = known ? Alena.red : Alena.amber
         return VStack(alignment: .leading, spacing: 4) {
-            Label(known ? "Over 25% account risk limit" : "Cannot verify account risk", systemImage: "exclamationmark.triangle.fill")
+            Label(known ? "Max loss exceeds buying power" : "Cannot verify buying power", systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.bold())
-            Text(known ? "Max loss: \(loss). Limit: \(PortfolioView.usd(equity * 0.25)) on \(PortfolioView.usd(equity)) \(basis)."
+            Text(known ? "Max loss: \(loss). Buying power: \(PortfolioView.usd(buyingPower ?? 0)). No per-trade cap."
                        : "Max loss: \(loss). Account equity unavailable.")
                 .font(.footnote)
         }

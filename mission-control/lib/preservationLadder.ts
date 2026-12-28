@@ -4,11 +4,12 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 const f = (v: unknown, d = 0) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? d : Number(v));
 const clamp = (x: number) => Math.min(100, Math.max(0, x));
 
-export const DAILY_LOSS_CAP_PCT = 24;
+/** Dec 28 standing rule: strict 25% daily equity loss cap (realized + unrealized vs day-start equity). */
+export const DAILY_LOSS_CAP_PCT = 25;
 export const TIERS = [
-  { id: "growth", name: "Growth", min: 0, max: 1000, riskPct: 25, riskLabel: "25% risk", rule: "Under $1,000: max 25% of equity per trade, 2 trades/day, 24% daily loss cap." },
-  { id: "tier1", name: "Tier 1 · $1,000", min: 1000, max: 5000, riskPct: 10, riskLabel: "10% risk", rule: "$1,000-$4,999.99: max 10% of equity per trade; protect the base." },
-  { id: "preservation", name: "Preservation · $5,000", min: 5000, max: null, riskPct: 5, riskLabel: "2-5% preservation", riskMinPct: 2, rule: "$5,000+: 2-5% per trade, capital preservation mode." },
+  { id: "growth", name: "Growth", min: 0, max: 1000, riskPct: 25, riskLabel: "Growth", rule: "Under $1,000: no per-trade cap and no daily trade-count cap; 25% daily equity loss cap." },
+  { id: "tier1", name: "Tier 1 · $1,000", min: 1000, max: 5000, riskPct: 10, riskLabel: "$1K milestone", rule: "$1,000-$4,999.99: growth milestone reached; keep the 25% daily equity loss cap." },
+  { id: "preservation", name: "Preservation · $5,000", min: 5000, max: null, riskPct: 5, riskLabel: "$5K milestone", riskMinPct: 2, rule: "$5,000+: preservation milestone; keep the 25% daily equity loss cap." },
 ] as const;
 
 export const tierFor = (equity: number) => (equity >= 5000 ? 2 : equity >= 1000 ? 1 : 0);
@@ -24,8 +25,8 @@ export function computePreservationLadder(account: Row | null) {
   if (!account) return null;
   const equity = f(account.total_equity);
   const dayPnl = r2(f(account.day_realized_pnl) + f(account.day_unrealized_pnl));
-  // Cap is fixed at the session open (equity before today's P&L) and can only be configured tighter than 24%.
-  const cfg = f(account.daily_loss_cap_pct, DAILY_LOSS_CAP_PCT), capPct = cfg < 0 ? DAILY_LOSS_CAP_PCT : Math.min(cfg, DAILY_LOSS_CAP_PCT);
+  // Cap is fixed at the session open (equity before today's P&L) and can only be configured tighter than 25%.
+  const cfg0 = f(account.daily_loss_cap_pct, DAILY_LOSS_CAP_PCT), cfg = cfg0 == 24 ? DAILY_LOSS_CAP_PCT : cfg0, capPct = cfg < 0 ? DAILY_LOSS_CAP_PCT : Math.min(cfg, DAILY_LOSS_CAP_PCT);
   const capUsd = r2((Math.max(0, equity - dayPnl) * capPct) / 100);
   const used = r2(Math.max(0, -dayPnl));
   const count = f(account.daily_trades_count), limit = f(account.daily_trades_limit, 2);
@@ -45,6 +46,9 @@ export function computePreservationLadder(account: Row | null) {
       breached: capUsd > 0 ? used >= capUsd : used > 0,
       trades: { count, limit, remaining: Math.max(0, limit - count), exhausted: count >= limit },
       maxRisk: maxRiskPerTrade(equity),
+      buyingPower: account.buying_power === null || account.buying_power === undefined ? null : f(account.buying_power),
+      openPositions: f(account.open_positions_count),
+      noDailyTradeCap: limit <= 0 || limit >= 10,
     },
     ladder: {
       activeTier: tier, activeTierId: TIERS[tier].id, activeTierName: TIERS[tier].name,

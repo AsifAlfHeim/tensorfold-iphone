@@ -94,7 +94,7 @@ async function Sections() {
   return (
     <>
       <div data-space="Trade">
-      <div data-section="positions"><PositionsRisk lastClose={plain(Object.fromEntries((closes as Row[]).map(r=>[String(r.symbol).toUpperCase(),{price:Number(r.close),ts:r.ts}])))} initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} /></div>
+      <div data-section="positions"><PositionsRisk lastClose={plain(Object.fromEntries((closes as Row[]).map(r=>[String(r.symbol).toUpperCase(),{price:Number(r.close),ts:r.ts}])))} initialPositions={plain(positions)} initialMarket={plain(orderQuotes(market))} initialRisk={plain(pf.risk)} initialOpenPositions={plain(pf.open_positions)} initialUnderlyingQuotes={plain(pf.underlying_quotes ?? {})} initialAccount={plain(pf.account)} /></div>
       <div data-section="briefs"><DailyBriefs initial={plain(briefs)} /></div>
       <div data-section="control"><DailyControlPanel initial={plain(control)} /></div>
       <div data-section="focus"><FocusSection items={focusItems} market={plain(market)} catalysts={plain(catalysts)} /></div>
@@ -107,7 +107,7 @@ async function Sections() {
       <div data-section="recap"><SessionRecap pf={plain(pf)} openCount={mergePositions(positions,pf.open_positions??[]).length} /><TradeRecapCard trades={plain(pf.trades ?? [])} /></div>
       </div>
       <div data-space="Lab">
-      <div data-section="payoff"><OptionsPayoffVisualizer initialEquity={pf.account?.total_equity} initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} /></div>
+      <div data-section="payoff"><OptionsPayoffVisualizer initialBuyingPower={pf.account?.buying_power ?? null} initialEquity={pf.account?.total_equity} initialPositions={plain(positions)} initialOpenPositions={plain(pf.open_positions)} initialMarket={plain(orderQuotes(market))} /></div>
       <div data-section="scorecard"><WeeklyScorecard /><StrategyScorecard initial={plain(scorecard)} /></div>
       <div data-section="shadow"><ShadowLab history={plain(history as Row[]|null)} board={plain(board.filter((r) => !isVix(r)))} /></div>
       </div>

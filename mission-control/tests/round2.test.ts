@@ -142,7 +142,7 @@ describe("preservation ladder", () => {
   it("guardrails + milestones; null when unsynced", () => {
     expect(computePreservationLadder(null)).toBeNull();
     const l = computePreservationLadder({ total_equity: 254.08, day_realized_pnl: -20, day_unrealized_pnl: 5, daily_trades_count: 1, daily_trades_limit: 2, daily_loss_cap_pct: 24 })!;
-    expect(l.guardrail.dailyLossCapUsd).toBe(64.58); // 24% of session-open equity (254.08 + 15)
+    expect(l.guardrail.dailyLossCapUsd).toBe(67.27); // 25% of session-open equity (254.08 + 15); stored 24% is the retired default
     expect(l.guardrail.usedRiskUsd).toBe(15);
     expect(l.guardrail.trades).toMatchObject({ count: 1, limit: 2, remaining: 1 });
     expect(l.ladder.activeTier).toBe(0);

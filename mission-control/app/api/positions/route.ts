@@ -7,7 +7,7 @@ import { ensurePositionsSchema } from "@/lib/migrate";
 import { parseThoughtProcess } from "@/lib/decisions";
 import { parseHouseMoneyFields } from "@/lib/houseMoney";
 import { contractKey, contractLabel, deriveSymbol, first, normalizePositionRow, parseOptionFields } from "@/lib/options";
-import { withUnderlyingPrices } from "@/lib/underlyingPrice";
+import { withUnderlyingQuotes } from "@/lib/underlyingPrice";
 
 export const dynamic = "force-dynamic";
 const STATUSES = ["open", "closed", "stopped", "target_hit"];
@@ -116,5 +116,6 @@ export async function GET(req: Request) {
   const rows = (status === "all"
     ? await sql()`SELECT * FROM position_monitors ORDER BY symbol`
     : await sql()`SELECT * FROM position_monitors WHERE status = ${status} ORDER BY symbol`) as Record<string, unknown>[];
-  return NextResponse.json({ positions: await withUnderlyingPrices((rows ?? []).map((r) => normalizePositionRow(r))) });
+  const { positions, underlying_quotes } = await withUnderlyingQuotes((rows ?? []).map((r) => normalizePositionRow(r)));
+  return NextResponse.json({ positions, underlying_quotes });
 }

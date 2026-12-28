@@ -580,6 +580,14 @@ extension PortfolioHub {
         trades = c.flexArray(PortfolioTrade.self, "trades") ?? []
         strategies = c.flexArray(PortfolioStrategy.self, "strategies") ?? []
         openPositions = c.flexArray(PortfolioOpenPosition.self, "openPositions", "open_positions", "positions") ?? []
+        underlyingQuotes = [:]
+        if let uq = c.flexNested("underlying_quotes", "underlyingQuotes") {
+            for key in uq.allKeys {
+                let sym = key.stringValue.uppercased()
+                if let px = uq.flexDouble(key.stringValue), px > 0 { underlyingQuotes[sym] = px }
+                else if let nested = uq.flexNested(key.stringValue), let px = nested.flexDouble("price"), px > 0 { underlyingQuotes[sym] = px }
+            }
+        }
         realVsShadow = opt(RealVsShadowComparison.self, "realVsShadow", "real_vs_shadow")
         // Live shape is { rows, summary }; a bare array is accepted too.
         if let rows = c.flexArray(PredictionScoreItem.self, "predictionScorecard", "prediction_scorecard") {

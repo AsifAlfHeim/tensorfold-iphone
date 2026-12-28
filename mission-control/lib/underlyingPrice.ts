@@ -1,9 +1,11 @@
 import { sql } from "./db";
 import { num } from "./http";
+import { fetchLiveQuote } from "./marketBars";
 import { isOptionPosition, underlyingOf } from "./options";
 
 type Row = Record<string, unknown>;
 export type LastClose = { price: number; at: string | null };
+export type UnderlyingQuote = { symbol: string; price: number; source: "snapshot" | "yahoo" | "last_close"; at: string | null; live: boolean };
 
 /** Latest stored bar close per symbol (any timeframe). Empty on failure. */
 export async function lastCloses(symbols: string[]): Promise<Map<string, LastClose>> {
@@ -19,21 +21,79 @@ export async function lastCloses(symbols: string[]): Promise<Map<string, LastClo
   return out;
 }
 
-/** Adds `underlying_price` + source to option rows (snapshot, else last bar close) so Greeks work when the live quote is missing. */
-export async function withUnderlyingPrices<T extends Row>(positions: T[]): Promise<T[]> {
-  const syms = [...new Set(positions.filter(isOptionPosition).map(underlyingOf))].filter(Boolean);
-  if (!syms.length) return positions;
-  const px = new Map<string, number>();
+/** A stored snapshot older than this is not treated as a live spot price. */
+export const SNAPSHOT_FRESH_MS = 15 * 60 * 1000;
+const QUOTE_TTL_MS = 20 * 1000;
+const liveCache = new Map<string, { at: number; q: UnderlyingQuote | null }>();
+
+async function yahooQuote(symbol: string, fetcher: typeof fetch, now: number): Promise<UnderlyingQuote | null> {
+  const hit = liveCache.get(symbol);
+  if (hit && now - hit.at < QUOTE_TTL_MS) return hit.q;
+  let q: UnderlyingQuote | null = null;
   try {
-    for (const r of ((await sql()`SELECT symbol, price FROM market_snapshots WHERE symbol = ANY(${syms}::text[])`) ?? []) as Row[]) {
-      const p = num(r.price);
-      if (p !== null && p > 0 && r.symbol) px.set(String(r.symbol).toUpperCase(), p);
+    const live = await Promise.race([fetchLiveQuote(symbol, fetcher), new Promise<null>((res) => setTimeout(() => res(null), 4000))]);
+    if (live?.price && live.price > 0) q = { symbol, price: live.price, source: "yahoo", at: live.quote_as_of ?? new Date(now).toISOString(), live: true };
+  } catch { q = null; }
+  liveCache.set(symbol, { at: now, q });
+  return q;
+}
+
+const underlyingSymbol = (p: Row) => {
+  const u = underlyingOf(p as Record<string, any>);
+  return /^[A-Z][A-Z0-9.\-^]{0,11}$/.test(u) ? u : "";
+};
+
+/**
+ * Spot quote for every open position's underlying (SOXL, SPY, ...), including tickers outside the watchlist.
+ * Order: fresh market snapshot -> live Yahoo quote -> stale snapshot -> last stored bar close.
+ */
+export async function underlyingQuotes(positions: Row[], opts: { fetcher?: typeof fetch; now?: number; extra?: Row[] } = {}): Promise<Record<string, UnderlyingQuote>> {
+  const fetcher = opts.fetcher ?? fetch, now = opts.now ?? Date.now();
+  const syms = [...new Set([...positions, ...(opts.extra ?? [])].filter((p) => !p.status || p.status === "open").map(underlyingSymbol))].filter(Boolean);
+  const out: Record<string, UnderlyingQuote> = {};
+  if (!syms.length) return out;
+  const snaps = new Map<string, { price: number; at: number | null }>();
+  try {
+    for (const r of ((await sql()`SELECT symbol, price, updated_at FROM market_snapshots WHERE UPPER(symbol) = ANY(${syms}::text[])`) ?? []) as Row[]) {
+      const p = num(r.price), t = r.updated_at ? new Date(r.updated_at as string).getTime() : NaN;
+      if (p !== null && p > 0 && r.symbol) snaps.set(String(r.symbol).toUpperCase(), { price: p, at: Number.isFinite(t) ? t : null });
     }
   } catch (e) { console.error("[underlying-price]", e instanceof Error ? e.message : "query failed"); }
-  const last = await lastCloses(syms.filter((s) => !px.has(s)));
+  const needLive: string[] = [];
+  for (const s of syms) {
+    const sn = snaps.get(s);
+    if (sn && sn.at !== null && now - sn.at <= SNAPSHOT_FRESH_MS) out[s] = { symbol: s, price: sn.price, source: "snapshot", at: new Date(sn.at).toISOString(), live: true };
+    else needLive.push(s);
+  }
+  await Promise.all(needLive.map(async (s) => { const q = await yahooQuote(s, fetcher, now); if (q) out[s] = q; }));
+  const missing = syms.filter((s) => !out[s]);
+  const last = missing.length ? await lastCloses(missing.filter((s) => !snaps.has(s))) : new Map<string, LastClose>();
+  for (const s of missing) {
+    const sn = snaps.get(s), bar = last.get(s);
+    if (sn) out[s] = { symbol: s, price: sn.price, source: "snapshot", at: sn.at !== null ? new Date(sn.at).toISOString() : null, live: false };
+    else if (bar) out[s] = { symbol: s, price: bar.price, source: "last_close", at: bar.at, live: false };
+  }
+  return out;
+}
+
+/** Adds `underlying_price` + source to rows (fresh snapshot, else live Yahoo, else last close) so Greeks work for any ticker. */
+export async function withUnderlyingPrices<T extends Row>(positions: T[], opts: { fetcher?: typeof fetch; now?: number } = {}): Promise<T[]> {
+  if (!positions.length) return positions;
+  const quotes = await underlyingQuotes(positions, opts);
   return positions.map((p) => {
-    if (!isOptionPosition(p)) return p;
-    const u = underlyingOf(p), live = px.get(u), bar = last.get(u);
-    return { ...p, underlying_price: live ?? bar?.price ?? null, underlying_price_source: live ? "snapshot" : bar ? "last_close" : null, underlying_price_at: live ? null : bar?.at ?? null };
+    const q = quotes[underlyingSymbol(p)];
+    if (!q) return isOptionPosition(p as Record<string, any>) ? { ...p, underlying_price: null, underlying_price_source: null, underlying_price_at: null } : p;
+    return { ...p, underlying_price: q.price, underlying_price_source: q.source, underlying_price_at: q.source === "snapshot" && q.live ? null : q.at };
   });
+}
+
+/** Positions with underlying prices plus the `underlying_quotes` map for the response. */
+export async function withUnderlyingQuotes<T extends Row>(positions: T[], opts: { fetcher?: typeof fetch; now?: number; extra?: Row[] } = {}) {
+  const quotes = positions.length ? await underlyingQuotes(positions, opts) : {};
+  const rows = positions.map((p) => {
+    const q = quotes[underlyingSymbol(p)];
+    if (!q) return isOptionPosition(p as Record<string, any>) ? { ...p, underlying_price: null, underlying_price_source: null, underlying_price_at: null } : p;
+    return { ...p, underlying_price: q.price, underlying_price_source: q.source, underlying_price_at: q.source === "snapshot" && q.live ? null : q.at };
+  });
+  return { positions: rows, underlying_quotes: quotes };
 }

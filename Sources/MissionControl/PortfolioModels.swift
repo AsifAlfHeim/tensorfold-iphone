@@ -57,9 +57,9 @@ public struct PreservationLadder: Codable, Sendable, Equatable {
 
     public var tierName: String {
         switch tier {
-        case 0: return "Growth (25% risk)"
-        case 1: return "Tier 1: $1,000 (10% risk)"
-        default: return "Tier 2: $5,000 (2-5% preservation)"
+        case 0: return "Growth"
+        case 1: return "Tier 1: $1,000 milestone"
+        default: return "Tier 2: $5,000 preservation milestone"
         }
     }
 }
@@ -86,7 +86,9 @@ public struct PortfolioRiskMeters: Codable, Sendable, Equatable {
     }
 
     public var lossCapBreached: Bool { dailyLossCapUSD > 0 && dailyDrawdownUSD >= dailyLossCapUSD }
-    public var tradesExhausted: Bool { dailyTradesCount >= dailyTradesLimit }
+    public var tradesExhausted: Bool { !(dailyTradesLimit <= 0 || dailyTradesLimit >= 10) && dailyTradesCount >= dailyTradesLimit }
+    public var noDailyTradeCap: Bool { dailyTradesLimit <= 0 || dailyTradesLimit >= 10 }
+    public var tradesBadgeText: String { noDailyTradeCap ? "\(dailyTradesCount) trade\(dailyTradesCount == 1 ? "" : "s") today · No daily cap" : "Trades \(dailyTradesCount)/\(dailyTradesLimit)" }
 }
 
 public struct PortfolioTrade: Codable, Sendable, Identifiable, Equatable {
@@ -201,6 +203,8 @@ public struct PortfolioHub: Codable, Sendable, Equatable {
     public var predictionScorecard: [PredictionScoreItem]
     /// Open positions (equity, single-leg and multi-leg options). Empty for older servers.
     public var openPositions: [PortfolioOpenPosition] = []
+    /// Spot quotes for every open-position underlying (including tickers outside the watchlist, e.g. SOXL), keyed by uppercase symbol.
+    public var underlyingQuotes: [String: Double] = [:]
 
     public init(synced: Bool, account: PortfolioAccount? = nil, risk: PortfolioRiskMeters? = nil, trades: [PortfolioTrade] = [],
                 strategies: [PortfolioStrategy] = [], realVsShadow: RealVsShadowComparison? = nil,

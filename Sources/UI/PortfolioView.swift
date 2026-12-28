@@ -152,7 +152,7 @@ struct PortfolioView: View {
                     label: "Daily Risk Left",
                     value: riskRemaining.map(Self.usd) ?? "—",
                     sub: risk.map { r in
-                        r.lossCapBreached ? "LOSS CAP HIT" : "Trades \(r.dailyTradesCount)/\(r.dailyTradesLimit)"
+                        r.lossCapBreached ? "LOSS CAP HIT" : r.tradesBadgeText
                     } ?? "Syncing limits",
                     color: riskColor
                 )
@@ -281,7 +281,7 @@ struct PortfolioView: View {
                     case .flatWindow, .marketClosed: Badge(text: flat ? "Flat by 3:20 PM ET ✓" : "Not flat after 3:20 PM ET", color: flat ? Alena.green : Alena.red, filled: !flat)
                     }
                     if let r = hub.risk {
-                        Badge(text: "Trades \(r.dailyTradesCount)/\(r.dailyTradesLimit)", color: r.tradesExhausted ? Alena.amber : Alena.cyan)
+                        Badge(text: r.tradesBadgeText, color: r.tradesExhausted ? Alena.amber : Alena.cyan)
                         Badge(text: r.lossCapBreached ? "Loss cap hit" : "Loss cap OK", color: r.lossCapBreached ? Alena.red : Alena.green)
                     }
                 }
@@ -290,7 +290,7 @@ struct PortfolioView: View {
                 meter("Daily loss-cap headroom (\(Self.pct(r.dailyLossCapPct)))",
                       "\(Self.usd(max(0, r.dailyLossCapUSD - r.dailyDrawdownUSD))) left", 1 - r.dailyLossUsedPct / 100,
                       r.lossCapBreached ? Alena.red : (r.dailyLossUsedPct >= 75 ? Alena.amber : Alena.green))
-                meter("Trade-count headroom", "\(max(0, r.dailyTradesLimit - r.dailyTradesCount)) left",
+                meter(r.noDailyTradeCap ? "Trades today" : "Trade-count headroom", r.noDailyTradeCap ? "\(r.dailyTradesCount) · No daily cap" : "\(max(0, r.dailyTradesLimit - r.dailyTradesCount)) left",
                       r.dailyTradesLimit > 0 ? 1 - Double(r.dailyTradesCount) / Double(r.dailyTradesLimit) : 0,
                       r.tradesExhausted ? Alena.red : Alena.cyan)
                 let l = r.preservationLadder
@@ -374,11 +374,13 @@ struct PortfolioView: View {
                 SectionTitle(text: "Risk & preservation")
                 InfoPopoverButton(topicID: "risk_preservation_ladder")
             }
-            MetricRow(label: "Max risk / trade", value: "\(Self.pct(r.maxRiskPerTradePct)) · \(Self.usd(r.maxRiskPerTradeUSD))")
+            MetricRow(label: "Buying power", value: store.portfolio.account.map { Self.usd($0.buyingPower) } ?? "—")
+            Text("No per-trade cap · full buying power across multiple positions").font(.caption2).foregroundStyle(Alena.textDim)
+                .fixedSize(horizontal: false, vertical: true)
             meter("Daily loss cap \(Self.pct(r.dailyLossCapPct))",
                   "\(Self.usd(r.dailyDrawdownUSD)) / \(Self.usd(r.dailyLossCapUSD))", r.dailyLossUsedPct / 100,
                   r.lossCapBreached ? Alena.red : (r.dailyLossUsedPct >= 75 ? Alena.amber : Alena.green))
-            meter("Daily trades", "\(r.dailyTradesCount)/\(r.dailyTradesLimit)",
+            meter("Trades today", r.noDailyTradeCap ? "\(r.dailyTradesCount) · No daily cap" : "\(r.dailyTradesCount)/\(r.dailyTradesLimit)",
                   r.dailyTradesLimit > 0 ? Double(r.dailyTradesCount) / Double(r.dailyTradesLimit) : 1,
                   r.tradesExhausted ? Alena.red : Alena.cyan)
             Rectangle().fill(Alena.hairline).frame(height: 1)
@@ -387,7 +389,7 @@ struct PortfolioView: View {
                 Spacer(minLength: 8)
                 Badge(text: l.tierName, color: l.tier == 0 ? Alena.amber : Alena.green)
             }
-            Text("\(Self.usd(l.currentEquity)) → $1,000 [10% risk] → $5,000 [2-5% preservation]")
+            Text("\(Self.usd(l.currentEquity)) → $1,000 milestone → $5,000 preservation milestone")
                 .font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
                 .fixedSize(horizontal: false, vertical: true)
             meter("To $1,000", Self.pct(l.progressTo1000Pct), l.progressTo1000Pct / 100, Alena.cyan)

@@ -1,10 +1,11 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Daily guardrail bar (24% loss cap, trade slots, dynamic max risk) + preservation ladder track
-/// ($0 -> now -> $1,000 10% tier -> $5,000 2-5% preservation). Shows only real synced numbers.
+/// Daily guardrail bar (25% daily equity loss cap, trades today, buying power) + preservation ladder track
+/// ($0 -> now -> $1,000 milestone -> $5,000 preservation milestone). Shows only real synced numbers.
 struct RiskPreservationLadderView: View {
     @EnvironmentObject private var layout: LayoutCoordinator
+    @EnvironmentObject private var store: MissionControlStore
     let state: PreservationLadderState
 
     var body: some View {
@@ -37,6 +38,7 @@ struct RiskPreservationLadderView: View {
             .accessibilityIdentifier("alena.portfolio.ladder.rules")
         }
         .monospacedDigit()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .alenaCard(tint: s.lossCapBreached ? Alena.red : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.ladder")
@@ -69,21 +71,37 @@ struct RiskPreservationLadderView: View {
             HStack(spacing: 6) {
                 Text("Trades").font(.subheadline).foregroundStyle(Alena.textMuted)
                 InfoPopoverButton(topicID: "trade_limit")
-                ForEach(0..<s.dailyTradesLimit, id: \.self) { i in
-                    let used = i < s.dailyTradesCount
-                    Capsule().fill(used ? (s.tradesExhausted ? Alena.red : Alena.cyan) : Color.clear)
-                        .overlay(Capsule().stroke(used ? Color.clear : Alena.textDim, lineWidth: 1))
-                        .frame(width: 26, height: 12)
+                if s.noDailyTradeCap {
+                    // Compact single-line badge: never one pill per trade (limit 20 blew the card past the screen edges).
+                    Spacer(minLength: 4)
+                    Text(s.tradesBadgeText)
+                        .font(.system(.caption, design: .monospaced).weight(.bold).monospacedDigit())
+                        .foregroundStyle(Alena.cyan)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(Alena.cyan.opacity(0.14)))
+                        .accessibilityIdentifier("alena.portfolio.ladder.trades.badge")
+                } else {
+                    // Small caps (< 10) keep pills, capped at 9 and allowed to wrap.
+                    ForEach(0..<min(9, max(0, s.dailyTradesLimit)), id: \.self) { i in
+                        let used = i < s.dailyTradesCount
+                        Capsule().fill(used ? (s.tradesExhausted ? Alena.red : Alena.cyan) : Color.clear)
+                            .overlay(Capsule().stroke(used ? Color.clear : Alena.textDim, lineWidth: 1))
+                            .frame(width: 18, height: 10)
+                    }
+                    Spacer(minLength: 4)
+                    Text("\(s.dailyTradesCount)/\(s.dailyTradesLimit)").font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit())
+                        .foregroundStyle(s.tradesExhausted ? Alena.red : Alena.text)
                 }
-                Spacer(minLength: 4)
-                Text("\(s.dailyTradesCount)/\(s.dailyTradesLimit)").font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit())
-                    .foregroundStyle(s.tradesExhausted ? Alena.red : Alena.text)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain).accessibilityIdentifier("alena.portfolio.ladder.trades")
             HStack {
-                MetricRow(label: "Max risk / trade", value: "\(PortfolioView.pct(s.maxRiskPct)) · \(PortfolioView.usd(s.maxRiskUSD))", color: Alena.cyan)
+                MetricRow(label: "Buying power", value: store.portfolio.account.map { PortfolioView.usd($0.buyingPower) } ?? "—", color: Alena.cyan)
                 InfoPopoverButton(topicID: "risk_per_trade")
             }
+            Text("No per-trade cap · \(store.portfolio.account?.openPositionsCount ?? 0) open position\((store.portfolio.account?.openPositionsCount ?? 0) == 1 ? "" : "s")")
+                .font(.caption2).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
         }
 
     }
@@ -128,7 +146,7 @@ struct RiskPreservationLadderView: View {
                 MetricRow(label: "To \(PortfolioView.usd(n))", value: "\(PortfolioView.usd(d)) away", color: Alena.amber)
                 Meter(value: s.progressToNext, color: Alena.cyan)
             } else {
-                Text("Preservation mode reached: protect the base, 2-5% risk.").font(.caption).foregroundStyle(Alena.green)
+                Text("Preservation milestone reached: protect the base.").font(.caption).foregroundStyle(Alena.green)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

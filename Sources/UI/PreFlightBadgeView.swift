@@ -57,6 +57,6 @@ extension PreFlightReport {
         let risk = abs(p.entry - p.stop) * p.quantity * (p.isOption ? 100 : 1)
         return PreFlightEngine.evaluate(PreFlightInput(riskUsd: risk, accountEquity: equity, dayPnlUsd: -(hub.risk?.dailyDrawdownUSD ?? 0),
                                                        now: now, spreadPct: nil, dayTradesUsed: hub.risk?.dailyTradesCount ?? 0,
-                                                       buyingPower: bp, costUsd: 0))
+                                                       buyingPower: bp, costUsd: 0, dteDays: p.dte.map(Double.init) ?? (p.isOption ? 0 : nil)))
     }
 }

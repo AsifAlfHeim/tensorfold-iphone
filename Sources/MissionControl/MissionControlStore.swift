@@ -111,8 +111,47 @@ public final class MissionControlStore: ObservableObject {
     /// Preservation ladder from the live hub; nil until the MCP syncs.
     public var preservationLadder: PreservationLadderState? { PreservationLadderState.from(hub: portfolio) }
     /// Live price for a symbol from the market feed (nil when not reporting).
+    /// Test hook: inject a decoded portfolio hub.
+    public func applyPortfolioForTesting(_ hub: PortfolioHub) { portfolio = hub }
+
     public func livePrice(_ symbol: String) -> Double? {
-        snapshot.indicators.first { $0.symbol.uppercased() == symbol.uppercased() }?.price
+        let sym = symbol.uppercased()
+        if let px = snapshot.indicators.first(where: { $0.symbol.uppercased() == sym })?.price, px > 0 { return px }
+        // Open-position underlyings outside the watchlist (e.g. SOXL): server underlying_quotes / underlying_price, then ticker detail.
+        if let px = portfolio.underlyingQuotes[sym], px > 0 { return px }
+        for p in snapshot.positions where p.options.isOption {
+            let u = (p.options.underlying ?? p.symbol).uppercased()
+            if u == sym, let px = p.options.underlyingPrice, px > 0 { return px }
+        }
+        for p in portfolio.openPositions where p.details.isOption {
+            let u = (p.details.underlying ?? p.symbol).uppercased()
+            if u == sym, let px = p.details.underlyingPrice, px > 0 { return px }
+        }
+        if let d = tickerDetails[sym] {
+            if let px = d.snapshot?.price, px > 0 { return px }
+        }
+        return nil
+    }
+
+    /// Underlyings of every open option position (positions + portfolio), so quotes are fetched even when not on the watchlist.
+    public var openPositionUnderlyings: [String] {
+        var out: [String] = []
+        for p in snapshot.positions where p.options.isOption {
+            let u = (p.options.underlying ?? p.symbol).uppercased()
+            if !u.isEmpty, !out.contains(u) { out.append(u) }
+        }
+        for p in portfolio.openPositions where p.details.isOption {
+            let u = (p.details.underlying ?? p.symbol).uppercased()
+            if !u.isEmpty, !out.contains(u) { out.append(u) }
+        }
+        return out
+    }
+
+    /// Fetches /api/ticker/<SYM> (live Yahoo fallback server-side) for open-position underlyings that still have no spot price.
+    public func refreshOpenPositionQuotes() async {
+        for sym in openPositionUnderlyings where livePrice(sym) == nil {
+            _ = await loadTickerDetail(symbol: sym)
+        }
     }
 
     public static func barsKey(_ symbol: String, _ range: ChartRange) -> String { "\(symbol.uppercased())|\(range.rawValue)" }
@@ -272,6 +311,7 @@ public final class MissionControlStore: ObservableObject {
             await refreshRound5()
             await refreshRound8()
             await refreshRound9()
+            await refreshOpenPositionQuotes()
         } catch {
             // Pull-to-refresh cancels its task when the gesture ends; that is not an error. Keep data, no banner.
             if isCancellationError(error) || Task.isCancelled { return }

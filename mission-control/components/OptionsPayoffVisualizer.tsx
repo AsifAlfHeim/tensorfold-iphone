@@ -20,7 +20,7 @@ type Model = { key: string; title: string; underlying: string; legs: PayoffLeg[]
 const legIv = (legs: PayoffLeg[]) => legs.find((l) => l.iv)?.iv ?? null;
 
 /** OptionStrat / thinkorswim-style payoff visualizer with T+0 curve, heatmap and What-If preview mode. */
-export function OptionsPayoffVisualizer({ initialEquity, initialPositions = [], initialOpenPositions = [], initialMarket = [], symbol }: { initialEquity?:number|null; initialPositions?: Row[]; initialOpenPositions?: Row[]; initialMarket?: Row[]; symbol?: string }) {
+export function OptionsPayoffVisualizer({ initialEquity, initialBuyingPower, initialPositions = [], initialOpenPositions = [], initialMarket = [], symbol }: { initialEquity?:number|null; initialBuyingPower?:number|null; initialPositions?: Row[]; initialOpenPositions?: Row[]; initialMarket?: Row[]; symbol?: string }) {
   const [positions, setPositions] = useState(initialPositions);
   const [openPositions, setOpenPositions] = useState(initialOpenPositions);
   const [market, setMarket] = useState(initialMarket);
@@ -28,7 +28,9 @@ export function OptionsPayoffVisualizer({ initialEquity, initialPositions = [], 
   const [now, setNow] = useState<Date | null>(null);
   const [selected,setSelected]=useState<string|null>(null);
   const [equity,setEquity]=useState(initialEquity);
+  const [buyingPower,setBuyingPower]=useState<number|null|undefined>(initialBuyingPower);
   const [elapsed,setElapsed]=useState(0);
+  const [uq, setUq] = useState<Record<string, Row>>({});
   const [shift,setShift]=useState(0);
   const [mode, setMode] = useState<"usd" | "pct">("usd");
   const [hover, setHover] = useState<number | null>(null);
@@ -51,9 +53,10 @@ export function OptionsPayoffVisualizer({ initialEquity, initialPositions = [], 
         const [p, pf, m] = await Promise.all(["/api/positions", "/api/portfolio", "/api/market"].map((u) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(()=>null)));
         setDelayed(!p||!pf||!m);
         if (p?.positions) setPositions(p.positions);
-        if(pf)setEquity(pf.account?.total_equity??null);
+        if(pf){setEquity(pf.account?.total_equity??null);setBuyingPower(pf.account?.buying_power??null);}
         if (Array.isArray(pf?.open_positions)) setOpenPositions(pf.open_positions);
         if (m?.snapshots) setMarket(m.snapshots);
+        if (p?.underlying_quotes || pf?.underlying_quotes) setUq((prev) => ({ ...prev, ...(p?.underlying_quotes ?? {}), ...(pf?.underlying_quotes ?? {}) }));
       } catch { /* keep last good data */ }
     };
     if(initialEquity==null)void load();
@@ -61,7 +64,13 @@ export function OptionsPayoffVisualizer({ initialEquity, initialPositions = [], 
     return () => { clearInterval(tick); clearInterval(poll); };
   }, []);
 
-  const px = useMemo(() => new Map(market.map((m) => [String(m.symbol).toUpperCase(), !(Number(m.price)>0) ? null : Number(m.price)])), [market]);
+  const px = useMemo(() => {
+    const m = new Map<string, number | null>(market.map((m) => [String(m.symbol).toUpperCase(), !(Number(m.price)>0) ? null : Number(m.price)]));
+    // Open-position underlyings outside the watchlist (e.g. SOXL) come from server underlying_quotes / underlying_price.
+    for (const [sym, q] of Object.entries(uq)) { const k = sym.toUpperCase(), v = Number((q as Row)?.price); if (v > 0 && !(Number(m.get(k)) > 0)) m.set(k, v); }
+    for (const row of [...positions, ...openPositions] as Row[]) { const k = underlyingOf(row), v = Number(row?.underlying_price); if (k && v > 0 && !(Number(m.get(k)) > 0)) m.set(k, v); }
+    return m;
+  }, [market, uq, positions, openPositions]);
   const vix = px.get("VIX") ?? null;
   const live = useMemo(() => activeUiOptions(positions, openPositions).map((p, i): Model => {
     const legs = completeLegs(p);
@@ -101,7 +110,9 @@ export function OptionsPayoffVisualizer({ initialEquity, initialPositions = [], 
   const scenario=model?.legs.map(l=>({...l,iv:l.iv?Math.max(.011,l.iv+shift/100):null}))??[];
   const a = useMemo(() => ready && model ? analyzeStrategy(scenario, { spot, now:valuationDate,dte: days, iv, net: model.net, netType: model.netType, steps: 160,equity }):null, [ready,model, spot, iv,days,valuationDate,scenario,equity]);
   const heat = useMemo(() => ready && model ? timeDecayHeatmap(scenario, { spot, now:valuationDate,dte: days, iv, net: model.net, netType: model.netType, rows: 9 }):null, [ready,model, spot, iv,days,valuationDate,scenario,equity]);
-  const breach=!!a?.valid&&(a.maxLoss===null||(limit!=null&&Math.abs(a.maxLoss)>limit));
+  // Dec 28: no per-trade cap; flag only a defined max loss larger than available buying power.
+  const bp=buyingPower??null;
+  const breach=!!a?.valid&&a.maxLoss!=null&&bp!=null&&Math.abs(a.maxLoss)>bp;
   const cd = now ? flatCloseoutCountdown(now) : null;
 
   const geo = useMemo(() => {
@@ -132,8 +143,8 @@ export function OptionsPayoffVisualizer({ initialEquity, initialPositions = [], 
     <section className="card" id="payoff"><h2>Options Payoff · Expiration &amp; T+0 <InfoPopover topicId="risk"/></h2>
       {delayed&&<div className="amber">Refresh delayed · model may use an older quote</div>}
       {model&&<div className="small">{model.title}<InfoPopover topicId={strategyTopic(model.title)}/></div>}
-      {breach&&<div role="alert" className="risk-alert">Risk Guardrail · {a?.maxLoss==null?"Unlimited loss":usd(Math.abs(a.maxLoss))+" max loss"} exceeds {limitPct}% of equity {limit!=null?"("+usd(limit)+")":""}. Reduce size or skip. <InfoPopover topicId="risk"/></div>}
-      {limit==null&&<small className="amber">Equity unavailable · risk limit not verified</small>}
+      {breach&&<div role="alert" className="risk-alert">Buying Power · {usd(Math.abs(a!.maxLoss!))} max loss exceeds {usd(bp!)} available buying power. Reduce size or skip. <InfoPopover topicId="risk"/></div>}
+      {bp==null&&<small className="dim">No per-trade cap · full buying power allowed</small>}
       {previewing&&<small className="dim">Illustrative premiums · {px.get(preset.underlying)?"market":"synthetic"} spot {usd(spot)}</small>}
       <div className="row" style={{ flexWrap: "wrap" }}>
         <div className="chips">

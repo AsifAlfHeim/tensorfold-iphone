@@ -225,13 +225,13 @@ describe("preflight", () => {
     expect(r.status).toBe("pass"); expect(r.passed).toBe(5);
   });
   it("fails each guardrail with reasons", () => {
-    const r = preflight({ max_loss: 900, bid: 1, ask: 1.5 }, { ...acct, day_realized_pnl: -350, daily_trades_count: 2 }, et(15, 25));
+    const r = preflight({ max_loss: 900, bid: 1, ask: 1.5, dte: 0 }, { ...acct, day_realized_pnl: -350, daily_trades_count: 2 }, et(15, 25));
     const by = Object.fromEntries(r.checks.map((c) => [c.id, c.status]));
     expect(by).toEqual({ risk: "fail", daily_loss: "fail", session: "fail", liquidity: "fail", pdt: "fail" });
     expect(r.status).toBe("fail"); for (const c of r.checks) expect(c.reason.length).toBeGreaterThan(3);
   });
   it("warns on missing data and near closeout", () => {
-    const r = preflight({}, null, et(15, 10));
+    const r = preflight({ dte: 0 }, null, et(15, 10));
     expect(r.status).toBe("warn"); expect(r.checks.find((c) => c.id === "session")!.reason).toMatch(/10m/);
     expect(preflight({}, acct, new Date("2026-12-27T15:00:00Z")).checks.find((c) => c.id === "session")!.status).toBe("warn");
   });

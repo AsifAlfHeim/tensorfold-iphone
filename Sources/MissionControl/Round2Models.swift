@@ -12,19 +12,20 @@ public struct LadderMilestone: Sendable, Equatable, Identifiable {
 }
 
 public struct PreservationLadderState: Sendable, Equatable {
-    public static let dailyLossCapPct = 24.0
+    /// Dec 28 standing rule: strict 25% daily equity loss cap (realized + unrealized vs day-start equity).
+    public static let dailyLossCapPct = 25.0
     public static let defaultTradesLimit = 2
 
     public enum Tier: Int, Sendable, CaseIterable {
         case growth = 0, tenPercent = 1, preservation = 2
         public var name: String {
-            switch self { case .growth: return "Growth · 25% risk"; case .tenPercent: return "$1K Tier · 10% risk"; case .preservation: return "$5K Preservation · 2-5%" }
+            switch self { case .growth: return "Growth"; case .tenPercent: return "$1K Milestone"; case .preservation: return "$5K Preservation Milestone" }
         }
         public var rule: String {
             switch self {
-            case .growth: return "Under $1,000: max 25% of equity per trade."
-            case .tenPercent: return "$1,000-$4,999.99: max 10% of equity per trade."
-            case .preservation: return "$5,000+: preservation mode, 2-5% of equity per trade."
+            case .growth: return "Under $1,000: growth phase; 25% daily equity loss cap."
+            case .tenPercent: return "$1,000-$4,999.99: $1K milestone reached; 25% daily equity loss cap."
+            case .preservation: return "$5,000+: preservation milestone; 25% daily equity loss cap."
             }
         }
     }
@@ -45,14 +46,20 @@ public struct PreservationLadderState: Sendable, Equatable {
     public var progressToNext: Double
     public var milestones: [LadderMilestone]
 
+    /// Dec 28: no daily trade-count cap (limit raised to 20, or 0 = unlimited).
+    public var noDailyTradeCap: Bool { dailyTradesLimit <= 0 || dailyTradesLimit >= 10 }
+    public var tradesBadgeText: String {
+        noDailyTradeCap ? "\(dailyTradesCount) trade\(dailyTradesCount == 1 ? "" : "s") today · No daily cap" : "\(dailyTradesCount)/\(dailyTradesLimit) trades"
+    }
     public var lossCapBreached: Bool { dailyLossCapUSD > 0 && dailyLossUsedUSD >= dailyLossCapUSD }
     public var tradesRemaining: Int { max(0, dailyTradesLimit - dailyTradesCount) }
-    public var tradesExhausted: Bool { dailyTradesCount >= dailyTradesLimit }
+    public var tradesExhausted: Bool { !noDailyTradeCap && dailyTradesCount >= dailyTradesLimit }
     public var lossCapRemainingUSD: Double { max(0, dailyLossCapUSD - dailyLossUsedUSD) }
     public var rules: [String] {
-        ["Daily loss cap: \(Int(Self.dailyLossCapPct))% of start-of-day equity, then stop.",
-         "Max \(dailyTradesLimit) trades per day.",
-         "Flat by 3:20 PM ET.",
+        ["Daily loss cap: \(Int(Self.dailyLossCapPct))% of day-start equity (realized + unrealized), then stop.",
+         noDailyTradeCap ? "No daily trade-count cap · \(dailyTradesCount) trade\(dailyTradesCount == 1 ? "" : "s") today." : "Max \(dailyTradesLimit) trades per day.",
+         "No per-trade cap: full buying power across multiple positions, hedging and cost-basis averaging allowed.",
+         "0DTE flat by 3:20 PM ET (non-0DTE swings may hold past close).",
          tier.rule]
     }
 
@@ -81,13 +88,13 @@ public struct PreservationLadderState: Sendable, Equatable {
         let prog = next.map { n in min(1, max(0, (eq - prevBase) / (n - prevBase))) } ?? 1
         let ms = [
             LadderMilestone(label: "$0", value: 0, riskLabel: "Start", reached: true, isCurrent: false),
-            LadderMilestone(label: "Now", value: eq, riskLabel: "\(Fmt.number(pct, digits: pct == pct.rounded() ? 0 : 1))% risk", reached: true, isCurrent: true),
-            LadderMilestone(label: "$1,000", value: 1000, riskLabel: "10% tier", reached: eq >= 1000, isCurrent: false),
-            LadderMilestone(label: "$5,000", value: 5000, riskLabel: "2-5% preservation", reached: eq >= 5000, isCurrent: false),
+            LadderMilestone(label: "Now", value: eq, riskLabel: tier.name, reached: true, isCurrent: true),
+            LadderMilestone(label: "$1,000", value: 1000, riskLabel: "$1K milestone", reached: eq >= 1000, isCurrent: false),
+            LadderMilestone(label: "$5,000", value: 5000, riskLabel: "$5K milestone", reached: eq >= 5000, isCurrent: false),
         ].sorted { $0.value < $1.value }
         return PreservationLadderState(equity: eq, tier: tier, maxRiskPct: pct, maxRiskUSD: eq * pct / 100, dailyLossCapUSD: cap,
                                        dailyLossUsedUSD: used, dailyLossUsedFraction: cap > 0 ? min(1, used / cap) : 0,
-                                       dailyTradesCount: max(0, tradesCount), dailyTradesLimit: max(1, tradesLimit),
+                                       dailyTradesCount: max(0, tradesCount), dailyTradesLimit: max(0, tradesLimit),
                                        nextMilestone: next, distanceToNext: next.map { max(0, $0 - eq) }, progressToNext: prog, milestones: ms)
     }
 
@@ -95,9 +102,14 @@ public struct PreservationLadderState: Sendable, Equatable {
     public static func from(hub: PortfolioHub) -> PreservationLadderState? {
         guard hub.isLive, let a = hub.account else { return nil }
         let loss = hub.risk?.dailyDrawdownUSD ?? max(0, -a.dayPnL)
+        // Day-start equity = current equity with today's P&L backed out, so the cap does not shrink as losses grow.
+        let dayPnL = a.dayPnL
+        let dayStart = max(0, a.totalEquity - dayPnL)
+        let serverCap = hub.risk?.dailyLossCapUSD
         return compute(equity: a.totalEquity, dailyLossUSD: loss,
                        tradesCount: hub.risk?.dailyTradesCount ?? a.dailyTradesCount,
-                       tradesLimit: hub.risk?.dailyTradesLimit ?? a.dailyTradesLimit)
+                       tradesLimit: hub.risk?.dailyTradesLimit ?? a.dailyTradesLimit,
+                       lossCapUSD: (serverCap ?? 0) > 0 ? serverCap : dayStart * Self.dailyLossCapPct / 100)
     }
 }
 

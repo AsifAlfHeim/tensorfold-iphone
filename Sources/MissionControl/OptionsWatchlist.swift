@@ -139,6 +139,8 @@ public struct OptionDetails: Codable, Sendable, Equatable {
     public var scaledOut: Bool?
     public var initialCostRecovered: Bool?
     public var contractsTrimmed: Int?
+    /// Spot price of the underlying returned by /api/positions or /api/portfolio (fresh snapshot, live Yahoo, or last close).
+    public var underlyingPrice: Double?
 
     public init(instrumentType: String? = nil, underlying: String? = nil, strategyName: String? = nil, legs: [OptionLeg] = [],
                 netDebitCredit: Double? = nil, netType: String? = nil, targetPrice: Double? = nil, stopLoss: Double? = nil,
@@ -163,6 +165,7 @@ public struct OptionDetails: Codable, Sendable, Equatable {
         scaledOut = c.flexBool("scaled_out", "scaledOut")
         initialCostRecovered = c.flexBool("initial_cost_recovered", "initialCostRecovered")
         contractsTrimmed = c.flexInt("contracts_trimmed", "contractsTrimmed")
+        underlyingPrice = c.flexDouble("underlying_price", "underlyingPrice")
     }
 
     func encode(into c: inout KeyedEncodingContainer<FlexKey>) throws {
@@ -178,6 +181,7 @@ public struct OptionDetails: Codable, Sendable, Equatable {
         try c.encodeIfPresent(scaledOut, forKey: FlexKey("scaled_out"))
         try c.encodeIfPresent(initialCostRecovered, forKey: FlexKey("initial_cost_recovered"))
         try c.encodeIfPresent(contractsTrimmed, forKey: FlexKey("contracts_trimmed"))
+        try c.encodeIfPresent(underlyingPrice, forKey: FlexKey("underlying_price"))
     }
 
     /// Option when flagged so, or whenever legs are present.

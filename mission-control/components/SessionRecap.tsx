@@ -13,9 +13,9 @@ export function SessionRecap({ pf, openCount }: { pf: Row; openCount: number }) 
     <section className="card" id="recap"><h2>Daily Session Recap &amp; Rule Adherence</h2>
       {k?.available===false?<div className="banner">Risk unavailable · incomplete or stale account snapshot</div>:!pf.synced || !k ? <div className="banner">Awaiting Brokerage Manager portfolio sync</div> : (<>
         <div className="grid">
-          <div><small className="dim">Flat by 3:20 PM ET <InfoPopover topicId="flat"/></small><b className={openCount ? "down" : "up"}>{openCount ? `${openCount} open` : "Flat"}</b></div>
-          <div><small className="dim">Trades today <InfoPopover topicId="slots"/></small><b className={k.daily_trades.exhausted ? "down" : ""}>{k.daily_trades.count}/{k.daily_trades.limit}</b></div>
-          <div><small className="dim">Max risk / trade ({k.max_risk_per_trade.pct}%) <InfoPopover topicId="risk"/></small><b>{usd(k.max_risk_per_trade.usd)}</b></div>
+          <div><small className="dim">0DTE flat by 3:20 PM ET <InfoPopover topicId="flat"/></small><b className={openCount ? "down" : "up"}>{openCount ? `${openCount} open` : "Flat"}</b></div>
+          <div><small className="dim">Trades today <InfoPopover topicId="slots"/></small><b className={!(k.daily_trades.limit <= 0 || k.daily_trades.limit >= 10) && k.daily_trades.exhausted ? "down" : ""}>{k.daily_trades.limit <= 0 || k.daily_trades.limit >= 10 ? `${k.daily_trades.count} · No daily cap` : `${k.daily_trades.count}/${k.daily_trades.limit}`}</b></div>
+          <div><small className="dim">Buying power <InfoPopover topicId="risk"/></small><b>{pf.account?.buying_power != null ? usd(pf.account.buying_power) : "—"}</b><small className="dim">No per-trade cap</small></div>
           <div><small className="dim">Loss-cap headroom ({k.daily_loss_cap.pct}%) <InfoPopover topicId="daily"/></small>
             <b className={k.daily_loss_cap.breached ? "down" : ""}>{usd(Math.max(0, k.daily_loss_cap.cap_usd - k.daily_loss_cap.drawdown_usd))}</b>
             <Meter pct={k.daily_loss_cap.used_pct} warn={k.daily_loss_cap.used_pct >= 85} /></div>

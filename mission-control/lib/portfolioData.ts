@@ -1,7 +1,7 @@
 import { sql } from "./db";
 import { leaderboardQuery } from "./queries";
 import { normalizeOpenPosition, normalizePositionRow } from "./options";
-import { withUnderlyingPrices } from "./underlyingPrice";
+import { withUnderlyingQuotes } from "./underlyingPrice";
 import { loadDecisions, normalizeTriggers } from "./decisions";
 import { buildPredictionScorecard, computeRiskMeters, type Account } from "./portfolio";
 
@@ -51,7 +51,9 @@ export async function loadPortfolio(opts: { decisions?: boolean } = {}) {
     invalid_positions.push({ index: i, symbol: raw?.symbol ? String(raw.symbol) : null, reason: v });
     return raw ? [{ ...normalizePositionRow(raw), data_error: v }] : [];
   });
-  const open_positions = await withUnderlyingPrices(parsed);
+  // Quote every open underlying, including position_monitors rows (e.g. SOXL) that are not in the portfolio snapshot's open_positions.
+  const monitors = (await db`SELECT symbol, underlying, instrument_type, status FROM position_monitors WHERE status = 'open'`.catch(() => [])) as Row[];
+  const { positions: open_positions, underlying_quotes } = await withUnderlyingQuotes(parsed, { extra: (monitors ?? []).map((r) => normalizePositionRow(r)) });
   const tradeRows: Row[] = (trades ?? []).map((t) => ({
     ...t, qty: f(t.qty), entry_price: f(t.entry_price), exit_price: f(t.exit_price), pnl: f(t.pnl),
     thought_process: parseThought(t.thought_process),
@@ -69,6 +71,7 @@ export async function loadPortfolio(opts: { decisions?: boolean } = {}) {
     account,
     risk: account ? computeRiskMeters(account) : null,
     open_positions,
+    underlying_quotes,
     invalid_positions,
     trades: tradeRows,
     strategies: (strategies ?? []).map((s) => ({ ...s, rating: f(s.rating), weight_pct: f(s.weight_pct) })),

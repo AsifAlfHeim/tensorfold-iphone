@@ -170,7 +170,7 @@ final class Round2Tests: XCTestCase {
     func testPreservationLadderTiers() {
         let a = PreservationLadderState.compute(equity: 742.18, dailyLossUSD: 60, tradesCount: 1)
         XCTAssertEqual(a.tier, .growth); XCTAssertEqual(a.maxRiskPct, 25); XCTAssertEqual(a.maxRiskUSD, 185.545, accuracy: 1e-9)
-        XCTAssertEqual(a.dailyLossCapUSD, 742.18 * 0.24, accuracy: 1e-9)
+        XCTAssertEqual(a.dailyLossCapUSD, 742.18 * 0.25, accuracy: 1e-9) // Dec 28: 25% daily equity loss cap
         XCTAssertEqual(a.nextMilestone, 1000); XCTAssertEqual(a.distanceToNext!, 257.82, accuracy: 1e-9)
         XCTAssertEqual(a.tradesRemaining, 1); XCTAssertFalse(a.lossCapBreached)
         XCTAssertEqual(a.milestones.map(\.label), ["$0", "Now", "$1,000", "$5,000"])

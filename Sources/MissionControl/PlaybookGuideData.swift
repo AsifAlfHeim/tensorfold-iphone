@@ -68,14 +68,14 @@ public enum PlaybookGuideData {
           "Parked on $254: crosses whipsaw in ranges and long premium decays while waiting.",
           "Shadow only. Promote after 30+ paper trades that stay profitable across range and trend days."),
         e("vwap_reclaim", .parkedStrategy, "VWAP Reclaim", "Enters when price recovers VWAP after losing it.",
-          "Parked on $254: not yet proven, and repeated retests burn the daily trade limit.",
+          "Parked on $254: not yet proven, and repeated retests can stack losses toward the 25% daily equity loss cap.",
           "Shadow only. Promote after 30+ paper trades with positive expectancy."),
         e("leveraged_etf_oco", .parkedStrategy, "Leveraged ETF OCO", "Buys 2x or 3x ETFs with a paired target and stop.",
           "Parked on $254: share size is tiny and leverage widens gaps through stops.",
           "Shadow only. Promote at larger equity with proven paper results and reliable bracket fills."),
         e("scalping", .parkedStrategy, "Multi-Trade Scalping", "Many small, quick trades.",
-          "Parked on $254: the 1–2 trade daily limit and bid-ask spreads erase the edge.",
-          "Shadow only. Promote when equity, trade limits and net-of-spread paper results support it."),
+          "Parked on $254: bid-ask spreads erase the edge of many small trades.",
+          "Shadow only. Promote when equity and net-of-spread paper results support it."),
         e("credit_spread_15_20", .parkedStrategy, "15–20Δ 0DTE Credit Spread", "Sells further out of the money for a higher win rate and smaller credit.",
           "Parked on $254: on a $1 width the loss is many times the credit and breaks the 25% limit.",
           "Shadow only. Promote when the max loss fits the risk limit at larger equity."),
@@ -85,14 +85,14 @@ public enum PlaybookGuideData {
     ]
 
     public static let guardrails: [PlaybookEntry] = [
-        e("risk_per_trade", .guardrail, "Risk per Trade", "The most one trade may lose.",
-          "25% or less now, 10% at $1,000+, 2–5% at $5,000+.", "Skip any trade whose max loss exceeds the current limit."),
-        e("daily_loss_cap", .guardrail, "Daily Loss Cap", "The most the account may lose in a day: 24%.",
+        e("risk_per_trade", .guardrail, "Position Sizing", "No per-trade cap: full buying power across multiple positions is allowed.",
+          "Available buying power, plus hedging and cost-basis averaging.", "Size within available buying power; the 25% daily equity loss cap is the hard stop."),
+        e("daily_loss_cap", .guardrail, "Daily Loss Cap", "The most the account may lose in a day: 25% of day-start equity, realized plus unrealized.",
           "Today's realized plus open loss.", "At the cap, stop opening trades for the day."),
-        e("trade_limit", .guardrail, "Daily Trade Limit", "Maximum of 1–2 trades a day.",
-          "How many entries are already used.", "Once used, no new entries."),
-        e("closeout", .guardrail, "Hard-Flat Closeout", "All stocks and options are closed by 3:20 PM ET.",
-          "Any position still open late in the day.", "Start exiting by 3:05 PM ET. Be flat at 3:20 PM ET."),
+        e("trade_limit", .guardrail, "Daily Trade Count", "No daily trade-count cap.",
+          "How many trades were placed today.", "Multiple positions, hedging and cost-basis averaging are allowed."),
+        e("closeout", .guardrail, "0DTE Closeout", "0DTE flat by 3:20 PM ET (non-0DTE swings may hold past close).",
+          "Any 0DTE position still open late in the day.", "Start exiting 0DTE by 3:05 PM ET. 0DTE flat by 3:20 PM ET."),
     ]
 
     public static let all: [PlaybookEntry] = indicators + activeStrategies + parkedStrategies + guardrails

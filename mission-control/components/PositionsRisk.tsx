@@ -16,13 +16,15 @@ import { HouseMoneyTracker, houseMoneyEligible } from "./HouseMoneyTracker";
 import { n, pct, pnlCls, usd, type Row } from "./format";
 
 /** Live Open Positions & Risk Bar, polling /api/positions + /api/portfolio + /api/market (session cookie auth). */
-export function PositionsRisk({ initialPositions, initialMarket, initialRisk, initialOpenPositions = [], lastClose={} }: { initialPositions: Row[]; initialMarket: Row[]; initialRisk: Row | null; initialOpenPositions?: Row[];lastClose?:Record<string,{price:number;ts:string}> }) {
+export function PositionsRisk({ initialPositions, initialMarket, initialRisk, initialOpenPositions = [], lastClose={}, initialUnderlyingQuotes = {}, initialAccount = null }: { initialPositions: Row[]; initialMarket: Row[]; initialRisk: Row | null; initialOpenPositions?: Row[];lastClose?:Record<string,{price:number;ts:string}>; initialUnderlyingQuotes?: Record<string,Row>; initialAccount?: Row | null }) {
   const [positions, setPositions] = useState(initialPositions);
   const [market, setMarket] = useState(initialMarket);
   const [risk, setRisk] = useState(initialRisk);
   const [openPositions, setOpenPositions] = useState(initialOpenPositions);
   const [delayed,setDelayed]=useState(false);
-  const [account,setAccount]=useState<Row|null>(null);
+  const [account,setAccount]=useState<Row|null>(initialAccount);
+  // Spot quotes for open-position underlyings outside the watchlist (e.g. SOXL), returned by /api/positions and /api/portfolio.
+  const [uq,setUq]=useState<Record<string,Row>>(initialUnderlyingQuotes);
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
@@ -36,12 +38,21 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
         if (pf?.account) setAccount(pf.account);
         if (Array.isArray(pf?.open_positions)) setOpenPositions(pf.open_positions);
         if (m?.snapshots) setMarket(m.snapshots);
+        if (p?.underlying_quotes || pf?.underlying_quotes) setUq((prev) => ({ ...prev, ...(p?.underlying_quotes ?? {}), ...(pf?.underlying_quotes ?? {}) }));
       } catch { /* keep last good data */ }
     };
+    void load();
     const poll = setInterval(load, 15000);
     return () => { clearInterval(tick); clearInterval(poll); };
   }, []);
-  const px = new Map(market.map((m) => [String(m.symbol).toUpperCase(), Number(m.price)>0?Number(m.price):null]));
+  const px = new Map<string, number | null>(market.map((m) => [String(m.symbol).toUpperCase(), Number(m.price)>0?Number(m.price):null]));
+  // Server-fetched underlying quotes fill any open-position ticker the market feed does not carry; per-row underlying_price is the last resort.
+  for (const [sym, q] of Object.entries(uq)) { const k = sym.toUpperCase(), v = Number(q?.price); if (v > 0 && !(Number(px.get(k)) > 0)) px.set(k, v); }
+  for (const row of [...positions, ...openPositions] as Row[]) {
+    const k = underlyingOf(row), v = Number(row?.underlying_price);
+    if (k && v > 0 && !(Number(px.get(k)) > 0)) px.set(k, v);
+  }
+  const uqSource = (u: string) => (uq[u]?.source as string | undefined) ?? ([...positions, ...openPositions] as Row[]).find((r) => underlyingOf(r) === u)?.underlying_price_source ?? null;
   const cd = now ? flatCloseoutCountdown(now) : null;
   const equities:Row[] = mergePositions(positions,openPositions).filter((p) => !isOptionPosition(p));
   const options = activeOptionStrategies(positions, openPositions);
@@ -50,9 +61,9 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
       {delayed&&<div className="amber" role="status">Refresh delayed · showing last available positions and quotes</div>}
       <div className={`countdown ${cd?.flat ? "flatten" : ""}`}>{cd ? cd.label : "3:20 PM ET"} <InfoPopover topicId="flat"/></div>
       {risk?.available===false ? <div className="banner">Risk unavailable · refresh the account snapshot</div> : risk && (<div className="grid">
-        <div><small className="dim">Max risk / trade ({risk.max_risk_per_trade.pct}%) <InfoPopover topicId="risk"/></small><b>{usd(risk.max_risk_per_trade.usd)}</b></div>
+        <div><small className="dim">Buying power <InfoPopover topicId="risk"/></small><b>{account?.buying_power != null ? usd(account.buying_power) : "—"}</b><small className="dim">No per-trade cap</small></div>
         <div><small className="dim">Daily loss cap used <InfoPopover topicId="daily"/></small><b className={risk.daily_loss_cap.breached ? "down" : ""}>{usd(risk.daily_loss_cap.drawdown_usd)} / {usd(risk.daily_loss_cap.cap_usd)}</b></div>
-        <div><small className="dim">Trades today <InfoPopover topicId="slots"/></small><b className={risk.daily_trades.exhausted ? "down" : ""}>{risk.daily_trades.count}/{risk.daily_trades.limit}</b></div>
+        <div><small className="dim">Trades today <InfoPopover topicId="slots"/></small><b className={!(risk.daily_trades.limit <= 0 || risk.daily_trades.limit >= 10) && risk.daily_trades.exhausted ? "down" : ""}>{risk.daily_trades.limit <= 0 || risk.daily_trades.limit >= 10 ? `${risk.daily_trades.count} · No daily cap` : `${risk.daily_trades.count}/${risk.daily_trades.limit}`}</b></div>
       </div>)}
       {!equities.length && !options.length ? <div className="banner">No open positions. Flat.</div> : (
         <div className="pos">{equities.map((p) => {
@@ -76,14 +87,15 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
           const legs = completeLegs(p); const u = underlyingOf(p);
           const snapshot=market.find(m=>String(m.symbol).toUpperCase()===u);
           const loss=legs.length?analyzeStrategy(legs,{spot:px.get(u)??lastClose[u]?.price,net:p.net_debit_credit,netType:p.net_type,dte:p.dte,steps:8}):null;
-          const over=!!loss?.valid && (loss.maxLoss===null || (risk?.available!==false&&risk?.max_risk_per_trade&&Math.abs(loss.maxLoss)>risk.max_risk_per_trade.usd));
+          const over=!!loss?.valid && loss.maxLoss!==null && account?.buying_power!=null && Math.abs(loss.maxLoss)>Number(account.buying_power);
           return (<div className="pc" key={`gk:${p.symbol}:${i}`}><div className="row"><b className="sym">{formatLabel(p.strategy_name ?? p.symbol)}<InfoPopover topicId={strategyTopic(p.strategy_name)}/></b><span className="chip">{u}</span></div>
             <PreFlightBadge item={{...p,max_loss:loss?.valid&&loss.maxLoss!=null?Math.abs(loss.maxLoss):p.max_loss,instrument_type:p.instrument_type??"option"}} account={account} />
             {(()=>{const spot=px.get(u)??lastClose[u]?.price??null;const g=spot&&legs.length?computePositionGreeks(legs,spot,legs.find((l)=>l.iv)?.iv??(Number(p.iv)>.01?Number(p.iv):defaultIv(px.get("VIX")))):null;
               return <WhatIfSlider input={{spot,delta:g?.delta??null,gamma:g?.gamma??null,multiplier:1,qty:1,cost:p.net_debit_credit!=null?Math.abs(Number(p.net_debit_credit))*100*Math.abs(Number(p.qty??1)):null,marketValue:p.market_value!=null?Number(p.market_value):null,equity:account?.total_equity??null}}/>})()}
-            {loss?.valid&&<small className={over?"down":"dim"}>Max loss {loss.maxLoss==null?"Unlimited":usd(Math.abs(loss.maxLoss))}{over?" · Risk Guardrail exceeded":""}<InfoPopover topicId="risk"/></small>}
+            {loss?.valid&&<small className={over?"down":"dim"}>Max loss {loss.maxLoss==null?"Unlimited":usd(Math.abs(loss.maxLoss))}{over?" · Exceeds buying power":""}<InfoPopover topicId="risk"/></small>}
             {!legs.length&&<small className="amber">{p.expired?"Contract expired":legIssues(p).join(" · ")||"Check contract expiry and quantity"}</small>}
             {px.get(u)&&snapshot?.updated_at&&<small className="dim">Quote · {new Date(snapshot.updated_at).toLocaleString("en-US",{timeZone:"America/New_York"})} ET</small>}
+            {px.get(u)&&!snapshot&&<small className="dim">{uqSource(u) === "last_close" ? "Last close" : "Live quote"} · {u} {usd(px.get(u))}</small>}
             {!px.get(u)&&lastClose[u]&&<small>Last close · {usd(lastClose[u].price)} · {new Date(lastClose[u].ts).toLocaleString("en-US",{timeZone:"America/New_York"})} ET</small>}<GreeksMeter breach={over||risk?.daily_loss_cap?.breached} compact legs={legs} underlying={px.get(u) ?? lastClose[u]?.price ?? null} iv={legs.find((l) => l.iv)?.iv ?? (Number(p.iv)>.01 ? Number(p.iv) : defaultIv(px.get("VIX") ?? null))} dte={p.dte == null ? null : Number(p.dte)} /></div>);
         })}</div>
         {(options as Row[]).filter(houseMoneyEligible).length > 0 && (<><h3>House-money scale-out <InfoPopover topicId="momentum"/></h3><div className="pos">{(options as Row[]).filter(houseMoneyEligible).map((p, i) => {

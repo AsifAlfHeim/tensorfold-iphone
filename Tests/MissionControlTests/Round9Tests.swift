@@ -273,15 +273,17 @@ final class Round9Tests: XCTestCase {
         let r = PreFlightEngine.evaluate(PreFlightInput(riskUsd: 30, accountEquity: 700, dayPnlUsd: -40, now: et(2026, 12, 28, 15, 30),
                                                         spreadPct: nil, dayTradesUsed: 3, buyingPower: 100, costUsd: 50))
         let m = Dictionary(uniqueKeysWithValues: r.checks.map { ($0.kind, $0.status) })
-        XCTAssertEqual(m[.riskSizing], .fail)          // 4.3% vs 2% cap
-        XCTAssertEqual(m[.dailyLoss], .fail)           // 5.7% vs 5%
-        XCTAssertEqual(m[.sessionWindow], .fail)       // closeout
+        XCTAssertEqual(m[.riskSizing], .pass)          // Dec 28: no per-trade cap; $50 cost within $100 BP
+        XCTAssertEqual(m[.dailyLoss], .pass)           // 40 / 740 = 5.4% vs 25% cap
+        XCTAssertEqual(m[.sessionWindow], .fail)       // closeout (unknown DTE treated as 0DTE)
         XCTAssertEqual(m[.spreadLiquidity], .warn)
-        XCTAssertEqual(m[.pdtBuyingPower], .fail)
+        XCTAssertEqual(m[.pdtBuyingPower], .pass)      // Dec 28: no daily trade-count cap
         XCTAssertEqual(r.overall, .fail)
         let mid = PreFlightEngine.evaluate(PreFlightInput(riskUsd: 16, accountEquity: 700, dayPnlUsd: -26, now: et(2026, 12, 28, 12, 0),
                                                           spreadPct: 5, dayTradesUsed: 2, buyingPower: 300, costUsd: 50))
-        XCTAssertTrue(mid.checks.allSatisfy { $0.status == .warn })
+        let mm = Dictionary(uniqueKeysWithValues: mid.checks.map { ($0.kind, $0.status) })
+        XCTAssertEqual(mm[.sessionWindow], .warn); XCTAssertEqual(mm[.spreadLiquidity], .warn)
+        XCTAssertEqual(mm[.riskSizing], .pass); XCTAssertEqual(mm[.pdtBuyingPower], .pass)
         XCTAssertEqual(PreFlightCheckKind.sessionWindow.title, "Session Window / 3:20 PM Closeout")
     }
 

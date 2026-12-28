@@ -546,11 +546,11 @@ public enum PreFlightCheckKind: String, Sendable, CaseIterable, Identifiable {
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .riskSizing: return "Risk / Sizing Cap"
+        case .riskSizing: return "Sizing / Buying Power"
         case .dailyLoss: return "Daily Loss Limit"
         case .sessionWindow: return "Session Window / 3:20 PM Closeout"
         case .spreadLiquidity: return "Spread / Liquidity"
-        case .pdtBuyingPower: return "PDT / Buying Power"
+        case .pdtBuyingPower: return "Buying Power"
         }
     }
 }
@@ -573,11 +573,13 @@ public struct PreFlightInput: Sendable, Equatable {
     public var dayTradesUsed: Int
     public var buyingPower: Double
     public var costUsd: Double
-    public init(riskUsd: Double, accountEquity: Double, maxRiskPct: Double = 2, dayPnlUsd: Double = 0, dailyLossLimitPct: Double = 5,
-                now: Date, spreadPct: Double? = nil, dayTradesUsed: Int = 0, buyingPower: Double, costUsd: Double) {
+    /// Days to expiry of the checked contract; nil = unknown. Dec 28: only 0DTE must be flat by 3:20 PM ET.
+    public var dteDays: Double? = nil
+    public init(riskUsd: Double, accountEquity: Double, maxRiskPct: Double = 2, dayPnlUsd: Double = 0, dailyLossLimitPct: Double = 25,
+                now: Date, spreadPct: Double? = nil, dayTradesUsed: Int = 0, buyingPower: Double, costUsd: Double, dteDays: Double? = nil) {
         self.riskUsd = riskUsd; self.accountEquity = accountEquity; self.maxRiskPct = maxRiskPct; self.dayPnlUsd = dayPnlUsd
         self.dailyLossLimitPct = dailyLossLimitPct; self.now = now; self.spreadPct = spreadPct; self.dayTradesUsed = dayTradesUsed
-        self.buyingPower = buyingPower; self.costUsd = costUsd
+        self.buyingPower = buyingPower; self.costUsd = costUsd; self.dteDays = dteDays
     }
 }
 
@@ -592,30 +594,37 @@ public enum PreFlightEngine {
     public static let pdtEquityThreshold = 25_000.0
     public static func evaluate(_ i: PreFlightInput) -> PreFlightReport {
         var out: [PreFlightCheck] = []
-        let riskPct = i.accountEquity > 0 ? i.riskUsd / i.accountEquity * 100 : 100
-        out.append(PreFlightCheck(kind: .riskSizing, status: riskPct <= i.maxRiskPct ? .pass : riskPct <= i.maxRiskPct * 1.5 ? .warn : .fail,
-                                  detail: String(format: "Risk %.2f%% of equity (cap %.1f%%)", riskPct, i.maxRiskPct)))
-        let lossPct = i.accountEquity > 0 ? max(0, -i.dayPnlUsd) / i.accountEquity * 100 : 0
+        // Dec 28: no per-trade cap. Sizing is checked against available buying power only.
+        let exposure = max(i.riskUsd, i.costUsd)
+        out.append(PreFlightCheck(kind: .riskSizing, status: exposure <= i.buyingPower ? .pass : .fail,
+                                  detail: String(format: "$%.0f risk · $%.0f buying power · no per-trade cap", exposure, i.buyingPower)))
+        // Strict 25% daily equity loss cap: realized + unrealized drawdown vs day-start equity.
+        let drawdown = max(0, -i.dayPnlUsd)
+        let dayStart = i.accountEquity + drawdown
+        let lossPct = dayStart > 0 ? drawdown / dayStart * 100 : 0
         out.append(PreFlightCheck(kind: .dailyLoss, status: lossPct >= i.dailyLossLimitPct ? .fail : lossPct >= i.dailyLossLimitPct * 0.7 ? .warn : .pass,
-                                  detail: String(format: "Down %.2f%% today (limit %.1f%%)", lossPct, i.dailyLossLimitPct)))
+                                  detail: String(format: "Down %.2f%% of day-start equity (limit %.0f%%)", lossPct, i.dailyLossLimitPct)))
         let phase = SessionPhaseEngine.phase(at: i.now)
+        let zeroDte = (i.dteDays ?? 0) <= 0
         let sess: PreFlightStatus
+        var sessDetail = "\(phase.label) phase"
         switch phase {
         case .openDrive, .prime: sess = .pass
         case .midday: sess = .warn
+        case .closeout, .afterHours:
+            if zeroDte { sess = .fail; sessDetail = "\(phase.label) · 0DTE must be flat by 3:20 PM ET" }
+            else { sess = .pass; sessDetail = "\(phase.label) · non-0DTE swing may hold past close" }
         default: sess = .fail
         }
-        out.append(PreFlightCheck(kind: .sessionWindow, status: sess, detail: "\(phase.label) phase"))
+        out.append(PreFlightCheck(kind: .sessionWindow, status: sess, detail: sessDetail))
         let sp: PreFlightStatus; let spDetail: String
-        if let s = i.spreadPct { sp = s <= 3 ? .pass : s <= 8 ? .warn : .fail; spDetail = String(format: "Spread %.1f%% of mid", s) }
+        if let sp0 = i.spreadPct { sp = sp0 <= 3 ? .pass : sp0 <= 8 ? .warn : .fail; spDetail = String(format: "Spread %.1f%% of mid", sp0) }
         else { sp = .warn; spDetail = "No quote spread available" }
         out.append(PreFlightCheck(kind: .spreadLiquidity, status: sp, detail: spDetail))
-        let pdtLimited = i.accountEquity < pdtEquityThreshold
-        var bp: PreFlightStatus = i.costUsd <= i.buyingPower ? .pass : .fail
-        if bp == .pass, pdtLimited { bp = i.dayTradesUsed >= 3 ? .fail : i.dayTradesUsed == 2 ? .warn : .pass }
+        // No daily trade-count cap: only buying power matters.
+        let bp: PreFlightStatus = i.costUsd <= i.buyingPower ? .pass : .fail
         out.append(PreFlightCheck(kind: .pdtBuyingPower, status: bp,
-                                  detail: String(format: "BP $%.0f, cost $%.0f%@", i.buyingPower, i.costUsd,
-                                                 pdtLimited ? ", day trades \(i.dayTradesUsed)/3" : "")))
+                                  detail: String(format: "BP $%.0f · %d trade%@ today · no daily cap", i.buyingPower, i.dayTradesUsed, i.dayTradesUsed == 1 ? "" : "s")))
         return PreFlightReport(checks: out)
     }
 }
