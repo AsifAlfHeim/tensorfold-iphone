@@ -5,7 +5,7 @@ import { etInstant, latestSession } from "./marketCalendar";
 export const HISTORY_RANGES = ["1d", "1w", "1m", "all"] as const;
 export type HistoryRange = (typeof HISTORY_RANGES)[number];
 export const MILESTONES = [
-  { label: "$1,000 (10% risk tier)", value: 1000, risk_label: "10% risk" },
+  { label: "$1,000 milestone", value: 1000, risk_label: "$1K milestone" },
   { label: "$5,000 (preservation tier)", value: 5000, risk_label: "2-5% preservation" },
 ];
 const DAYS: Record<HistoryRange, number | null> = { "1d": 1, "1w": 7, "1m": 31, all: null };

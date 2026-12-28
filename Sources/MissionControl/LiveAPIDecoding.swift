@@ -464,7 +464,7 @@ extension PortfolioRiskMeters {
         let dt = c.flexNested("daily_trades", "dailyTrades")
         maxRiskPerTradePct = mr?.flexDouble("pct") ?? c.flexDouble("maxRiskPerTradePct", "max_risk_per_trade_pct") ?? 25
         maxRiskPerTradeUSD = mr?.flexDouble("usd") ?? c.flexDouble("maxRiskPerTradeUSD", "max_risk_per_trade_usd") ?? 0
-        dailyLossCapPct = lc?.flexDouble("pct") ?? c.flexDouble("dailyLossCapPct", "daily_loss_cap_pct") ?? 24
+        dailyLossCapPct = lc?.flexDouble("pct") ?? c.flexDouble("dailyLossCapPct", "daily_loss_cap_pct") ?? 25
         dailyLossCapUSD = lc?.flexDouble("cap_usd", "capUsd") ?? c.flexDouble("dailyLossCapUSD", "daily_loss_cap_usd") ?? 0
         dailyDrawdownUSD = lc?.flexDouble("drawdown_usd", "drawdownUsd") ?? c.flexDouble("dailyDrawdownUSD", "daily_drawdown_usd") ?? 0
         dailyLossUsedPct = lc?.flexDouble("used_pct", "usedPct") ?? c.flexDouble("dailyLossUsedPct", "daily_loss_used_pct") ?? 0

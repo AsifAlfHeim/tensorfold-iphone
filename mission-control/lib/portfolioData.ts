@@ -14,7 +14,7 @@ export function toAccount(r: Row): Account {
     buying_power: Number(r.buying_power), day_realized_pnl: Number(r.day_realized_pnl ?? 0),
     day_unrealized_pnl: Number(r.day_unrealized_pnl ?? 0), open_positions_count: Number(r.open_positions_count ?? 0),
     daily_trades_count: Number(r.daily_trades_count ?? 0), daily_trades_limit: Number(r.daily_trades_limit ?? 2),
-    max_risk_per_trade_pct: Number(r.max_risk_per_trade_pct ?? 25), daily_loss_cap_pct: Number(r.daily_loss_cap_pct ?? 24),
+    max_risk_per_trade_pct: Number(r.max_risk_per_trade_pct ?? 25), daily_loss_cap_pct: Number(r.daily_loss_cap_pct ?? 25),
     updated_at: r.updated_at ? new Date(r.updated_at).toISOString() : null,
   };
 }

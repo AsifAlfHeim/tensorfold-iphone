@@ -179,7 +179,7 @@ describe("portfolio history", () => {
     expect(j).toMatchObject({ range: "all", account_mask: "••••0642", start_equity: 254.09, end_equity: 254.09, total_return_usd: 0, total_return_pct: 0 });
     expect(j.points).toHaveLength(1);
     expect(j.milestones).toEqual([
-      { label: "$1,000 (10% risk tier)", value: 1000, risk_label: "10% risk" },
+      { label: "$1,000 milestone", value: 1000, risk_label: "$1K milestone" },
       { label: "$5,000 (preservation tier)", value: 5000, risk_label: "2-5% preservation" },
     ]);
     expect(find(/INSERT INTO portfolio_history/)).toHaveLength(1);

@@ -168,7 +168,7 @@ public struct PortfolioMilestone: Codable, Sendable, Equatable, Identifiable {
         value = v; label = c.flexString("label") ?? "$\(Int(v))"; riskLabel = c.flexString("risk_label", "riskLabel")
     }
     public static let defaults = [
-        PortfolioMilestone(label: "$1,000 (10% risk tier)", value: 1000, riskLabel: "10% risk"),
+        PortfolioMilestone(label: "$1,000 milestone", value: 1000, riskLabel: "$1K milestone"),
         PortfolioMilestone(label: "$5,000 (preservation tier)", value: 5000, riskLabel: "2-5% preservation"),
     ]
 }
