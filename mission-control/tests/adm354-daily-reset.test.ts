@@ -139,7 +139,7 @@ describe("open positions and Open P&L", () => {
 
 describe("Work Glance and API", () => {
   const PRE = et("2026-12-29T08:00:00");
-  const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+  const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
   const glance = (now: Date) => { const { account, risk } = snapshotView(snap(), now); return text(renderToStaticMarkup(createElement(DashboardShell, { account, risk, children: null }))); };
   beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: PRE }); process.env.INGEST_API_KEY = "k"; });
 
@@ -148,6 +148,30 @@ describe("Work Glance and API", () => {
     expect(g).toMatch(/Open P&L -\$4\.00/);
     expect(g).toMatch(/Daily risk remaining .*?\$75\.60 100%/);
     expect(g).not.toMatch(/cap breached|Risk unavailable/);
+    expect(g).toContain("LIVE · Market closed");
+    expect(g).not.toContain("LIVE · Stale");
+  });
+  it.each([
+    ["pre-open", DEC28_SYNC, "2026-12-29T08:00:00", "LIVE · Market closed"],
+    ["after close", DEC28_SYNC, "2026-12-28T18:00:00", "LIVE · Market closed"],
+    ["weekend", "2026-12-18T15:16:00", "2026-12-19T12:00:00", "LIVE · Market closed"],
+    ["holiday", "2026-12-24T12:15:00", "2026-12-25T12:00:00", "LIVE · Market closed"],
+    ["opening grace", DEC28_SYNC, "2026-12-29T09:45:00", "LIVE · Awaiting today's first sync"],
+    ["past grace", DEC28_SYNC, "2026-12-29T10:01:00", "LIVE · Stale 18h"],
+    ["during session, fresh", "2026-12-28T12:00:00", "2026-12-28T12:00:30", "LIVE · Updated 30s ago"],
+    ["during session, stale", "2026-12-28T10:00:00", "2026-12-28T12:00:00", "LIVE · Stale 2h"],
+    ["weekend after a missed session", "2026-12-17T15:16:00", "2026-12-19T12:00:00", "LIVE · Stale 44h"],
+  ])("header badge: %s", (_label, synced, now, expected) => {
+    vi.setSystemTime(et(now));
+    const { account, risk } = snapshotView(snap(synced), et(now));
+    const html = text(renderToStaticMarkup(createElement(DashboardShell, { account, risk, children: null })));
+    expect(html).toContain(expected);
+  });
+  it("header badge never labels demo data as live", () => {
+    const { account, risk } = snapshotView(snap(), PRE);
+    const html = text(renderToStaticMarkup(createElement(DashboardShell, { account: { ...account!, demo: true }, risk, children: null })));
+    expect(html).toContain("DEMO · Stale 16h");
+    expect(html).not.toContain("LIVE · Market closed");
   });
   it("still alerts on a breach in the same session and hides risk when the first sync is overdue", () => {
     expect(glance(et("2026-12-28T15:40:00"))).toMatch(/Daily cap breached/);

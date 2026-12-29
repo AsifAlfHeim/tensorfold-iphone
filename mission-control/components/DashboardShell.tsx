@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {FIRST_SYNC_GRACE_MINUTES,OPEN_SECS,etClock,flatClock} from "@/lib/marketCalendar";
+import {FIRST_SYNC_GRACE_MINUTES,OPEN_SECS,etClock,flatClock,isRegularHours} from "@/lib/marketCalendar";
+import {robinhoodSyncPillar} from "@/lib/aiFleet";
 import { useRouter } from "next/navigation";
 import { PlaybookGuideModal, InfoPopover } from "./PlaybookGuide";
 import { usd, pnlCls, type Row } from "./format";
@@ -48,7 +49,12 @@ function Glance({account,risk,tools}:{account:Row|null;risk:Row|null;tools?:Reac
   const stale=risk?.stale || (!inFirstSyncGrace&&now&&session?.phase==="counting"&&account?.updated_at&&now.getTime()-Date.parse(account.updated_at)>300000);
   const unavailable=stale||risk?.available===false||!risk;
   const trades=unavailable?null:risk?.daily_trades?.count;
-  const mode=dataModeBadge(dataModeOf(account),account?.updated_at,now?.getTime()??Date.now());
+  const baseMode=dataModeBadge(dataModeOf(account),account?.updated_at,now?.getTime()??Date.now());
+  const clock=now??new Date();
+  const awaitingSession=!isRegularHours(clock)||(!!account?.updated_at&&etClock(new Date(account.updated_at)).date!==etClock(clock).date);
+  const healthyOffHours=baseMode.mode==="LIVE"&&baseMode.stale&&awaitingSession&&!!account?.updated_at&&robinhoodSyncPillar(new Date(account.updated_at),clock).level==="green";
+  const offHoursText=!healthyOffHours?"":isRegularHours(clock)?"LIVE · Awaiting today's first sync":"LIVE · Market closed";
+  const mode=healthyOffHours?{...baseMode,freshness:offHoursText.replace("LIVE · ",""),text:offHoursText,cls:"live",stale:false}:baseMode;
   // Unrealized P&L of the positions actually held (overnight holds included), not the daily figure that resets each day.
   const pnl=stale?null:risk?.open_pnl;
   return <>
