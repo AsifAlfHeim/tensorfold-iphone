@@ -12,8 +12,8 @@ import { ensureDecisionsSchema, ensureFocusSchema, ensureMarketBarsSchema, ensur
 import { normalizePositionRow,mergePositions } from "@/lib/options";
 import { watchlistSymbols } from "@/lib/watchlist";
 import { loadWatchlist } from "@/lib/watchlistData";
-import {computeRiskMeters} from "@/lib/portfolio";
-import { loadPortfolio, toAccount } from "@/lib/portfolioData";
+import { etClock } from "@/lib/marketCalendar";
+import { isStalePositionRow, loadPortfolio, snapshotView } from "@/lib/portfolioData";
 import { CopyButtons } from "@/components/CopyButtons";
 import { FleetCards } from "@/components/FleetCards";
 import { FocusSection } from "@/components/FocusSection";
@@ -67,8 +67,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   await ensurePortfolioSchema();
   const db=sql();
   const rows=await db`SELECT * FROM portfolio_snapshots ORDER BY updated_at DESC, id DESC LIMIT 1` as Row[];
-  const account=rows[0]?toAccount(rows[0]):null;
-  return <main><DashboardShell account={plain(account)} risk={account?plain(computeRiskMeters(account)):null}>
+  const {account,risk}=snapshotView(rows[0]);
+  return <main><DashboardShell account={plain(account)} risk={plain(risk)}>
     <Suspense fallback={<div className="banner">Loading positions…</div>}><Sections/></Suspense>
   </DashboardShell></main>;
 }
@@ -90,7 +90,7 @@ async function Sections() {
     db`SELECT * FROM news_catalysts ORDER BY published_at DESC LIMIT 12`,
     db`SELECT * FROM focus_items ORDER BY updated_at DESC LIMIT 100`,
   ])) as Row[][];
-  const positions = rawPositions.map(row=>normalizePositionRow(row));
+  const positions = rawPositions.filter(row=>!isStalePositionRow(row,etClock(new Date()).date)).map(row=>normalizePositionRow(row));
   const fo = computeFailover(beats as never[]);
   const focusItems = orderFocus(focus.map(toFocusItem));
 

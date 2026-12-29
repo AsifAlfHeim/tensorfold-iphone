@@ -1,12 +1,39 @@
 import { sql } from "./db";
 import { leaderboardQuery } from "./queries";
-import { normalizeOpenPosition, normalizePositionRow } from "./options";
+import { normalizeLeg, normalizeOpenPosition, normalizePositionRow } from "./options";
 import { withUnderlyingQuotes } from "./underlyingPrice";
 import { loadDecisions, normalizeTriggers } from "./decisions";
-import { buildPredictionScorecard, computeGrokBotPnL, computeRiskMeters, type Account, type GrokBotAggregate } from "./portfolio";
+import { buildPredictionScorecard, computeGrokBotPnL, computeRiskMeters, scopeAccountToTradingDay, type Account, type GrokBotAggregate } from "./portfolio";
+import { etClock } from "./marketCalendar";
 
 type Row = Record<string, any>;
 const f = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+
+
+const CLOSED_POSITION_STATUSES = new Set(["closed", "stopped", "target_hit", "expired"]);
+/**
+ * A snapshot/monitor row is stale when it is marked closed/stopped/target_hit/expired, or every option leg expired
+ * before today's ET date. Overnight non-0DTE holds (expiry today or later) are kept, and so is any row whose status
+ * or expiry is unknown: it may be real exposure.
+ */
+export function isStalePositionRow(p: unknown, today: string): boolean {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return false;
+  const r = p as Row;
+  if (typeof r.status === "string" && CLOSED_POSITION_STATUSES.has(r.status.trim().toLowerCase())) return true;
+  if (r.expired === true) return true;
+  const raw = typeof r.legs === "string" ? (() => { try { return JSON.parse(r.legs); } catch { return []; } })() : r.legs;
+  const legs = Array.isArray(raw) ? raw : [];
+  // No legs: the row itself may carry the contract (expiry field or OCC symbol). Equities resolve to null and are kept.
+  const expiries = (legs.length ? legs : [r]).map((l) => normalizeLeg(l).expiry);
+  return expiries.every((e) => e !== null && e < today);
+}
+
+/** Open P&L of the current open positions (unrealized), independent of the daily figures. */
+export function openPositionsPnl(positions: Row[]): number | null {
+  const vals = positions.map((p) => p?.unrealized_pnl ?? p?.live_pnl).filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number);
+  if (!positions.length) return 0;
+  return vals.length ? Math.round(vals.reduce((s, x) => s + x, 0) * 100) / 100 : null;
+}
 
 export function toAccount(r: Row): Account {
   return {
@@ -28,7 +55,36 @@ export function parseThought(v: unknown): Row | null {
   return o.technical_triggers !== undefined ? { ...o, technical_triggers: normalizeTriggers(o.technical_triggers) } : o;
 }
 
-export async function loadPortfolio(opts: { decisions?: boolean } = {}) {
+/**
+ * Account, risk and open positions from one stored snapshot row, scoped to the current ET trading day. Pure (no I/O):
+ * shared by /api/portfolio and the Work Glance so both always show the same numbers. The stored snapshot is untouched.
+ */
+export function snapshotView(snap: Row | null | undefined, now = new Date()) {
+  const meta = snap?.meta && typeof snap.meta === "object" ? snap.meta : typeof snap?.meta === "string" ? safeJson(snap.meta) : {};
+  const missing = Array.isArray(meta?.missing_risk_fields) ? meta.missing_risk_fields.map(String) : [];
+  const stored = snap ? { ...toAccount(snap), ...(missing.length ? { missing_risk_fields: missing } : {}) } : null;
+  // Daily figures from an earlier ET trading day are reset for the new day.
+  const account = stored ? scopeAccountToTradingDay(stored, now) : null;
+  const today = etClock(now).date;
+  // A stored position that fails validation is still real exposure: keep it, flagged, so the account never looks flat.
+  const invalid_positions: { index: number; symbol: string | null; reason: string }[] = [];
+  const reported = Array.isArray(meta?.open_positions);
+  const open_positions = (reported ? meta.open_positions as unknown[] : []).flatMap((p: unknown, i: number): Record<string, unknown>[] => {
+    if (isStalePositionRow(p, today)) return [];
+    const v = normalizeOpenPosition(p, i, now);
+    if (typeof v !== "string") return [v];
+    const raw = p && typeof p === "object" && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
+    invalid_positions.push({ index: i, symbol: raw?.symbol ? String(raw.symbol) : null, reason: v });
+    return raw ? [{ ...normalizePositionRow(raw, now), data_error: v }] : [];
+  });
+  // Positions are held but the sync did not list them: their P&L is unknown, not $0.
+  const unlisted = !reported && Number(account?.open_positions_count ?? 0) > 0;
+  const risk = account ? { ...computeRiskMeters(account, now), open_pnl: unlisted ? null : openPositionsPnl(open_positions) } : null;
+  return { account, risk, open_positions, invalid_positions };
+}
+
+export async function loadPortfolio(opts: { decisions?: boolean; now?: Date } = {}) {
+  const now = opts.now ?? new Date();
   const db = sql();
   const [snaps, trades, strategies, board, catalysts, market] = (await Promise.all([
     db`SELECT * FROM portfolio_snapshots ORDER BY updated_at DESC, id DESC LIMIT 1`,
@@ -39,20 +95,10 @@ export async function loadPortfolio(opts: { decisions?: boolean } = {}) {
     db`SELECT * FROM market_snapshots`,
   ])) as Row[][];
   const snap = snaps?.[0];
-  const meta = snap?.meta && typeof snap.meta === "object" ? snap.meta : typeof snap?.meta === "string" ? safeJson(snap.meta) : {};
-  const missing = Array.isArray(meta?.missing_risk_fields) ? meta.missing_risk_fields.map(String) : [];
-  const account = snap ? { ...toAccount(snap), ...(missing.length ? { missing_risk_fields: missing } : {}) } : null;
-  // A stored position that fails validation is still real exposure: keep it, flagged, so the account never looks flat.
-  const invalid_positions: { index: number; symbol: string | null; reason: string }[] = [];
-  const parsed = (Array.isArray(meta?.open_positions) ? meta.open_positions : []).flatMap((p: unknown, i: number): Record<string, unknown>[] => {
-    const v = normalizeOpenPosition(p, i);
-    if (typeof v !== "string") return [v];
-    const raw = p && typeof p === "object" && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
-    invalid_positions.push({ index: i, symbol: raw?.symbol ? String(raw.symbol) : null, reason: v });
-    return raw ? [{ ...normalizePositionRow(raw), data_error: v }] : [];
-  });
+  const { account, risk, open_positions: parsed, invalid_positions } = snapshotView(snap, now);
+  const today = etClock(now).date;
   // Quote every open underlying, including position_monitors rows (e.g. SOXL) that are not in the portfolio snapshot's open_positions.
-  const monitors = (await db`SELECT symbol, underlying, instrument_type, status FROM position_monitors WHERE status = 'open'`.catch(() => [])) as Row[];
+  const monitors = ((await db`SELECT symbol, underlying, instrument_type, status, legs FROM position_monitors WHERE status = 'open'`.catch(() => [])) as Row[]).filter((r) => !isStalePositionRow(r, today));
   const { positions: open_positions, underlying_quotes } = await withUnderlyingQuotes(parsed, { extra: (monitors ?? []).map((r) => normalizePositionRow(r)) });
   const tradeRows: Row[] = (trades ?? []).map((t) => ({
     ...t, qty: f(t.qty), entry_price: f(t.entry_price), exit_price: f(t.exit_price), pnl: f(t.pnl),
@@ -81,7 +127,7 @@ export async function loadPortfolio(opts: { decisions?: boolean } = {}) {
   return {
     synced: !!account,
     account,
-    risk: account ? computeRiskMeters(account) : null,
+    risk,
     open_positions,
     underlying_quotes,
     invalid_positions,

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {flatClock} from "@/lib/marketCalendar";
+import {FIRST_SYNC_GRACE_MINUTES,OPEN_SECS,etClock,flatClock} from "@/lib/marketCalendar";
 import { useRouter } from "next/navigation";
 import { PlaybookGuideModal, InfoPopover } from "./PlaybookGuide";
 import { usd, pnlCls, type Row } from "./format";
@@ -43,11 +43,14 @@ function Glance({account,risk,tools}:{account:Row|null;risk:Row|null;tools?:Reac
   const used=cap?.cap_usd>0 ? Math.max(0,100*cap.drawdown_usd/cap.cap_usd):cap?.breached?100:null;
   const remaining=used==null?null:Math.max(0,cap.cap_usd-cap.drawdown_usd);
   const critical=used!=null&&used>=85;
-  const stale=risk?.stale || (now&&session?.phase==="counting"&&account?.updated_at&&now.getTime()-Date.parse(account.updated_at)>300000);
+  // Until the first sync of the day, the prior session's snapshot stays usable for the same 30-minute grace as the health check.
+  const inFirstSyncGrace=!!(now&&account?.daily_reset&&!risk?.stale&&etClock(now).secs<=OPEN_SECS+FIRST_SYNC_GRACE_MINUTES*60);
+  const stale=risk?.stale || (!inFirstSyncGrace&&now&&session?.phase==="counting"&&account?.updated_at&&now.getTime()-Date.parse(account.updated_at)>300000);
   const unavailable=stale||risk?.available===false||!risk;
   const trades=unavailable?null:risk?.daily_trades?.count;
   const mode=dataModeBadge(dataModeOf(account),account?.updated_at,now?.getTime()??Date.now());
-  const pnl=stale||risk?.missing_fields?.includes("day_unrealized_pnl")?null:account?.day_unrealized_pnl;
+  // Unrealized P&L of the positions actually held (overnight holds included), not the daily figure that resets each day.
+  const pnl=stale?null:risk?.open_pnl;
   return <>
     <div className="brand-bar"><span className="brand"><img src="/icon.png" alt="" width={28} height={28}/><strong>Alena</strong></span><span className={`mode-badge ${mode.cls}`} data-testid="data-mode" aria-label={`Data mode ${mode.text}`}>{mode.text}</span><SessionPill/><span className="brand-sp"/>{tools}<ThemeSelector/></div>
     <div className="glance-title"><strong>Work Glance</strong><small>{account?.updated_at?(stale?"Stale · ":"As of ")+new Date(account.updated_at).toLocaleString("en-US",{timeZone:"America/New_York",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" ET":"No sync time"}</small><PlaybookGuideModal label="Playbook ?"/></div>
@@ -138,7 +141,7 @@ export function DashboardShell({account,risk,children}:{account:Row|null;risk:Ro
       <nav aria-label="Workspaces">{names.map(t=><a key={t} href={"#"+tabs[t][0]} aria-current={active===t?"page":undefined} onClick={()=>setActive(t)}>{t}</a>)}<PlaybookGuideModal/></nav>
     </header>
     <CommandSearch open={searchOpen} onClose={()=>setSearchOpen(false)} watched={watched}/>
-    <AmbientMode open={ambient!=null} initial={ambient??"SPY"} onClose={()=>setAmbient(null)} symbols={watched} account={account}/>
+    <AmbientMode open={ambient!=null} initial={ambient??"SPY"} onClose={()=>setAmbient(null)} symbols={watched} account={account} openPnl={risk?.open_pnl??null}/>
     <div className="workspace-content" data-active={active} data-pfview={pfView}>
       {active==="Portfolio"&&<div className="seg pf-views" role="tablist" aria-label="Portfolio views">{PORTFOLIO_VIEWS.map(v=><button key={v} type="button" role="tab" aria-selected={pfView===v} className={pfView===v?"on":""} onClick={()=>setPfView(v)}>{v[0].toUpperCase()+v.slice(1)}</button>)}</div>}
       {children}</div>

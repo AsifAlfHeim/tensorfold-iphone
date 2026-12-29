@@ -1,4 +1,4 @@
-import { etClock, latestSession } from "./marketCalendar";
+import { FIRST_SYNC_GRACE_MINUTES, OPEN_SECS, etClock, isTradingDay, latestSession } from "./marketCalendar";
 import { DAILY_LOSS_CAP_PCT } from "./preservationLadder";
 
 export type Account = {
@@ -27,7 +27,30 @@ export const policyPct = (configured: unknown, ceiling: number) => {
 /** Session-opening equity: current equity with today's P&L backed out, so the loss cap does not shrink as losses grow. */
 export const sessionOpenEquity = (equity: number, dayPnl: number) => r2(Math.max(0, equity - dayPnl));
 
-export function computeRiskMeters(a: Account, now = new Date()) {
+
+/**
+ * True when the stored daily figures (day realized/unrealized P&L, daily trade count) belong to today's ET
+ * trading day. They reset when the ET date rolls over and stay reset until today's 9:30 ET session start,
+ * and on weekends/holidays. A snapshot taken before today's open never carries today's figures.
+ */
+export function dailyFiguresAreCurrent(updatedAt: string | null | undefined, now = new Date()): boolean {
+  if (!updatedAt) return true;
+  const at = new Date(updatedAt);
+  if (!Number.isFinite(at.getTime())) return true;
+  const cur = etClock(now), snap = etClock(at);
+  if (!isTradingDay(cur.date) || cur.secs < OPEN_SECS) return false;
+  return snap.date === cur.date && snap.secs >= OPEN_SECS;
+}
+
+/** Account view with prior-day daily figures reset to 0 for the new ET trading day. */
+export function scopeAccountToTradingDay<T extends Account>(a: T, now = new Date()): T & { daily_reset?: boolean } {
+  if (dailyFiguresAreCurrent(a.updated_at, now)) return a;
+  // The omitted-input flags describe the old day's figures, which are no longer used.
+  return { ...a, day_realized_pnl: 0, day_unrealized_pnl: 0, daily_trades_count: 0, missing_risk_fields: [], daily_reset: true };
+}
+
+export function computeRiskMeters(input: Account, now = new Date()) {
+  const a = scopeAccountToTradingDay(input, now);
   const eq = Number(a.total_equity);
   // Dec 28: no per-trade cap. Report the configured value (100 = full buying power) instead of clamping to the old 25% tier.
   const cfgRisk = numOrNull(a.max_risk_per_trade_pct);
@@ -43,7 +66,12 @@ export function computeRiskMeters(a: Account, now = new Date()) {
   const count = Number(a.daily_trades_count ?? 0);
   const missing = a.missing_risk_fields ?? [];
   const at = a.updated_at ? new Date(a.updated_at) : null;
-  const stale = at !== null && Number.isFinite(at.getTime()) && etClock(at).date < latestSession(now);
+  // Prior-day figures are reset (not "stale"): today's loss cap starts unused. But once the first sync of the day is
+  // overdue, today's real P&L is unknown, so a full cap must not be presented as fact.
+  const reset = (a as { daily_reset?: boolean }).daily_reset === true;
+  const cur = etClock(now);
+  const firstSyncOverdue = isTradingDay(cur.date) && cur.secs > OPEN_SECS + FIRST_SYNC_GRACE_MINUTES * 60;
+  const stale = reset ? firstSyncOverdue : at !== null && Number.isFinite(at.getTime()) && etClock(at).date < latestSession(now);
 
   const tier = eq >= 5000 ? 2 : eq >= 1000 ? 1 : 0;
   const tierNames = ["Growth", "Tier 1: $1,000 milestone", "Tier 2: $5,000 preservation milestone"];

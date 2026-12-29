@@ -60,6 +60,8 @@ function year(y: number) {
 }
 
 export const isTradingDay = (date: string) => dow(date) !== 0 && dow(date) !== 6 && !year(Number(date.slice(0, 4))).closed.has(date);
+/** Minutes after the 9:30 ET open before a missing first brokerage push of the day counts as overdue. */
+export const FIRST_SYNC_GRACE_MINUTES = 30;
 export const isEarlyClose = (date: string) => isTradingDay(date) && year(Number(date.slice(0, 4))).early.has(date);
 export const closeSecs = (date: string) => (isEarlyClose(date) ? EARLY_CLOSE_SECS : CLOSE_SECS);
 /** Hard-flat cutoff: 3:20 PM ET, or the same 40-minute buffer before a 1:00 PM half-day close. */

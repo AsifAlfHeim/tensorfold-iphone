@@ -8,8 +8,9 @@ export function PortfolioRiskSummary({ initialAccount, initialRisk, initialPosit
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => { setNow(new Date()); const id = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(id); }, []);
   const a = initialAccount, cap = initialRisk?.daily_loss_cap;
-  const start = cap?.day_start_equity ?? a?.day_start_equity ?? (a?.total_equity != null ? Number(a.total_equity) - Number(a?.day_pnl ?? a?.day_unrealized_pnl ?? 0) : null);
-  const s = riskSummary({ dayStartEquity: start == null ? null : Number(start), equity: a?.total_equity ?? null, netPnl: a?.day_pnl ?? null,
+  const dayPnl = a?.day_pnl ?? (a && (a.day_realized_pnl != null || a.day_unrealized_pnl != null) ? Number(a.day_realized_pnl ?? 0) + Number(a.day_unrealized_pnl ?? 0) : null);
+  const start = cap?.session_open_equity ?? cap?.day_start_equity ?? a?.day_start_equity ?? (a?.total_equity != null ? Number(a.total_equity) - Number(dayPnl ?? 0) : null);
+  const s = riskSummary({ dayStartEquity: start == null ? null : Number(start), equity: a?.total_equity ?? null, netPnl: dayPnl,
     openStressLoss: initialRisk?.open_stress_loss_usd ?? null });
   const z = now ? zeroDteCloseout(initialPositions as never[], now) : null;
   return <section className="card risk-summary" id="pf-risk" aria-label="Daily risk summary"><h2>Daily Risk</h2>

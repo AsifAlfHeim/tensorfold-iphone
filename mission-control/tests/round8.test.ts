@@ -93,8 +93,12 @@ describe("computeSystemHealth", () => {
     expect(h.jump_target).toMatchObject({ tab: "Fleet", subtab: "machines" });
   });
   it("stale Robinhood -> Portfolio", () => {
-    const h = computeSystemHealth({ heartbeats: beats, portfolioSyncedAt: ago(45), aiAccounts: [acct({ account_id: "claude" })], now: NOW });
+    // Noon ET, mid-session: a 45-minute-old push is overdue. (At 10:00 ET it would be a pre-open push inside the open grace.)
+    const noon = new Date("2026-12-28T17:00:00Z"), before = (min: number) => new Date(noon.getTime() - min * 60000).toISOString();
+    const h = computeSystemHealth({ heartbeats: [{ machine_id: "studio", last_seen: before(0.5) }, { machine_id: "rogster", last_seen: before(1) }],
+      portfolioSyncedAt: before(45), aiAccounts: [acct({ account_id: "claude", last_synced_at: before(5) })], now: noon });
     expect(h.overall).toBe("amber");
+    expect(h.pillars.filter((p) => p.level !== "green").map((p) => p.name)).toEqual(["Robinhood Sync"]);
     expect(h.jump_target?.tab).toBe("Portfolio");
   });
   it("amber needs_reauth (non-trading-critical) -> Fleet/ai-fleet, prioritized over amber", () => {

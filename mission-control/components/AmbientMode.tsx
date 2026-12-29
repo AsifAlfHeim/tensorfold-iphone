@@ -25,7 +25,7 @@ export function useWakeLock(active: boolean) {
 }
 
 /** Always-on desk-stand overlay: big live chart, tick-flashing price, session freshness, P&L and the 3:20 PM ET countdown. */
-export function AmbientMode({ open, onClose, symbols, account, initial = "SPY" }: { open: boolean; onClose: () => void; symbols: string[]; account: Row | null; initial?: string }) {
+export function AmbientMode({ open, onClose, symbols, account, openPnl, initial = "SPY" }: { open: boolean; onClose: () => void; symbols: string[]; account: Row | null; openPnl: number | null; initial?: string }) {
   const [sym, setSym] = useState(initial);
   const [bar, setBar] = useState<{ close: number; ts: string } | null>(null);
   const [now, setNow] = useState<Date | null>(null);
@@ -41,7 +41,7 @@ export function AmbientMode({ open, onClose, symbols, account, initial = "SPY" }
   useEffect(() => setBar(null), [sym]);
   if (!open) return null;
   const cd = now ? hardCloseCountdown(now) : null;
-  const openPnl = account?.day_unrealized_pnl ?? null, dayPnl = account ? Number(account.day_realized_pnl ?? 0) + Number(account.day_unrealized_pnl ?? 0) : null;
+  const dayPnl = account ? Number(account.day_realized_pnl ?? 0) + Number(account.day_unrealized_pnl ?? 0) : null;
   const list = [...new Set([sym, ...symbols])];
   return <div className="ambient" role="dialog" aria-modal="true" aria-label="Ambient desk mode" ref={root} tabIndex={-1}>
     <div className="ambient-drift">

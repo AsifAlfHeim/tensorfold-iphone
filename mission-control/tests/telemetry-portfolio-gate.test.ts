@@ -165,6 +165,8 @@ describe("/api/portfolio", () => {
     expect(calls[del].values[0]).toEqual(["ORB"]);
   });
   it("GET synced: account, risk, trades, catalog, real vs shadow, scorecard", async () => {
+    // Same session as the snapshot (12:00 ET), so its day figures are today's.
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(ET("2026-12-23T12:05:00"));
     router = (t) => {
       if (t.includes("FROM portfolio_snapshots")) return [{ account_mask: "••••0642", total_equity: "254.09", cash: "100.00",
         buying_power: "100.00", day_realized_pnl: "12.50", day_unrealized_pnl: "-3.00", open_positions_count: 1,
@@ -190,5 +192,9 @@ describe("/api/portfolio", () => {
     expect(j.real_vs_shadow.shadow).toMatchObject({ strategies: 2, closed_trades: 5, total_pnl: 15 });
     expect(j.real_vs_shadow.delta_pnl).toBe(-6.5);
     expect(j.prediction_scorecard.rows[0]).toMatchObject({ status: "pending", label: "Pending market data" });
+    // Next morning before the open the same snapshot's day figures are reset; closed-trade history is not.
+    vi.setSystemTime(ET("2026-12-24T08:00:00"));
+    const next = await (await GET(get())).json();
+    expect(next.real_vs_shadow.real).toMatchObject({ closed_trades: 2, closed_pnl: 8.5, day_realized_pnl: 0, day_unrealized_pnl: 0 });
   });
 });

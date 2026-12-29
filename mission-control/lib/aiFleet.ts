@@ -1,5 +1,6 @@
 /** Round 8: AI fleet pure logic (no I/O). */
 import { todayEt } from "./http";
+import { FIRST_SYNC_GRACE_MINUTES, OPEN_SECS, addDays, closeSecs, etClock, etInstant, isTradingDay, latestSession } from "./marketCalendar";
 
 export type AiAccountStatus = "ok" | "low" | "needs_reauth" | "stale" | "unknown";
 export type AiAccountWindow = { name: string; remaining_pct: number | null; resets_at: string | null };
@@ -160,15 +161,7 @@ export function computeSystemHealth(input: { heartbeats: Beat[]; portfolioSynced
     : stale.length
       ? { name: "Watchers", level: "amber", detail: `${stale.map((b) => b.machine_id).join(", ")} stale${standbyNote}`, jump_target: machinesJump }
       : { name: "Watchers", level: "green", detail: `${fresh.length} machine${fresh.length === 1 ? "" : "s"} live${standbyNote}`, jump_target: null };
-  const rhAge = age(portfolioSyncedAt) / 60;
-  const rhJump: HealthJumpTarget = { tab: "Portfolio", reason: "Robinhood sync stale" };
-  const robinhood: HealthPillar = !Number.isFinite(rhAge)
-    ? { name: "Robinhood Sync", level: "red", detail: "Never synced", jump_target: rhJump }
-    : rhAge > ROBINHOOD_STALE_MINUTES * 4
-      ? { name: "Robinhood Sync", level: "red", detail: `Last sync ${formatRelativeSync(new Date(portfolioSyncedAt as string | Date).toISOString(), now)}`, jump_target: rhJump }
-      : rhAge > ROBINHOOD_STALE_MINUTES
-        ? { name: "Robinhood Sync", level: "amber", detail: `Last sync ${formatRelativeSync(new Date(portfolioSyncedAt as string | Date).toISOString(), now)}`, jump_target: rhJump }
-        : { name: "Robinhood Sync", level: "green", detail: "Synced recently", jump_target: null };
+  const robinhood = robinhoodSyncPillar(portfolioSyncedAt, now);
   const eff = aiAccounts.map((a) => ({ a, s: computeEffectiveStatus(a, now) }));
   const reauth = eff.find((x) => x.s === "needs_reauth");
   const dsLow = aiAccounts.find((a) => isDeepseek(a) && a.balance_usd != null && a.balance_usd < DEEPSEEK_LOW_BALANCE_USD);
@@ -224,6 +217,59 @@ export function formatResetCountdown(resetsAt: string | null | undefined, now: D
   if (s <= 0) return "Resetting now";
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
   return d ? `Resets in ${d}d ${h}h` : `Resets in ${h}h ${m}m`;
+}
+
+
+/** Minutes after the 9:30 ET open before a missing first push of the day counts as overdue. */
+export const ROBINHOOD_OPEN_GRACE_MINUTES = FIRST_SYNC_GRACE_MINUTES;
+
+const etSyncFmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** "Mon, Dec 28, 3:16 PM ET" */
+export function formatEtSync(at: string | Date): string {
+  return `${etSyncFmt.format(new Date(at)).replace(/\u202f/g, " ")} ET`;
+}
+
+function previousTradingDay(date: string): string {
+  let d = addDays(date, -1);
+  while (!isTradingDay(d)) d = addDays(d, -1);
+  return d;
+}
+
+/**
+ * Market-aware Robinhood sync health. The Brokerage Manager only pushes during market hours, so outside
+ * regular hours (premarket, after the close, weekends, holidays) the last push from the latest session is OK.
+ * During the session a push is overdue when it is older than ROBINHOOD_STALE_MINUTES; right after the 9:30 open
+ * the prior session's last push stays OK for ROBINHOOD_OPEN_GRACE_MINUTES.
+ */
+export function robinhoodSyncPillar(portfolioSyncedAt: string | Date | null, now: Date): HealthPillar {
+  const rhJump: HealthJumpTarget = { tab: "Portfolio", reason: "Robinhood sync stale" };
+  const name = "Robinhood Sync" as const;
+  const syncMs = portfolioSyncedAt == null ? NaN : new Date(portfolioSyncedAt).getTime();
+  if (!Number.isFinite(syncMs)) return { name, level: "red", detail: "Never synced", jump_target: rhJump };
+  const { date, secs } = etClock(now);
+  const inSession = isTradingDay(date) && secs >= OPEN_SECS && secs < closeSecs(date);
+  const session = latestSession(now);
+  const sessionOpen = etInstant(session, OPEN_SECS);
+  const priorOpen = etInstant(previousTradingDay(session), OPEN_SECS);
+  const stamp = formatEtSync(portfolioSyncedAt as string | Date);
+  const rel = formatRelativeSync(new Date(syncMs).toISOString(), now);
+  if (!inSession) {
+    if (syncMs >= sessionOpen) return { name, level: "green", detail: `Last sync ${stamp} (market closed)`, jump_target: null };
+    // Nothing arrived during the latest session: that was a real miss, keep flagging it.
+    return { name, level: syncMs >= priorOpen ? "amber" : "red", detail: `Last sync ${rel} (missed the ${session} session)`, jump_target: rhJump };
+  }
+  if (syncMs >= sessionOpen) {
+    const mins = (now.getTime() - syncMs) / 60000;
+    if (mins > ROBINHOOD_STALE_MINUTES * 4) return { name, level: "red", detail: `Last sync ${rel}`, jump_target: rhJump };
+    if (mins > ROBINHOOD_STALE_MINUTES) return { name, level: "amber", detail: `Last sync ${rel}`, jump_target: rhJump };
+    return { name, level: "green", detail: "Synced recently", jump_target: null };
+  }
+  const sinceOpen = (now.getTime() - sessionOpen) / 60000;
+  if (sinceOpen <= ROBINHOOD_OPEN_GRACE_MINUTES && syncMs >= priorOpen)
+    return { name, level: "green", detail: `Last sync ${stamp} (awaiting today's first sync)`, jump_target: null };
+  if (sinceOpen <= ROBINHOOD_STALE_MINUTES * 4 && syncMs >= priorOpen)
+    return { name, level: "amber", detail: `Last sync ${rel} (no sync yet today)`, jump_target: rhJump };
+  return { name, level: "red", detail: `Last sync ${rel} (no sync yet today)`, jump_target: rhJump };
 }
 
 export function formatRelativeSync(lastSyncedAt: string | null | undefined, now: Date): string {

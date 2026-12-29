@@ -7,6 +7,8 @@ import { ensurePositionsSchema } from "@/lib/migrate";
 import { parseThoughtProcess } from "@/lib/decisions";
 import { parseHouseMoneyFields } from "@/lib/houseMoney";
 import { contractKey, contractLabel, deriveSymbol, first, normalizePositionRow, parseOptionFields } from "@/lib/options";
+import { etClock } from "@/lib/marketCalendar";
+import { isStalePositionRow } from "@/lib/portfolioData";
 import { withUnderlyingQuotes } from "@/lib/underlyingPrice";
 
 export const dynamic = "force-dynamic";
@@ -116,6 +118,9 @@ export async function GET(req: Request) {
   const rows = (status === "all"
     ? await sql()`SELECT * FROM position_monitors ORDER BY symbol`
     : await sql()`SELECT * FROM position_monitors WHERE status = ${status} ORDER BY symbol`) as Record<string, unknown>[];
-  const { positions, underlying_quotes } = await withUnderlyingQuotes((rows ?? []).map((r) => normalizePositionRow(r)));
+  // "open" means open now: drop rows whose contracts already expired. Explicit status=closed|all queries stay unfiltered.
+  const today = etClock(new Date()).date;
+  const current = status === "open" ? (rows ?? []).filter((r) => !isStalePositionRow(r, today)) : rows ?? [];
+  const { positions, underlying_quotes } = await withUnderlyingQuotes(current.map((r) => normalizePositionRow(r)));
   return NextResponse.json({ positions, underlying_quotes });
 }
