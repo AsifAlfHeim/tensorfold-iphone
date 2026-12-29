@@ -561,7 +561,7 @@ struct FleetReviewView: View {
                     if handoff.state == .advertising {
                         handoff.stop()
                     } else if let session {
-                        _ = handoff.advertise(session: session)
+                        try? handoff.share(session)
                     }
                 }
                 .font(.caption2.weight(.bold))

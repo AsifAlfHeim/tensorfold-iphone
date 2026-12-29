@@ -134,8 +134,8 @@ struct FleetView: View {
             }
         }
         .task {
-            let base = store.settings.baseURL?.absoluteString ?? ""
-            let tok = store.readToken ?? ""
+            let base = store.settings.endpoint
+            let tok = ""
             await fm.refresh(baseURL: base, token: tok, isDemo: store.isDemo)
         }
     }
@@ -248,17 +248,3 @@ struct MachineCard: View {
             }
         }
     }
-
-    private func ramText(_ hb: MachineHeartbeat) -> String {
-        guard let used = hb.ramUsedGB, let total = hb.ramTotalGB, total > 0 else { return "\(Int(hb.ramPercent))%" }
-        return String(format: "%d%% · %.1f/%.0f GB", Int(hb.ramPercent), used, total)
-    }
-
-    private func gauge(_ name: String, _ v: Double, _ text: String, _ c: Color) -> some View {
-        VStack(spacing: 4) {
-            HStack { Text(name).font(.caption).foregroundStyle(Alena.textMuted); Spacer()
-                Text(text).font(.system(.caption, design: .monospaced).weight(.semibold).monospacedDigit()).foregroundStyle(Alena.text) }
-            Meter(value: v, color: c)
-        }
-    }
-}
