@@ -134,7 +134,7 @@ struct FleetTopologyView: View {
                 let w = max(1, geo.size.width - pad * 2)
                 let h = max(1, geo.size.height - pad * 2)
 
-                func pt(_ node: TopologyNode) -> CGPoint {
+                let pt: (TopologyNode) -> CGPoint = { node in
                     CGPoint(
                         x: pad + CGFloat(min(1, max(0, node.x))) * w,
                         y: pad + CGFloat(min(1, max(0, node.y))) * h
