@@ -150,6 +150,7 @@ struct AlenaApp: App {
     @UIApplicationDelegateAdaptor(AlenaAppDelegate.self) private var appDelegate
     @StateObject private var store: MissionControlStore
     @StateObject private var layout: LayoutCoordinator
+    @StateObject private var fleetManager: FleetManagerViewModel
     private let launch = LaunchConfiguration()
 
     init() {
@@ -162,10 +163,12 @@ struct AlenaApp: App {
             defaults.set(try? JSONEncoder().encode(MissionControlSettings.default), forKey: "alena.missioncontrol.settings")
             _store = StateObject(wrappedValue: MissionControlStore(defaults: defaults, secrets: InMemorySecretStore()))
             _layout = StateObject(wrappedValue: LayoutCoordinator(defaults: nil))
+            _fleetManager = StateObject(wrappedValue: FleetManagerViewModel(snapshot: DemoFleetManager.snapshot()))
             if launch.isUITesting { UIView.setAnimationsEnabled(false) }
         } else {
             _store = StateObject(wrappedValue: MissionControlStore())
             _layout = StateObject(wrappedValue: LayoutCoordinator(defaults: .standard))
+            _fleetManager = StateObject(wrappedValue: FleetManagerViewModel(snapshot: DemoFleetManager.snapshot()))
         }
     }
     @Environment(\.scenePhase) private var scenePhase
@@ -175,6 +178,7 @@ struct AlenaApp: App {
             RootView()
                 .environmentObject(store)
                 .environmentObject(layout)
+                .environmentObject(fleetManager)
                 .onAppear {
                     if !launch.isUITesting { AlenaPushBridge.shared.attach(store: store) }
                 }

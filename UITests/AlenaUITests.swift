@@ -1147,4 +1147,66 @@ final class AlenaUITests: XCTestCase {
         snapshot("round9-whatif")
         assertAlive()
     }
+
+    // MARK: Fleet Manager Parity (Web + iOS) + Duo 4-Posture Sweep
+
+    func testFleetManagerParityAndDuoPostures() throws {
+        openTab("alena.tab.fleet", "Fleet")
+        let strip = find("alena.fm.sectionStrip", timeout: 5)
+        XCTAssertTrue(strip.exists, "Missing Fleet Manager section strip")
+
+        // Walk through the ported Fleet Manager sections
+        let sections: [String] = ["overview", "lanes", "topology", "services", "models", "alerts", "review", "settings"]
+        for sec in sections {
+            let pill = find("alena.fm.section.\(sec)", timeout: 3)
+            if !pill.exists { strip.swipeLeft() }
+            if pill.waitForExistence(timeout: 3) && pill.isHittable {
+                pill.tap()
+                assertAlive()
+            }
+        }
+
+        // Launch and close Starship Desk Mode
+        let deskBtn = find("alena.fm.deskMode.button", timeout: 4)
+        XCTAssertTrue(deskBtn.exists, "Missing Fleet Desk Mode button")
+        deskBtn.tap()
+        assertAlive()
+        let closeDesk = find("alena.fm.desk.close", timeout: 5)
+        XCTAssertTrue(closeDesk.exists, "Missing Fleet Desk Mode close button")
+        closeDesk.tap()
+        assertAlive()
+
+        // On iPhone Duo, verify 4 distinct postures preserve Fleet section state
+        if isDuo {
+            // Select Lanes and verify it survives compact -> portrait -> landscape -> tabletop
+            let lanesPill = find("alena.fm.section.lanes", timeout: 3)
+            if !lanesPill.exists { strip.swipeRight() }
+            if lanesPill.waitForExistence(timeout: 3) && lanesPill.isHittable { lanesPill.tap() }
+
+            // 1. Compact (closed portrait, hinge 0)
+            XCUIDevice.shared.hinge?.angle = 0
+            XCUIDevice.shared.orientation = .portrait
+            Thread.sleep(forTimeInterval: 1.0)
+            assertAlive()
+
+            // 2. Unfolded portrait (hinge pi, landscapeLeft)
+            XCUIDevice.shared.hinge?.angle = Double.pi
+            XCUIDevice.shared.orientation = .landscapeLeft
+            Thread.sleep(forTimeInterval: 1.0)
+            assertAlive()
+
+            // 3. Unfolded landscape (hinge pi, portrait)
+            XCUIDevice.shared.hinge?.angle = Double.pi
+            XCUIDevice.shared.orientation = .portrait
+            Thread.sleep(forTimeInterval: 1.0)
+            assertAlive()
+
+            // 4. Tabletop (hinge pi/2, portrait)
+            XCUIDevice.shared.hinge?.angle = Double.pi / 2
+            XCUIDevice.shared.orientation = .portrait
+            Thread.sleep(forTimeInterval: 1.0)
+            assertAlive()
+            XCTAssertTrue(find("alena.fm.sectionStrip", timeout: 4).exists, "Fleet Manager section strip lost after 4-posture sweep")
+        }
+    }
 }

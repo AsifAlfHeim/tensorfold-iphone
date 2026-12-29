@@ -272,3 +272,22 @@ export const WEEKLY_SCORECARD_DDL = [
     generated_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
 ];
 export const ensureWeeklyScorecardSchema = () => run("weekly-scorecard", WEEKLY_SCORECARD_DDL);
+
+/** Fleet Manager port: triage state, settings, review packets, lane-control audit — additive only. */
+export const FLEET_MANAGER_DDL = [
+  `CREATE TABLE IF NOT EXISTS fleet_alert_states (
+    alert_key TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'acknowledged', 'snoozed')),
+    snoozed_until TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS fleet_settings (
+    id TEXT PRIMARY KEY, settings JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS fleet_review_items (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved', 'needs_fix')),
+    image_a TEXT, image_b TEXT, annotations JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS fleet_lane_control_log (
+    id BIGSERIAL PRIMARY KEY, lane_id TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('pause', 'resume', 'restart')),
+    reason TEXT, forwarded_to_relay BOOLEAN NOT NULL DEFAULT false, status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '',
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+];
+export const ensureFleetManagerSchema = () => run("fleet-manager", FLEET_MANAGER_DDL);
