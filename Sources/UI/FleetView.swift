@@ -3,17 +3,23 @@ import SwiftUI
 struct FleetView: View {
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var layout: LayoutCoordinator
+    @EnvironmentObject private var fm: FleetManagerViewModel
+
+    private static let extraSections: [FleetSection] = [
+        .overview, .lanes, .topology, .services, .models, .alerts, .review, .settings,
+    ]
 
     var body: some View {
         let fleet = store.fleet
         TabScroll(tab: .fleet) {
-            // Round 10: explicit buttons instead of a segmented Picker. On iPhone 18 Pro Max the
-            // system segmented control stayed on AI Fleet after a tap on Machines.
+            // Primary AI Fleet | Machines segment preserved for existing workflows & System Health jump.
             HStack(spacing: 4) {
                 ForEach(FleetSegment.allCases) { segment in
-                    let selected = store.fleetSegment == segment
+                    let targetSection: FleetSection = segment == .aiFleet ? .aiFleet : .machines
+                    let selected = fm.selectedSection == targetSection
                     Button {
                         store.fleetSegment = segment
+                        fm.selectedSection = targetSection
                     } label: {
                         Text(segment.title)
                             .font(.subheadline.weight(.semibold))
@@ -27,23 +33,111 @@ struct FleetView: View {
                     .accessibilityLabel(segment.title)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
+
+                Button {
+                    fm.showDeskMode = true
+                } label: {
+                    Label("Desk", systemImage: "rectangle.inset.filled.and.person.filled")
+                        .font(.caption.weight(.bold))
+                        .lineLimit(1)
+                        .foregroundStyle(Alena.cyan)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 36)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Alena.card))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("alena.fm.deskMode.button")
             }
             .padding(3)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("alena.fleet.segment")
             .id("segment")
-            if store.fleetSegment == .aiFleet {
+
+            // Fleet Manager parity sections strip (Overview, Lanes, Topology, Services, Models, Alerts, Review, Settings).
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Self.extraSections) { section in
+                        let active = fm.selectedSection == section
+                        Button {
+                            fm.selectedSection = section
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: section.systemImage)
+                                    .font(.caption2.weight(.semibold))
+                                Text(section.title)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                if section == .alerts {
+                                    let count = fm.snapshot.alerts.filter { $0.state == .active }.count
+                                    if count > 0 {
+                                        Text("\(count)")
+                                            .font(.caption2.weight(.bold).monospacedDigit())
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Capsule().fill(active ? Color.black.opacity(0.25) : Alena.red.opacity(0.85)))
+                                            .foregroundStyle(active ? Color.black : Color.white)
+                                    }
+                                }
+                            }
+                            .foregroundStyle(active ? Color.black : Alena.textMuted)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 32)
+                            .background(Capsule().fill(active ? Alena.cyan : Alena.cardRaised))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("alena.fm.section.\(section.rawValue)")
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .accessibilityIdentifier("alena.fm.sectionStrip")
+            .id("fm-strip")
+
+            // Active Fleet section body (state lives on FleetManagerViewModel above posture switches).
+            switch fm.selectedSection {
+            case .aiFleet:
                 AiFleetView(store: store).id("aifleet")
-            } else {
+            case .machines:
                 leaderCard(fleet).id("leader")
-                // Round 10: a lone 3rd machine card spans the full width.
                 AdaptivePairGrid(items: fleet.entries, columns: min(layout.posture.columns, 2)) { MachineCard(entry: $0) }
                     .id("machines")
                 keepaliveCard(fleet).id("keepalive")
+            case .overview:
+                FleetOverviewView(fm: fm).id("fm-overview")
+            case .lanes:
+                FleetLanesView(fm: fm).id("fm-lanes")
+            case .topology:
+                FleetTopologyView(fm: fm).id("fm-topology")
+            case .services:
+                FleetServicesView(fm: fm).id("fm-services")
+            case .models:
+                FleetModelsView(fm: fm).id("fm-models")
+            case .alerts:
+                FleetAlertsView(fm: fm).id("fm-alerts")
+            case .review:
+                FleetReviewView(fm: fm).id("fm-review")
+            case .settings:
+                FleetSettingsView(fm: fm).id("fm-settings")
             }
         }
         .monospacedDigit()
+        .onAppear {
+            if fm.selectedSection == .overview {
+                fm.selectedSection = store.fleetSegment == .aiFleet ? .aiFleet : .machines
+            }
+        }
+        .onChange(of: store.fleetSegment) { _, newSeg in
+            let mapped: FleetSection = newSeg == .aiFleet ? .aiFleet : .machines
+            if fm.selectedSection == .aiFleet || fm.selectedSection == .machines || newSeg == .aiFleet {
+                fm.selectedSection = mapped
+            }
+        }
+        .task {
+            let base = store.settings.baseURL?.absoluteString ?? ""
+            let tok = store.readToken ?? ""
+            await fm.refresh(baseURL: base, token: tok, isDemo: store.isDemo)
+        }
     }
 
     private func leaderCard(_ fleet: FleetStatus) -> some View {
@@ -57,7 +151,6 @@ struct FleetView: View {
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .foregroundStyle(fleet.leader == nil ? Alena.red : Alena.text)
             }
-            // Round 10: human-readable failover copy (raw chainDescription stays in the model for tests/logs).
             Text(fleet.chainSummary).font(.footnote).foregroundStyle(Alena.textMuted)
                 .accessibilityIdentifier("alena.fleet.chainSummary")
                 .fixedSize(horizontal: false, vertical: true)
@@ -105,7 +198,6 @@ struct MachineCard: View {
                     gauge("GPU", gpu / 100, "\(Int(gpu))%", gpu > 90 ? Alena.red : Alena.violet)
                 }
                 gauge("RAM", hb.ramPercent / 100, ramText(hb), hb.ramPercent > 90 ? Alena.red : Alena.cyan)
-                // Temp: a gauge when the sensor reports, otherwise an honest "—". Never a fake 0°C.
                 if let t = hb.tempC {
                     gauge("Temp", min(1, max(0, t / 100)), hb.tempText, t > 80 ? Alena.red : (t > 68 ? Alena.amber : Alena.green))
                 } else {
@@ -131,7 +223,6 @@ struct MachineCard: View {
         case .standby: return Badge(text: "Standby", color: Alena.cyan)
         case .gaming: return Badge(text: "Paused (gaming)", color: Alena.violet)
         case .down:
-            // Optional standby (PROLED): resting offline shows a neutral "Standby" instead of a red "Down".
             if OptionalStandbyMachine.isOptional(entry.id) { return Badge(text: "Standby", color: Alena.textMuted) }
             return Badge(text: "Down", color: Alena.red)
         }
@@ -140,7 +231,6 @@ struct MachineCard: View {
     @ViewBuilder private func badges(_ hb: MachineHeartbeat) -> some View {
         if hb.gamingMode || hb.powerText != nil || hb.thermalState?.isElevated == true {
             HStack(spacing: 6) {
-                // The role badge already says "Paused (gaming)"; only show the flag badge when the role doesn't.
                 if hb.gamingMode && entry.role != .gaming {
                     Badge(text: "GAMING.flag", color: Alena.violet, filled: true)
                         .accessibilityLabel("GAMING.flag set")

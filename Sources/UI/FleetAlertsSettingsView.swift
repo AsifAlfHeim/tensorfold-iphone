@@ -439,7 +439,7 @@ struct FleetSettingsView: View {
                 MetricRow(label: "Low Credit Alert", value: String(format: "$%.0f", draft.lowCreditThresholdUSD), color: Alena.amber)
             }
 
-            Stepper(value: $draft.highPaceThresholdPct, in: 50...150, step: 5) {
+            Stepper(value: $draft.highPaceThresholdPct, in: 1...100, step: 5) {
                 MetricRow(label: "High Pace Alert", value: String(format: "%.0f%%", draft.highPaceThresholdPct), color: Alena.red)
             }
 

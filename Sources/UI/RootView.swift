@@ -5,6 +5,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var layout: LayoutCoordinator
     @EnvironmentObject private var store: MissionControlStore
+    @EnvironmentObject private var fleetManager: FleetManagerViewModel
     /// Owned here, above the posture switch, so filters/expansions/drafts survive folds and rotations.
     @StateObject private var ui = UIState()
 
@@ -71,6 +72,23 @@ struct RootView: View {
                 AmbientDeskView()
                     .environmentObject(ui).environmentObject(store).environmentObject(layout).environmentObject(theme)
                     .environment(\.alenaDensity, store.displayPreferences.density)
+            }
+            .fullScreenCover(isPresented: $fleetManager.showDeskMode) {
+                FleetDeskModeView(fm: fleetManager)
+                    .environmentObject(layout).environmentObject(theme)
+                    .preferredColorScheme(.dark)
+            }
+            .onOpenURL { url in
+                if fleetManager.handleDeepLink(url) {
+                    layout.select(.fleet)
+                }
+            }
+            .onContinueUserActivity(ReviewHandoffManager.activityType) { activity in
+                if let payload = ReviewHandoffPayload(userInfo: activity.userInfo) {
+                    layout.select(.fleet)
+                    fleetManager.selectedSection = .review
+                    fleetManager.selectedReviewID = payload.reviewID
+                }
             }
             .environment(\.alenaDensity, store.displayPreferences.density)
             .environmentObject(ui)

@@ -23,6 +23,7 @@ struct FleetReviewView: View {
     @State private var diffMode: ReviewDiffMode = .single
     @State private var splitRatio: Double = 0.5
     @State private var isSaving: Bool = false
+    @StateObject private var handoff = ReviewHandoffManager()
     @State private var statusBanner: String? = nil
 
     private let colorPalette: [(name: String, hex: String, color: Color)] = [
@@ -543,11 +544,11 @@ struct FleetReviewView: View {
         let pfreviewPayload = encodePFReviewPayload(session)
 
         return VStack(alignment: .leading, spacing: 8) {
-            SectionTitle(text: "Bonjour & Handoff", trailing: "READY")
+            SectionTitle(text: "Bonjour & Handoff", trailing: handoff.state.label.uppercased())
             HStack(spacing: 8) {
                 Image(systemName: "bonjour").foregroundStyle(Alena.cyan)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Local Peer Handoff Active")
+                    Text(handoff.state.label)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Alena.text)
                     Text(deepLink)
@@ -556,6 +557,20 @@ struct FleetReviewView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
+                Button(handoff.state == .advertising ? "Stop" : "Advertise") {
+                    if handoff.state == .advertising {
+                        handoff.stop()
+                    } else if let session {
+                        _ = handoff.advertise(session: session)
+                    }
+                }
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Color.black)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(handoff.state == .advertising ? Alena.amber : Alena.cyan))
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("alena.fm.review.handoff")
             }
 
             HStack(spacing: 8) {

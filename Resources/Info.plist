@@ -40,5 +40,59 @@
 	</array>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Alena uses the local network to transfer Fleet Manager screenshot reviews between your devices via Bonjour.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_pf-review._tcp</string>
+	</array>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>com.asifalfheim.tensorfold.fleet.review</string>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.asifalfheim.tensorfold.url</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>alena</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Fleet Review Transfer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.asifalfheim.tensorfold.pfreview</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.asifalfheim.tensorfold.pfreview</string>
+			<key>UTTypeDescription</key>
+			<string>Alena Fleet Review Packet</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>pfreview</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>
