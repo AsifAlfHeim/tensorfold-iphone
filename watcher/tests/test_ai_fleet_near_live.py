@@ -134,7 +134,8 @@ async def test_studio_cadence():
     assert not (await step('studio', st, api, 60))['pushed']
     second = await step('studio', st, api, 90)
     assert set(second) == set(first) and api.count(af.CODEX_USAGE_URL) == 2
-    assert second['codex_plus']['last_synced_at'] == first['codex_plus']['last_synced_at']  # same observation
+    assert second['codex_plus']['last_synced_at'] != first['codex_plus']['last_synced_at']  # polled again
+    assert second['codex_plus']['as_of'] == first['codex_plus']['as_of']  # same observation
     assert second['agy']['last_synced_at'] != first['agy']['last_synced_at']
     await step('studio', st, api, 600)
     assert api.count(af.CODEX_USAGE_URL) == 4

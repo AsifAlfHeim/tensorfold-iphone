@@ -529,6 +529,16 @@ def collect_ai_fleet_snapshot(machine_id, now=None, runner=run_zero_token, http_
         if aid not in due: continue
         try: row = attempt(aid, jobs[aid])
         except Exception as e: row = account_row(aid, 'error', 'local', type(e).__name__)
+        if row and aid in CODEX_HOMES and row.get('as_of'):
+            # Codex is polled every 90 s. last_synced_at records that successful poll while the detail keeps the
+            # observation time. Leave the older time if the underlying usage data itself is stale.
+            observed = _parse_dt(row['as_of'])
+            stale_after = max(2 * ai_fleet_poll_interval_seconds(n), 1200)
+            if observed:
+                if n.timestamp() - observed.timestamp() > 120:
+                    row = {**row, 'detail': f"{row.get('detail') or ''}; usage as of {row['as_of']}"}
+                if n.timestamp() - observed.timestamp() <= stale_after:
+                    row = {**row, 'last_synced_at': _iso(n.timestamp())}
         if row: accounts.append({'last_synced_at': _iso(n.timestamp()), **row, 'collector_machine': machine_id})
     state['notes'] = notes
     return {'machine_id': machine_id, 'collected_at': _iso(n.timestamp()), 'zero_token': True,
