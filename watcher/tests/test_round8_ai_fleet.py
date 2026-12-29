@@ -72,7 +72,7 @@ AGY_TEXT = 'Weekly Limit Remaining\t74%\t2026-12-30T04:13:48Z\nFive Hour Limit R
 
 def test_agy_text_and_structured():
     r = af.parse_agy(json.dumps({'response': AGY_TEXT}))
-    assert r['status'] == 'ok' and r['remaining_pct'] == 74 and r['resets_at'] == '2026-12-28T11:41:16Z'
+    assert r['status'] == 'ok' and r['remaining_pct'] == 74 and r['resets_at'] == '2026-12-30T04:13:48Z'  # weekly is tightest
     assert len(r['windows']) == 2
     assert af.parse_agy(AGY_TEXT)['remaining_pct'] == 74
     data = {'command': {'data': {'groups': [{'buckets': [
@@ -97,9 +97,9 @@ def test_codex_rollout(tmp_path):
     assert r['status'] == 'ok' and r['remaining_pct'] == 40 and r['five_hour_used_pct'] == 30 and r['is_primary']
     b1 = tmp_path / '.codex-biz1'; _rollout(b1, 95, 20); (b1 / 'auth.json').write_text('{}')
     assert af.collect_codex('codex_biz1', NOW)['status'] == 'low'
-    b2 = tmp_path / '.codex-biz2'; _rollout(b2, 90, 20, reset_offset=-60)  # stale 5h window resets to 0
+    b2 = tmp_path / '.codex-biz2'; _rollout(b2, 90, 20, reset_offset=-60)  # expired 5h window: usage unknown, never guessed
     r2 = af.collect_codex('codex_biz2', NOW)
-    assert r2['five_hour_used_pct'] == 0 and r2['status'] == 'needs_reauth' and r2['monthly_cost_usd'] == 30
+    assert r2['five_hour_used_pct'] is None and r2['remaining_pct'] == 80 and r2['status'] == 'needs_reauth' and r2['monthly_cost_usd'] == 30
 
 
 def test_claude_local(tmp_path):
@@ -117,7 +117,11 @@ def test_claude_local(tmp_path):
 def test_xultra_and_local_models(tmp_path):
     assert af.collect_xultra([str(tmp_path / 'none.json')])['status'] == 'unknown'
     p = tmp_path / 'x.json'; p.write_text(json.dumps({'pctUsed': 40, 'asOf': '2026-12-28T10:00:00Z'}))
-    assert af.collect_xultra([str(p)])['remaining_pct'] == 60
+    x = af.collect_xultra([str(p)], NOW)
+    assert (x['status'], x['source'], x['remaining_pct'], x['windows']) == ('unknown', 'manual', None, [])
+    assert 'not live' in x['detail'] and '2026-12-28T10:00:00Z' in x['detail'] and x['last_synced_at'] == '2026-12-28T10:00:00Z'
+    p.write_text('{"pctUsed": 40}'); os.utime(p, (TS - 60, TS - 60))
+    assert af.collect_xultra([str(p)], NOW)['last_synced_at'] == '2026-12-28T14:59:00Z'  # mtime fallback
     off = af.collect_local_models(lambda *a: (_ for _ in ()).throw(OSError()))
     assert off['detail'] == 'Unloaded (RAM free)' and off['remaining_pct'] == 100
     on = af.collect_local_models(lambda *a: (200, {'models': [{'name': 'llama3:8b'}]}))
@@ -126,8 +130,10 @@ def test_xultra_and_local_models(tmp_path):
 
 def test_snapshot_covers_all_accounts():
     snap = af.collect_ai_fleet_snapshot('studio', NOW, runner=lambda *a: (1, '', ''), http_get=lambda *a: (None, None))
-    assert [a['account_id'] for a in snap['accounts']] == list(af.ACCOUNTS) and snap['zero_token'] is True
+    assert [a['account_id'] for a in snap['accounts']] == [a for a in af.ACCOUNTS if a not in af.BOX_ACCOUNTS] and snap['zero_token'] is True
     assert snap['poll_interval_seconds'] == 600
+    assert {a['collector_machine'] for a in snap['accounts']} == {'studio'}
+    assert set(af.owned_accounts('box')) == set(af.BOX_ACCOUNTS)
 
 
 def test_reauth_handler():
@@ -195,7 +201,7 @@ async def test_daemon_wiring(monkeypatch):
     def h(r):
         reqs.append(r)
         return httpx.Response(200, json={'pending_sync_requested': True} if r.method == 'GET' else {'ok': True})
-    monkeypatch.setattr(af, 'collect_ai_fleet_snapshot', lambda m, now=None: {'machine_id': m, 'accounts': []})
+    monkeypatch.setattr(af, 'collect_ai_fleet_snapshot', lambda m, now=None, state=None: {'machine_id': m, 'accounts': []})
     async with httpx.AsyncClient(transport=httpx.MockTransport(h)) as c:
         d = daemon.Daemon(c)
         assert d.ai_fleet_enabled()

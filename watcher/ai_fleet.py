@@ -22,10 +22,14 @@ from zoneinfo import ZoneInfo
 ET = ZoneInfo('America/New_York')
 ACTIVE_INTERVAL = 600      # 10 min, 07:00-23:00 ET
 OVERNIGHT_INTERVAL = 2700  # 45 min, 23:00-07:00 ET
+FAST_INTERVAL = 90         # local files, CLIs and cheap balance reads, all day
+MAX_BACKOFF = 3600         # cap for repeated HTTP 429 without a longer Retry-After
 CHECK_INTERVAL = 15        # fast GET for pending sync / reauth requests
 CMD_TIMEOUT = 8
 REAUTH_TIMEOUT = 5
 DEEPSEEK_BALANCE_URL = 'https://api.deepseek.com/user/balance'
+CLAUDE_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
+CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
 OLLAMA_TAGS_URL = 'http://127.0.0.1:11434/api/tags'
 LOW_PCT = 15.0
 DEEPSEEK_LOW_USD = 5.0
@@ -47,6 +51,19 @@ ACCOUNTS = {
     'local_models': dict(name='Local Models', provider='local', billing_mode='local', monthly_cost_usd=0.0, models=[], is_primary=False),
 }
 CODEX_HOMES = {'codex_plus': '~/.codex', 'codex_biz1': '~/.codex-biz1', 'codex_biz2': '~/.codex-biz2'}
+# Only the Linux box holds these credentials/files (server mirror: BOX_OWNED_ACCOUNTS in mission-control/lib/aiFleet.ts).
+BOX_MACHINE = 'box'
+BOX_ACCOUNTS = ('claude', 'codex_biz2', 'xultra')
+SLOW_SOURCES = ('claude', 'xultra')  # plus every '<codex seat>:api' source
+
+
+class SourceUnavailable(Exception):
+    """Transient failure: publish nothing, so the last good row ages honestly. Message is a safe type/status."""
+
+
+class RateLimited(SourceUnavailable):
+    def __init__(self, retry_after=None):
+        super().__init__('HTTP 429'); self.retry_after = retry_after
 
 REAUTH = {
     'perplexity_pro': dict(cmd=('perplexity', 'auth', 'login', '--device-code'), url='https://www.perplexity.ai/settings/account', hint='Sign in to Perplexity, then run `perplexity auth login` on the host if prompted.'),
@@ -95,6 +112,67 @@ def ai_fleet_poll_interval_seconds(now=None):
     return ACTIVE_INTERVAL if 7 <= h < 23 else OVERNIGHT_INTERVAL
 
 
+def owned_accounts(machine_id):
+    box = str(machine_id).strip().lower() == BOX_MACHINE
+    return [a for a in ACCOUNTS if (a in BOX_ACCOUNTS) == box]
+
+
+def source_interval_seconds(source, now=None):
+    slow = source in SLOW_SOURCES or source.endswith(':api')
+    return ai_fleet_poll_interval_seconds(now) if slow else FAST_INTERVAL
+
+
+def due_sources(machine_id, state, now=None, force=False):
+    """Sources to read this tick. A forced sync ignores cadence but never an active 429 backoff."""
+    n = _now(now); ts = n.timestamp()
+    owned = owned_accounts(machine_id)
+    last, backoff = state.get('last', {}), state.get('backoff', {})
+    due = [s for s in owned + [f'{a}:api' for a in owned if a in CODEX_HOMES]
+           if ts >= backoff.get(s, {}).get('until', 0)
+           and (force or ts - last.get(s, float('-inf')) >= source_interval_seconds(s, n))]
+    return due + [s[:-4] for s in due if s.endswith(':api') and s[:-4] not in due]
+
+
+def _back_off(state, source, error, now):
+    fails = state.setdefault('backoff', {}).get(source, {}).get('fails', 0) + 1
+    delay = max(min(source_interval_seconds(source, now) * 2 ** min(fails, 10), MAX_BACKOFF), error.retry_after or 0)
+    state['backoff'][source] = {'fails': fails, 'until': _now(now).timestamp() + delay}
+
+
+def _reset_iso(v):
+    """Whole-second UTC ISO, or None: the server and iOS both reject free-form reset strings."""
+    d = _parse_dt(v)
+    return _iso(round(d.timestamp())) if d else None
+
+
+def window_name(minutes):
+    if minutes == 10080: return 'weekly'
+    if minutes % 1440 == 0: return f'{minutes // 1440}d'
+    return f'{minutes // 60}h' if minutes % 60 == 0 else f'{minutes}m'
+
+
+def used_window(name, used, reset, now_ts):
+    """An already-expired window has unknown usage and an unknown next reset; never guess either."""
+    d = _parse_dt(reset)
+    if d and d.timestamp() < now_ts: return {'name': name, 'remaining_pct': None, 'resets_at': None}
+    return {'name': name, 'remaining_pct': round(min(100, max(0, 100 - used)), 2), 'resets_at': _reset_iso(reset)}
+
+
+def quota_fields(windows):
+    """Headline fields all describe the same window: the tightest one (soonest reset on a tie)."""
+    known = [w for w in windows if w['remaining_pct'] is not None]
+    w = min(known, key=lambda w: (w['remaining_pct'], w['resets_at'] or '9'), default={})
+    return {'windows': windows, 'remaining_pct': w.get('remaining_pct'), 'primary_window': w.get('name'), 'resets_at': w.get('resets_at')}
+
+
+def _used(w):
+    return None if w is None or w['remaining_pct'] is None else round(100 - w['remaining_pct'], 2)
+
+
+def _pct(v):
+    return '?' if v is None else f'{v:g}%'
+
+
 def redact_email(email):
     if not email or '@' not in str(email): return None
     user, domain = str(email).split('@', 1)
@@ -103,7 +181,8 @@ def redact_email(email):
 
 def account_row(account_id, status='unknown', source='local', detail=None, **extra):
     row = {'account_id': account_id, **ACCOUNTS[account_id], 'models': list(ACCOUNTS[account_id]['models']),
-           'status': status, 'source': source, 'detail': detail, 'remaining_pct': None, 'resets_at': None}
+           'display_name': ACCOUNTS[account_id]['name'], 'status': status, 'source': source, 'detail': detail,
+           'remaining_pct': None, 'credits_remaining': None, 'primary_window': None, 'windows': [], 'resets_at': None}
     row.update(extra)
     return row
 
@@ -145,7 +224,8 @@ def parse_perplexity(status, usage):
         st = 'low' if (pct is not None and pct < LOW_PCT and (credits or 0) <= 0) else 'ok'
     return account_row('perplexity_pro', st, 'cli', f"{plan.get('tier') or 'pro'} plan",
                        email=redact_email(status.get('email')), plan_tier=plan.get('tier'),
-                       credits=credits, remaining_pct=pct, resets_at=_iso(included.get('resets_at')))
+                       credits=credits, credits_remaining=credits,
+                       **quota_fields([] if pct is None else [{'name': 'included', 'remaining_pct': pct, 'resets_at': _reset_iso(included.get('resets_at'))}]))
 
 
 def collect_perplexity(runner=run_zero_token):
@@ -179,7 +259,16 @@ def _http_get_json(url, headers=None, timeout=CMD_TIMEOUT):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read() or b'null')
     except urllib.error.HTTPError as e:
-        return e.code, None
+        return e.code, {'retry_after': _f(e.headers.get('Retry-After'))} if e.code == 429 else None
+
+
+def _get_usage(http_get, url, headers):
+    """Read a free usage endpoint; any failure becomes SourceUnavailable carrying only a type or status."""
+    try: code, data = http_get(url, headers)
+    except Exception as e: raise SourceUnavailable(type(e).__name__) from None
+    if code == 429: raise RateLimited((data or {}).get('retry_after'))
+    if code != 200 or not isinstance(data, dict): raise SourceUnavailable(f'HTTP {code}')
+    return data
 
 
 def collect_deepseek(http_get=_http_get_json):
@@ -187,6 +276,7 @@ def collect_deepseek(http_get=_http_get_json):
     if not key: return account_row('deepseek', 'unknown', 'api', 'DEEPSEEK_API_KEY not set')
     try: code, data = http_get(DEEPSEEK_BALANCE_URL, {'Authorization': 'Bearer ' + key, 'Accept': 'application/json'})
     except Exception as e: return account_row('deepseek', 'error', 'api', type(e).__name__)
+    if code == 429: raise RateLimited((data or {}).get('retry_after'))
     return parse_deepseek(code, data)
 
 
@@ -206,21 +296,21 @@ def parse_agy(text):
             for b in g.get('buckets', []) or []:
                 frac = _f(b.get('remaining_fraction'))
                 if frac is not None:
-                    windows.append({'window': b.get('window'), 'remaining_pct': round(min(1, max(0, frac)) * 100, 2), 'resets_at': b.get('reset_time')})
+                    name = b.get('window') or b.get('name') or 'window'
+                    if len(groups) > 1 and g.get('name'): name = f"{g['name']} {name}"
+                    windows.append({'name': name, 'window': b.get('window'), 'remaining_pct': round(min(1, max(0, frac)) * 100, 2), 'resets_at': _reset_iso(b.get('reset_time'))})
         for k in ('response', 'text', 'output'):
             if isinstance(data.get(k), str): texts.append(data[k])
     if not windows:
         for t in texts:
             for name, pct, reset in AGY_LINE.findall(t):
-                windows.append({'window': name.strip().lower().replace(' limit', '').replace(' ', '_'), 'remaining_pct': float(pct), 'resets_at': reset})
+                key = name.strip().lower().replace(' limit', '').replace(' ', '_')
+                windows.append({'name': key.replace('five_hour', '5h'), 'window': key, 'remaining_pct': float(pct), 'resets_at': _reset_iso(reset)})
     if not windows:
         if AUTH_ERR.search(' '.join(texts)): return account_row('agy', 'needs_reauth', 'cli', 'agy login required')
         return account_row('agy', 'unknown', 'cli', 'no agy quota windows')
-    rem = min(w['remaining_pct'] for w in windows)
-    resets = [d for d in (_parse_dt(w['resets_at']) for w in windows) if d]
-    soon = min(resets) if resets else None
-    return account_row('agy', 'low' if rem < LOW_PCT else 'ok', 'cli', f'{rem:g}% left', remaining_pct=rem,
-                       resets_at=_iso(soon.timestamp()) if soon else None, windows=windows)
+    quota = quota_fields(windows); rem = quota['remaining_pct']
+    return account_row('agy', 'low' if rem < LOW_PCT else 'ok', 'cli', f'{rem:g}% left', **quota)
 
 
 def collect_agy(runner=run_zero_token):
@@ -258,7 +348,27 @@ def parse_claude_usage_log(text):
     return None
 
 
-def collect_claude(home=None, now=None):
+def fetch_claude_usage(token, now, http_get):
+    data = _get_usage(http_get, CLAUDE_USAGE_URL, {
+        'Authorization': 'Bearer ' + token, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'claude-code/2.0'})
+    windows = []
+    for key, name in (('five_hour', '5h'), ('seven_day', 'weekly')):
+        w = data.get(key) if isinstance(data.get(key), dict) else {}
+        used = _f(w.get('utilization'))
+        if used is not None: windows.append(used_window(name, used, w.get('resets_at'), _now(now).timestamp()))
+    if not windows: raise SourceUnavailable('no usage windows')
+    return windows
+
+
+def claude_row(windows, source, **extra):
+    by = {w['name']: _used(w) for w in windows}
+    quota = quota_fields(windows); rem = quota['remaining_pct']
+    st = 'unknown' if rem is None else 'low' if rem < LOW_PCT else 'ok'
+    return account_row('claude', st, source, ' / '.join(f'{k} {_pct(v)}' for k, v in by.items()).replace('weekly', 'wk') + ' used',
+                       five_hour_used_pct=by.get('5h'), weekly_used_pct=by.get('weekly'), **quota, **extra)
+
+
+def collect_claude(home=None, now=None, http_get=None):
     now_ts = _now(now).timestamp()
     root = Path(home or os.getenv('CLAUDE_CONFIG_DIR') or Path.home() / '.claude')
     creds = _loads(_tail(root / '.credentials.json')) or {}
@@ -269,73 +379,95 @@ def collect_claude(home=None, now=None):
     # OAuth access tokens auto-refresh; only an expired token with no refresh token needs a human.
     if exp and exp < now_ts and not oauth.get('refreshToken'):
         return account_row('claude', 'needs_reauth', 'local', 'OAuth token expired', auth=True)
-    usage = None
+    if http_get and oauth.get('accessToken'):
+        # The CLI rotates this token; it is re-read every poll and never refreshed here.
+        if exp and exp < now_ts: raise SourceUnavailable('access token expired; waiting for the Claude CLI to refresh it')
+        return claude_row(fetch_claude_usage(oauth['accessToken'], now, http_get), 'api', auth=True)
+    usage, seen = None, None
     for pattern in (str(root / 'usage.log'), os.path.expanduser('~/.alena/claude-usage.log')):
         for p in globmod.glob(pattern):
-            usage = parse_claude_usage_log(_tail(p)) or usage
+            hit = parse_claude_usage_log(_tail(p))
+            if hit: usage, seen = hit, os.path.getmtime(p)
     if usage is None:
         logs = sorted(globmod.glob(str(root / 'projects' / '**' / '*.jsonl'), recursive=True), key=lambda p: os.path.getmtime(p))[-8:]
         for p in logs:
             hits = CLAUDE_EVENT_PAT.findall(_tail(p))
-            if hits: usage = (float(hits[-1][0]) * 100, int(hits[-1][1]), float(hits[-1][2]) * 100, int(hits[-1][3]))
+            if hits: usage = (float(hits[-1][0]) * 100, int(hits[-1][1]), float(hits[-1][2]) * 100, int(hits[-1][3])); seen = os.path.getmtime(p)
     if usage:
         five, r5, week, r7 = usage
-        if r5 < now_ts: five = 0.0
-        if r7 < now_ts: week = 0.0
-        rem = round(100 - max(five, week), 2)
-        nxt = min(r for r in (r5, r7) if r >= now_ts) if any(r >= now_ts for r in (r5, r7)) else None
-        return account_row('claude', 'low' if rem < LOW_PCT else 'ok', 'local', f'5h {five:g}% / wk {week:g}% used',
-                           auth=has_auth, remaining_pct=rem, resets_at=_iso(nxt), five_hour_used_pct=five, weekly_used_pct=week)
+        return claude_row([used_window('5h', five, r5, now_ts), used_window('weekly', week, r7, now_ts)], 'local',
+                          auth=has_auth, last_synced_at=_iso(min(seen, now_ts)))
     if has_auth: return account_row('claude', 'ok', 'local', 'Signed in; no local usage log', auth=True)
     return account_row('claude', 'unknown', 'local', 'No local Claude auth found', auth=False)
 
 
 # ---------------------------------------------------------------- codex ---
 
-def _codex_limits(rec, now_ts):
+def _codex_limits(rec):
+    """[(used_percent, window_minutes, resets_at)] for the main Codex limit; one or two windows."""
     p = rec.get('payload') if isinstance(rec.get('payload'), dict) else {}
-    if p.get('type') != 'token_count' or not isinstance(p.get('rate_limits'), dict): return None
-    lim = p['rate_limits']; pri, sec = lim.get('primary'), lim.get('secondary')
-    if not isinstance(pri, dict) or not isinstance(sec, dict): return None
-    try:
-        out = []
-        for b in (pri, sec):
-            used, win, reset = float(b['used_percent']), int(b['window_minutes']), float(b['resets_at'])
-            if reset < now_ts:
-                used = 0.0
-                while win > 0 and reset < now_ts: reset += win * 60
-            out.append((used, win, reset))
+    lim = p.get('rate_limits')
+    if p.get('type') != 'token_count' or not isinstance(lim, dict): return None
+    if lim.get('limit_id') not in (None, 'codex'): return None  # e.g. 'premium' is a separate quota
+    try: return [(float(b['used_percent']), int(b['window_minutes']), float(b['resets_at']))
+                 for b in (lim.get('primary'), lim.get('secondary')) if isinstance(b, dict)] or None
     except (KeyError, TypeError, ValueError): return None
-    return out
 
 
 def parse_codex_home(home, now=None, scan_files=4):
-    now_ts = _now(now).timestamp()
+    """Newest rate-limit observation in the local session logs: {'limits', 'as_of' (unix), 'source'} or None."""
     files = sorted(Path(home).glob('sessions/**/*.jsonl'), key=lambda p: p.stat().st_mtime, reverse=True)[:scan_files]
+    best = None
     for path in files:
         for line in reversed(_tail(path, 262144).splitlines()):
             line = line.strip()
             if not line.startswith('{'): continue
             try: rec = json.loads(line)
             except ValueError: continue
-            got = _codex_limits(rec, now_ts) if isinstance(rec, dict) else None
-            if got: return {'five_hour': got[0], 'weekly': got[1], 'as_of': rec.get('timestamp')}
-    return None
+            got = _codex_limits(rec) if isinstance(rec, dict) else None
+            if not got: continue
+            seen = _parse_dt(rec.get('timestamp'))
+            as_of = min(seen.timestamp() if seen else path.stat().st_mtime, _now(now).timestamp())
+            if best is None or as_of > best['as_of']: best = {'limits': got, 'as_of': as_of, 'source': 'local'}
+            break
+    return best
 
 
-def collect_codex(seat, now=None):
-    home = Path(os.path.expanduser(os.getenv('CODEX_HOME') if seat == 'codex_plus' and os.getenv('CODEX_HOME') else CODEX_HOMES[seat]))
+def codex_home(seat):
+    return Path(os.path.expanduser(os.getenv('CODEX_HOME') if seat == 'codex_plus' and os.getenv('CODEX_HOME') else CODEX_HOMES[seat]))
+
+
+def fetch_codex_usage(seat, now, http_get):
+    """Authoritative usage observation from the free usage endpoint, or None when the seat has no OAuth token here."""
+    tokens = (_loads(_tail(codex_home(seat) / 'auth.json')) or {}).get('tokens') or {}
+    if not tokens.get('access_token'): return None
+    data = _get_usage(http_get, CODEX_USAGE_URL, {'Authorization': 'Bearer ' + tokens['access_token'],
+                                                  'ChatGPT-Account-Id': tokens.get('account_id') or '', 'User-Agent': 'codex-cli'})
+    lim = data.get('rate_limit') if isinstance(data.get('rate_limit'), dict) else {}
+    try: limits = [(float(b['used_percent']), int(b['limit_window_seconds']) // 60, float(b['reset_at']))
+                   for b in (lim.get('primary_window'), lim.get('secondary_window')) if isinstance(b, dict)]
+    except (KeyError, TypeError, ValueError): limits = []
+    if not limits: raise SourceUnavailable('no usage windows')
+    return {'limits': limits, 'as_of': _now(now).timestamp(), 'source': 'api'}
+
+
+def collect_codex(seat, now=None, api=None):
+    """Publish whichever is newer: the local session log or `api`, the last usage-endpoint observation."""
+    home = codex_home(seat)
     auth = (home / 'auth.json').exists()
     if not home.exists(): return account_row(seat, 'unknown', 'local', f'{home} not found', auth=False)
-    parsed = parse_codex_home(home, now)
-    if not parsed:
+    found = [o for o in (api, parse_codex_home(home, now)) if o]
+    if not found:
         return account_row(seat, 'ok' if auth else 'needs_reauth', 'local', 'No rate_limits yet' if auth else 'auth.json missing', auth=auth)
-    (p, _, pr), (s, _, sr) = parsed['five_hour'], parsed['weekly']
-    rem = round(100 - max(p, s), 2)
-    st = 'low' if rem < LOW_PCT else 'ok'
-    if not auth: st = 'needs_reauth'
-    return account_row(seat, st, 'local', f'5h {p:g}% / wk {s:g}% used', auth=auth, remaining_pct=rem,
-                       resets_at=_iso(min(pr, sr)), five_hour_used_pct=p, weekly_used_pct=s, as_of=parsed['as_of'])
+    obs = max(found, key=lambda o: o['as_of'])
+    windows = [used_window(window_name(m), used, reset, _now(now).timestamp()) for used, m, reset in obs['limits']]
+    by = {w['name']: _used(w) for w in windows}
+    quota = quota_fields(windows); rem = quota['remaining_pct']
+    st = 'needs_reauth' if not auth else 'unknown' if rem is None else 'low' if rem < LOW_PCT else 'ok'
+    as_of = _iso(obs['as_of'])
+    # last_synced_at is the observation time, so re-reading an old log never looks like fresh data.
+    return account_row(seat, st, obs['source'], ' / '.join(f'{k} {_pct(v)}' for k, v in by.items()).replace('weekly', 'wk') + ' used',
+                       auth=auth, five_hour_used_pct=by.get('5h'), weekly_used_pct=by.get('weekly'), as_of=as_of, last_synced_at=as_of, **quota)
 
 
 # --------------------------------------------------------- xultra/local ---
@@ -345,10 +477,9 @@ def collect_xultra(paths=None, now=None):
         if not os.path.exists(p): continue
         data = _loads(_tail(p))
         if not data: return account_row('xultra', 'error', 'manual', 'xultra.json parse error')
-        used = _f(data.get('pctUsed'))
-        rem = None if used is None else round(100 - used, 2)
-        return account_row('xultra', 'unknown' if rem is None else ('low' if rem < LOW_PCT else 'ok'), 'manual',
-                           'manual observation', remaining_pct=rem, resets_at=data.get('resetsAt'), as_of=data.get('asOf'))
+        seen = _parse_dt(data.get('asOf')) or _parse_dt(os.path.getmtime(p))
+        as_of = _iso(min(seen, _now(now)).timestamp())
+        return account_row('xultra', 'unknown', 'manual', f'Manual snapshot, not live; as of {as_of}', as_of=as_of, last_synced_at=as_of)
     return account_row('xultra', 'unknown', 'manual', 'No observation')
 
 
@@ -363,16 +494,43 @@ def collect_local_models(http_get=_http_get_json):
 
 # ------------------------------------------------------------ snapshot ---
 
-def collect_ai_fleet_snapshot(machine_id, now=None, runner=run_zero_token, http_get=_http_get_json):
+def collect_ai_fleet_snapshot(machine_id, now=None, runner=run_zero_token, http_get=_http_get_json, state=None):
+    """Collect this machine's accounts. With `state`, only the sources listed in state['due'] are read."""
     n = _now(now)
-    jobs = [lambda: collect_perplexity(runner), lambda: collect_deepseek(http_get), lambda: collect_agy(runner),
-            lambda: collect_claude(now=n), *[(lambda s=s: collect_codex(s, n)) for s in CODEX_HOMES],
-            lambda: collect_xultra(now=n), lambda: collect_local_models(http_get)]
-    order = list(ACCOUNTS)
+    state = {} if state is None else state
+    due = state.pop('due', None)
+    if due is None: due = due_sources(machine_id, state, n, force=True)
+    api, notes = state.setdefault('codex_api', {}), []
+
+    def attempt(source, job):
+        try: got = job()
+        except SourceUnavailable as e:
+            if isinstance(e, RateLimited): _back_off(state, source, e, n)
+            notes.append(f'{source}: {e}')
+            return None
+        state.get('backoff', {}).pop(source, None)
+        return got
+
+    def codex(seat):
+        errors = len(notes)
+        if f'{seat}:api' in due:
+            got = attempt(f'{seat}:api', lambda: fetch_codex_usage(seat, n, http_get))
+            if got: api[seat] = got
+        row = collect_codex(seat, n, api.get(seat))
+        if len(notes) > errors and row.get('auth') and not row['windows']: raise SourceUnavailable('no usage observation')
+        return row
+
+    jobs = {'perplexity_pro': lambda: collect_perplexity(runner), 'deepseek': lambda: collect_deepseek(http_get),
+            'agy': lambda: collect_agy(runner), 'claude': lambda: collect_claude(now=n, http_get=http_get),
+            **{s: (lambda s=s: codex(s)) for s in CODEX_HOMES},
+            'xultra': lambda: collect_xultra(now=n), 'local_models': lambda: collect_local_models(http_get)}
     accounts = []
-    for i, job in enumerate(jobs):
-        try: accounts.append(job())
-        except Exception as e: accounts.append(account_row(order[i], 'error', 'local', type(e).__name__))
+    for aid in ACCOUNTS:
+        if aid not in due: continue
+        try: row = attempt(aid, jobs[aid])
+        except Exception as e: row = account_row(aid, 'error', 'local', type(e).__name__)
+        if row: accounts.append({'last_synced_at': _iso(n.timestamp()), **row, 'collector_machine': machine_id})
+    state['notes'] = notes
     return {'machine_id': machine_id, 'collected_at': _iso(n.timestamp()), 'zero_token': True,
             'poll_interval_seconds': ai_fleet_poll_interval_seconds(n), 'accounts': accounts}
 
@@ -454,14 +612,23 @@ async def poll_and_push_ai_fleet(client_get, client_post, machine_id, state, now
             try: updates.append(await _maybe(reauth(req, now=n)))
             except Exception: updates.append({'id': req.get('id'), 'account_id': req.get('account_id'), 'status': 'error'})
             done.add(req.get('id'))
-    due = ts - state.get('last_push', float('-inf')) >= ai_fleet_poll_interval_seconds(n)
-    if not (force or due or remote.get('pending_sync_requested') or updates): return out
+    sync = force or bool(remote.get('pending_sync_requested'))
+    due = due_sources(machine_id, state, n, force=sync)
+    if not (sync or due or updates): return out
+    # Marked before collecting, so a failed read or post waits for the next interval instead of retrying every tick.
+    state.setdefault('last', {}).update((s, ts) for s in due)
+    state['due'] = due
     payload = await _maybe(collect(machine_id, now=n))
+    # Rows from a failed post go out with the next one, still carrying their original last_synced_at.
+    unsent = {**state.get('unsent', {}), **{r['account_id']: r for r in payload.get('accounts') or []}}
+    state['unsent'] = unsent
+    payload['accounts'] = list(unsent.values())
     if updates: payload['reauth_updates'] = updates
     resp = _json(await _maybe(client_post('/api/ai-fleet', payload)))
-    state['last_push'] = ts
+    state['last_push'], state['unsent'] = ts, {}
     out.update(pushed=True, reauth_updates=updates, payload=payload)
-    alerts = resp.get('alerts_fired') or []
+    alerts = resp.get('alerts_fired')
+    if not isinstance(alerts, list): alerts = []  # the deployed server returns a count
     sent = state.setdefault('ntfy_sent', set())
     fresh = [a for a in alerts if json.dumps(a, sort_keys=True, default=str) not in sent]
     if fresh and os.getenv('NTFY_URL') and notify:

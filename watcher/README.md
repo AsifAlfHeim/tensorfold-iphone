@@ -71,3 +71,12 @@ scoring; outside those hours only local scoring runs. HTTP 429 establishes a clo
 cooldown using numeric Retry-After (60 seconds otherwise). Predictions are speculative and carry confidence and source metadata;
 no guarantee is made that a headline precedes a move. Packets include JSON and
 Markdown. Production credentials and provider integration were not exercised.
+
+## AI fleet collectors
+
+`ai_fleet.py` runs inside the daemon and reads usage metadata only (no inference). Accounts are split by owner:
+`box_ai_fleet.py` on the Linux box owns `claude`, `codex_biz2` and `xultra`; Studio owns the rest, with other
+machines as standby. `/api/ai-fleet` enforces the split. Local files, CLIs and the DeepSeek balance are read every
+90 s; the Claude and Codex usage endpoints every 10 min (45 min from 11 PM to 7 AM ET). Rows carry the time of the
+underlying observation in `last_synced_at`. Box commands: `python3 box_ai_fleet.py start|status|stop`, or
+`--dry-run` / `--once`.

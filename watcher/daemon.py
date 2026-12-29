@@ -1139,7 +1139,7 @@ class Daemon:
             r = await self.client.post(url, content=msg.encode(), headers={'Title': 'Alena AI Fleet'}); r.raise_for_status()
         return await ai_fleet.poll_and_push_ai_fleet(
             get, post, self.machine, self.ai_fleet_state, now=now, force=force,
-            collect=lambda m, now=None: asyncio.to_thread(ai_fleet.collect_ai_fleet_snapshot, m, now),
+            collect=lambda m, now=None: asyncio.to_thread(ai_fleet.collect_ai_fleet_snapshot, m, now, state=self.ai_fleet_state),
             reauth=lambda req, now=None: asyncio.to_thread(ai_fleet.handle_reauth_request, req, now),
             notify=notify)
 

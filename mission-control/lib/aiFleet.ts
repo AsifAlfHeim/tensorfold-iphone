@@ -295,6 +295,34 @@ export function defaultReauthSupport(accountId: string): ReauthSupport {
   return { supported: false, method: "manual", verification_url: m?.[0] ?? null, instructions: m?.[1] ?? "This account must be re-authenticated manually on its provider site." };
 }
 
+/** Accounts whose credentials or manual file exist only on the Linux box (mirror of BOX_ACCOUNTS in watcher/ai_fleet.py). */
+export const BOX_OWNED_ACCOUNTS: readonly string[] = ["claude", "codex_biz2", "xultra"];
+export const STANDBY_TAKEOVER_MINUTES = 20;
+
+/** Collector identity: per-row first, then the top-level ids that older watchers send. */
+export function collectorOf(row: Record<string, unknown>, body: Record<string, unknown>): string | null {
+  for (const v of [row.collector_machine, body.collector_machine, body.machine_id])
+    if (typeof v === "string" && v.trim()) return v.trim().toLowerCase();
+  return null;
+}
+
+/**
+ * Row ownership. Box accounts are written only by the box. Studio owns the rest; any other collector may write one only
+ * when Studio's row has not been written for STANDBY_TAKEOVER_MINUTES. Liveness uses the server-side updated_at, not
+ * collector clocks. A collector also cannot replace its own row with an older observation (e.g. after a restart).
+ */
+export function shouldAcceptAccountRow(
+  accountId: string, machine: string | null, lastSyncedAt: string,
+  stored: { collector_machine?: unknown; last_synced_at?: unknown; updated_at?: unknown } | undefined, now: Date,
+): boolean {
+  const owner = BOX_OWNED_ACCOUNTS.includes(accountId) ? "box" : "studio";
+  const t = (v: unknown) => (v == null ? NaN : new Date(v as string).getTime());
+  const storedBy = stored?.collector_machine == null ? null : String(stored.collector_machine).trim().toLowerCase();
+  if (machine === owner) return !(storedBy === owner && Date.parse(lastSyncedAt) < t(stored?.last_synced_at));
+  if (owner === "box") return false;
+  return !(storedBy === owner && now.getTime() - t(stored?.updated_at) <= STANDBY_TAKEOVER_MINUTES * 60000);
+}
+
 /** Normalizes a DB/collector row into an AiFleetAccount. */
 export function toAccount(r: Record<string, unknown>): AiFleetAccount {
   const n = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));

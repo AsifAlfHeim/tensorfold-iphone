@@ -5,7 +5,7 @@ import { ensureAiFleetSchema } from "@/lib/migrate";
 import { sendApnsAlert } from "@/lib/apns";
 import {
   ALERT_COOLDOWN_MS, buildSevenDaySparkline, computeAlertTriggers, computeBestAvailableLane, computeEffectiveStatus,
-  computeSpendSummary, computeSyncCooldownRemaining, toAccount, type AiFleetResponse, type AiReauthSession,
+  collectorOf, computeSpendSummary, computeSyncCooldownRemaining, shouldAcceptAccountRow, toAccount, type AiFleetResponse, type AiReauthSession,
 } from "@/lib/aiFleet";
 
 export const dynamic = "force-dynamic";
@@ -67,12 +67,15 @@ export async function POST(req: Request) {
   await ensureAiFleetSchema();
   const db = sql(), today = todayEt();
   const list = Array.isArray(b.accounts) ? b.accounts.filter(isObj) : [];
-  let upserted = 0;
+  let upserted = 0, skipped = 0;
   for (const raw of list) {
     const id = str(raw.account_id);
     if (!id) continue;
-    const a = toAccount({ ...raw, last_synced_at: ts(raw.last_synced_at) ?? new Date().toISOString() });
-    const prev = (await db`SELECT balance_usd FROM ai_fleet_accounts WHERE account_id = ${id}`) as R[];
+    const now = new Date(), machine = collectorOf(raw, b);
+    const observed = Math.min(Date.parse(ts(raw.last_synced_at) ?? now.toISOString()), now.getTime());
+    const a = toAccount({ ...raw, collector_machine: machine, last_synced_at: new Date(observed).toISOString() });
+    const prev = (await db`SELECT balance_usd, collector_machine, last_synced_at, updated_at FROM ai_fleet_accounts WHERE account_id = ${id}`) as R[];
+    if (!shouldAcceptAccountRow(id, machine, a.last_synced_at, prev[0], now)) { skipped++; continue; }
     await db`INSERT INTO ai_fleet_accounts (account_id, display_name, provider, models, billing_mode, monthly_cost_usd, status,
         remaining_pct, balance_usd, credits_remaining, primary_window, windows, resets_at, source, collector_machine, detail, is_primary, last_synced_at, updated_at)
       VALUES (${id}, ${a.display_name}, ${a.provider}, ${JSON.stringify(a.models)}::jsonb, ${a.billing_mode}, ${a.monthly_cost_usd}, ${a.status},
@@ -121,5 +124,5 @@ export async function POST(req: Request) {
       ON CONFLICT (alert_key) DO UPDATE SET last_status = EXCLUDED.last_status, last_alerted_at = now()`;
     alerts_fired++;
   }
-  return NextResponse.json({ ok: true, upserted, alerts_fired });
+  return NextResponse.json({ ok: true, upserted, skipped, alerts_fired });
 }
