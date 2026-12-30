@@ -138,15 +138,15 @@ public enum ZeroDTECloseout {
         switch state(at: now, zeroDTECount: zeroDTECount) {
         case .due(let r, _): return "0DTE Closeout · \(compact(r))"
         case .noneDue: return "0DTE Closeout · None due today"
-        case .pastDeadline: return "0DTE Closeout · Past 3:20 PM ET"
+        case .pastDeadline: return "0DTE Closeout · Past \(ExchangeSession(now).cutoff)"
         case .marketClosed: return "0DTE Closeout · Market closed"
         }
     }
 
     public static func detail(at now: Date, zeroDTECount: Int) -> String? {
         switch state(at: now, zeroDTECount: zeroDTECount) {
-        case .due(_, let n): return "\(n) 0DTE due by 3:20 PM ET"
-        case .pastDeadline(let n): return "\(n) 0DTE open past 3:20 PM ET · close now"
+        case .due(_, let n): return "\(n) 0DTE due by \(ExchangeSession(now).cutoff)"
+        case .pastDeadline(let n): return "\(n) 0DTE open past \(ExchangeSession(now).cutoff) · close now"
         case .noneDue, .marketClosed: return nil
         }
     }

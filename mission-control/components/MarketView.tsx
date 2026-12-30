@@ -96,7 +96,7 @@ export function MarketView({ rows, watchlist = [...CORE_SYMBOLS], positions = []
           <div><small>Support</small><b className="up">{levels(kl?.support)}</b></div>
           <div><small>Resistance</small><b className="down">{levels(kl?.resistance)}</b></div>
           <div><small>Regime</small><b>{formatLabel(m.regime)}</b></div>
-          <div><small>Updated</small><b>{ago(m.updated_at)}</b></div>
+          <div><small>Updated</small><b>{ago(m.quote_as_of)}</b></div>
         </div>)}
       <OptionsChainSandbox key={sel} symbol={sel} />
       <CatalystCalendar limit={8} />

@@ -6,6 +6,7 @@ let rows: unknown[] = [];
 vi.mock("@/lib/db", () => ({
   sql: () => (strings: TemplateStringsArray, ...values: unknown[]) => {
     calls.push({ text: strings.join("?"), values });
+    if (strings[0].includes("INSERT INTO market_snapshots")) return Promise.resolve([{ symbol: values[0] }]);
     return Promise.resolve(rows);
   },
 }));

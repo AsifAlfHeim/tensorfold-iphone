@@ -410,15 +410,10 @@ public enum LiveActivityPreference {
     /// Strictly OFF unless the user turned it on.
     public static func isEnabled(_ defaults: UserDefaults = .standard) -> Bool { defaults.object(forKey: key) as? Bool ?? false }
 
-    /// 3:20 PM America/New_York flat-closeout: today's on a weekday (even once passed, so an open position reads
-    /// overdue instead of "24h left"), else the next weekday's.
+    /// Keep today's deadline even when overdue. On a holiday show the next session.
     public static func closeoutTarget(after now: Date = Date()) -> Date {
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
-        var comps = cal.dateComponents([.year, .month, .day], from: now); comps.hour = 15; comps.minute = 20
-        let today = cal.date(from: comps) ?? now
-        var day = today
-        while cal.isDateInWeekend(day), let next = cal.date(byAdding: .day, value: 1, to: day) { day = next }
-        return day
+        let session = ExchangeSession(now)
+        return session.isTradingDay ? session.deadline : ExchangeSession(CloseoutClock.nextOpen(after: now)).deadline
     }
 }
 

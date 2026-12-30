@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { PHASES, countdown, sessionPhase } from "@/lib/sessionPhase";
+import { phasesFor, countdown, sessionPhase } from "@/lib/sessionPhase";
 
 /** Live ET session timeline: active phase, progress fill, countdown to next transition. */
 export function SessionPhaseBar() {
@@ -9,7 +9,7 @@ export function SessionPhaseBar() {
   if (!now) return null;
   const s = sessionPhase(now);
   return <div className="phasebar" role="group" aria-label="Session phase">
-    <div className="phase-track">{PHASES.map((p, i) => <span key={p.id} className={`phase ${i === s.index ? "on" : i < s.index ? "done" : ""}`}>
+    <div className="phase-track">{phasesFor(now).map((p, i) => <span key={p.id} className={`phase ${i === s.index ? "on" : i < s.index ? "done" : ""}`}>
       {i === s.index && <u style={{ width: `${s.progressPct}%` }} />}<small>{p.label}</small></span>)}</div>
     <small className="dim">{s.label}{s.secondsToNext != null && s.nextLabel ? ` · ${s.nextLabel} in ${countdown(s.secondsToNext)}` : ""}</small>
   </div>;

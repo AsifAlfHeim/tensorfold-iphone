@@ -118,14 +118,9 @@ enum FlexDate {
         return f.date(from: t)
     }
 
-    /// US equities regular session, Mon-Fri 9:30-16:00 America/New_York (holidays not modelled).
+    /// ET regular session including exchange holidays and early closes.
     static func isRegularSession(_ date: Date) -> Bool {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
-        let wd = cal.component(.weekday, from: date)
-        guard (2...6).contains(wd) else { return false }
-        let m = cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)
-        return m >= 570 && m < 960
+        MarketSession.at(date) == .regular
     }
 }
 

@@ -133,7 +133,10 @@ public struct HardCloseCountdown: Equatable, Sendable {
     /// Seconds until 3:20 PM ET (0 unless counting).
     public var remaining: TimeInterval
 
+    private let cutoff: String
+
     public init(at now: Date) {
+        cutoff = ExchangeSession(now).cutoff
         switch FlatCloseoutClock.status(at: now) {
         case .countingDown(let r): phase = .counting; remaining = max(0, r)
         case .flatWindow: phase = .flatWindow; remaining = 0
@@ -150,9 +153,9 @@ public struct HardCloseCountdown: Equatable, Sendable {
 
     public var label: String {
         switch phase {
-        case .counting: return "Flat by 3:20 PM ET · \(Self.format(remaining))"
-        case .flatWindow: return "3:20 PM ET passed · be flat"
-        case .closed: return "3:20 PM ET hard close · market closed"
+        case .counting: return "Flat by \(cutoff) · \(Self.format(remaining))"
+        case .flatWindow: return "\(cutoff) passed · be flat"
+        case .closed: return "\(cutoff) hard close · market closed"
         }
     }
     /// Amber inside the final 15 minutes.

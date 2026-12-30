@@ -301,10 +301,10 @@ struct MarketChartView: View {
                     }
             }
             ForEach(d.flatDeadlines, id: \.self) { t in
-                RuleMark(x: .value("Flat 3:20 PM ET", t))
+                RuleMark(x: .value("Flat \(ExchangeSession(t).cutoff)", t))
                     .foregroundStyle(Alena.amber.opacity(0.8)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     .annotation(position: .top, alignment: .center, spacing: 0) {
-                        Text("3:20").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Alena.amber)
+                        Text(ExchangeSession(t).shortTime).font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Alena.amber)
                     }
             }
             if overlays.contains(.orb), let h = d.overlays.orbHigh, let l = d.overlays.orbLow, let f = d.bars.first, let e = d.bars.last {

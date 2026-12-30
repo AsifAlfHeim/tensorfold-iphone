@@ -12,15 +12,15 @@ export type Bar = {
 };
 export type BarSession = "pre" | "regular" | "post" | "overnight";
 export type MarketSession = BarSession | "closed";
-const PRE_SECS = 4 * 3600, POST_SECS = 16 * 3600, POST_END_SECS = 20 * 3600;
+const PRE_SECS = 4 * 3600, POST_END_SECS = 20 * 3600;
 
 /** Session for a bar timestamp. Daily ("1d") bars are always "regular". */
 export function barSession(ts: string | Date, timeframe?: string | null): BarSession {
   if (timeframe === "1d") return "regular";
-  const { secs } = etClock(ts instanceof Date ? ts : new Date(ts));
+  const { date, secs } = etClock(ts instanceof Date ? ts : new Date(ts));
   if (secs >= PRE_SECS && secs < OPEN_SECS) return "pre";
-  if (secs >= OPEN_SECS && secs < POST_SECS) return "regular";
-  if (secs >= POST_SECS && secs < POST_END_SECS) return "post";
+  if (secs >= OPEN_SECS && secs < closeSecs(date)) return "regular";
+  if (secs >= closeSecs(date) && secs < POST_END_SECS) return "post";
   return "overnight";
 }
 
@@ -121,7 +121,7 @@ export function vwap(bars: Pick<Bar, "ts" | "high" | "low" | "close" | "volume">
   return bars.map((b) => {
     const { date: d, secs } = etClock(new Date(b.ts));
     if (resetDaily && d !== day) { pv = 0; v = 0; day = d; }
-    if (resetDaily && (secs < OPEN_SECS || secs >= POST_SECS)) return null;
+    if (resetDaily && (secs < OPEN_SECS || secs >= closeSecs(d))) return null;
     const tp = (b.high + b.low + b.close) / 3;
     pv += tp * b.volume; v += b.volume;
     return v > 0 ? pv / v : null;

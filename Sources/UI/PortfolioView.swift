@@ -301,7 +301,7 @@ struct PortfolioView: View {
                 AlenaFlowLayout(spacing: 6) {
                     switch status {
                     case .countingDown: Badge(text: flat ? "Flat" : "In trade", color: flat ? Alena.green : Alena.cyan)
-                    case .flatWindow, .marketClosed: Badge(text: flat ? "0DTE flat by 3:20 PM ET ✓" : "Open after 3:20 PM ET · check 0DTE", color: flat ? Alena.green : Alena.red, filled: !flat)
+                    case .flatWindow, .marketClosed: Badge(text: flat ? "0DTE flat by \(ExchangeSession(ctx.date).cutoff) ✓" : "Open after \(ExchangeSession(ctx.date).cutoff) · check 0DTE", color: flat ? Alena.green : Alena.red, filled: !flat)
                     }
                     if let r = hub.risk {
                         Badge(text: r.noDailyTradeCap ? TradeCountCopy.text(count: r.dailyTradesCount) : r.tradesBadgeText, color: r.tradesExhausted ? Alena.amber : Alena.cyan)

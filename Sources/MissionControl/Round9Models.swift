@@ -607,13 +607,13 @@ public enum PreFlightEngine {
         let phase = SessionPhaseEngine.phase(at: i.now)
         let zeroDte = (i.dteDays ?? 0) <= 0
         let sess: PreFlightStatus
-        var sessDetail = "\(phase.label) phase"
+        var sessDetail = "\(phase.label(at: i.now)) phase"
         switch phase {
         case .openDrive, .prime: sess = .pass
         case .midday: sess = .warn
         case .closeout, .afterHours:
-            if zeroDte { sess = .fail; sessDetail = "\(phase.label) · 0DTE must be flat by 3:20 PM ET" }
-            else { sess = .pass; sessDetail = "\(phase.label) · non-0DTE swing may hold past close" }
+            if zeroDte { sess = .fail; sessDetail = "\(phase.label(at: i.now)) · 0DTE must be flat by \(ExchangeSession(i.now).cutoff)" }
+            else { sess = .pass; sessDetail = "\(phase.label(at: i.now)) · non-0DTE swing may hold past close" }
         default: sess = .fail
         }
         out.append(PreFlightCheck(kind: .sessionWindow, status: sess, detail: sessDetail))
@@ -657,6 +657,22 @@ public enum SessionPhase: String, Sendable, CaseIterable, Identifiable {
     }
 }
 
+extension SessionPhase {
+    public func label(at date: Date) -> String {
+        self == .closeout && ExchangeSession(date).isEarlyClose ? "12:20 PM Closeout" : label
+    }
+
+    fileprivate func window(at date: Date) -> (Int, Int)? {
+        guard ExchangeSession(date).isEarlyClose else { return window }
+        switch self {
+        case .midday: return (11 * 60 + 30, 12 * 60 + 20)
+        case .closeout: return (12 * 60 + 20, 13 * 60)
+        case .afterHours: return (13 * 60, 20 * 60)
+        default: return window
+        }
+    }
+}
+
 public struct SessionPhaseState: Sendable, Equatable {
     public var phase: SessionPhase
     public var progress: Double
@@ -678,23 +694,23 @@ public enum SessionPhaseEngine {
     static func isWeekend(_ d: Date) -> Bool { let w = cal.component(.weekday, from: d); return w == 1 || w == 7 }
 
     public static func phase(at d: Date) -> SessionPhase {
-        if isWeekend(d) { return .closed }
+        if !ExchangeSession(d).isTradingDay { return .closed }
         let m = minutes(d)
-        return SessionPhase.timeline.first { p in p.window.map { m >= Double($0.0) && m < Double($0.1) } ?? false } ?? .closed
+        return SessionPhase.timeline.first { p in p.window(at: d).map { m >= Double($0.0) && m < Double($0.1) } ?? false } ?? .closed
     }
 
     public static func state(at d: Date) -> SessionPhaseState {
         let p = phase(at: d), m = minutes(d), weekend = isWeekend(d)
-        if let w = p.window {
+        if let w = p.window(at: d) {
             let idx = SessionPhase.timeline.firstIndex(of: p)!
             let next = idx + 1 < SessionPhase.timeline.count ? SessionPhase.timeline[idx + 1] : .closed
             return SessionPhaseState(phase: p, progress: (m - Double(w.0)) / Double(w.1 - w.0), next: next,
                                      secondsToNext: max(0, Int(((Double(w.1) - m) * 60).rounded())), isWeekend: false)
         }
-        // Closed: count to next weekday 4:00 AM ET.
+        // Closed: count to next trading day 4:00 AM ET.
         var day = cal.startOfDay(for: d)
         if m >= 4 * 60 || weekend { day = cal.date(byAdding: .day, value: 1, to: day)! }
-        while isWeekend(day) { day = cal.date(byAdding: .day, value: 1, to: day)! }
+        while !ExchangeSession(day).isTradingDay { day = cal.date(byAdding: .day, value: 1, to: day)! }
         let open = cal.date(byAdding: .minute, value: 4 * 60, to: day)!
         return SessionPhaseState(phase: .closed, progress: 0, next: .preMarket, secondsToNext: max(0, Int(open.timeIntervalSince(d))), isWeekend: weekend)
     }

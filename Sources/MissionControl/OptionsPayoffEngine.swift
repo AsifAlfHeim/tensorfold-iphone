@@ -240,12 +240,12 @@ public enum OptionsPayoffEngine {
                               maxLoss: m.maxLoss, riskRewardRatio: rr, heatmap: heatmap(s, rows: heatRows))
     }
 
-    /// Calendar days from `now` to the expiry date's 4:00 PM ET close (0 when past). Accepts yyyy-MM-dd.
+    /// Calendar days from `now` to the expiry date's exchange close (0 when past). Accepts yyyy-MM-dd.
     public static func dte(expiry: String, now: Date = Date()) -> Double? {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = FlatCloseoutClock.zone
         f.dateFormat = "yyyy-MM-dd"
         guard let d = f.date(from: String(expiry.prefix(10))) else { return nil }
-        let close = d.addingTimeInterval(16 * 3600)
+        let close = ExchangeSession(d).close
         return max(0, close.timeIntervalSince(now) / 86_400)
     }
 }
@@ -271,10 +271,9 @@ public enum FlatCloseoutClock {
         let cal = calendar
         let day = cal.startOfDay(for: now)
         let open = cal.date(bySettingHour: 9, minute: 30, second: 0, of: day)!
-        let flat = cal.date(bySettingHour: flatHour, minute: flatMinute, second: 0, of: day)!
-        let close = cal.date(bySettingHour: 16, minute: 0, second: 0, of: day)!
-        let wd = cal.component(.weekday, from: now)
-        guard wd >= 2 && wd <= 6, now >= open, now < close else { return .marketClosed }
+        let session = ExchangeSession(now)
+        guard session.isTradingDay, now >= open, now < session.close else { return .marketClosed }
+        let flat = session.deadline
         return now < flat ? .countingDown(remaining: flat.timeIntervalSince(now)) : .flatWindow
     }
 
@@ -284,9 +283,9 @@ public enum FlatCloseoutClock {
 
     public static func label(at now: Date) -> String {
         switch status(at: now) {
-        case .countingDown(let r): return "Flat by 3:20 PM ET in \(countdown(r))"
-        case .flatWindow: return "Flat now · past 3:20 PM ET"
-        case .marketClosed: return "Market Closed · Next 3:20 PM ET Flat"
+        case .countingDown(let r): return "Flat by \(ExchangeSession(now).cutoff) in \(countdown(r))"
+        case .flatWindow: return "Flat now · past \(ExchangeSession(now).cutoff)"
+        case .marketClosed: return "Market Closed · Next \(ExchangeSession(CloseoutClock.nextOpen(after: now)).cutoff) Flat"
         }
     }
 }
@@ -445,6 +444,6 @@ extension OptionsPayoffEngine {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
         f.timeZone = TimeZone(identifier: "America/New_York")
         guard let d = f.date(from: String(expiry.prefix(10))) else { return nil }
-        return max(0, d.addingTimeInterval(16 * 3600).timeIntervalSince(now) / 86400)
+        return max(0, ExchangeSession(d).close.timeIntervalSince(now) / 86400)
     }
 }
