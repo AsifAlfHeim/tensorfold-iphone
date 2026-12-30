@@ -26,4 +26,44 @@ final class ExchangeSessionTests: XCTestCase {
         XCTAssertEqual(try MarketSession.at(instant("2026-03-06T13:30:00Z")), .pre)
         XCTAssertEqual(try MarketSession.at(instant("2026-03-09T13:30:00Z")), .regular)
     }
+
+    func testHealthRespectsCloseAndFirstSyncGrace() throws {
+        let close = try instant("2026-12-24T18:00:00Z")
+        let holiday = try instant("2026-12-25T17:00:00Z")
+        let open = try instant("2026-12-28T14:30:00Z")
+        XCTAssertEqual(ExchangeSession.syncLevel(at: close, now: holiday), .green)
+        XCTAssertEqual(ExchangeSession.syncLevel(at: close.addingTimeInterval(-10800), now: holiday), .red)
+        XCTAssertEqual(ExchangeSession.syncLevel(at: close, now: open), .green)
+        XCTAssertEqual(ExchangeSession.syncLevel(at: close, now: open.addingTimeInterval(1801)), .amber)
+        XCTAssertEqual(ExchangeSession.syncLevel(at: nil, now: open), .red)
+        XCTAssertEqual(ExchangeSession.syncLevel(at: open.addingTimeInterval(60), now: open), .red)
+    }
+
+    func testRiskRequiresCurrentCompleteFiguresAndHonorsTighterCap() throws {
+        let now = try instant("2026-12-30T20:45:00Z")
+        var hub = try MissionControlClient.decodePortfolio(Data("""
+        {"synced":true,"account":{"account_mask":"test","total_equity":850,"day_realized_pnl":-150,
+        "day_unrealized_pnl":0,"updated_at":"2026-12-30T20:44:00Z"},
+        "risk":{"available":true,"stale":false,"daily_loss_cap":{"pct":10,"cap_usd":100}}}
+        """.utf8))
+        let meters = try XCTUnwrap(hub.currentRisk(at: now))
+        let display = DailyRiskDisplay(dayStartEquity: 1000, netPnLUSD: -150, meters: meters)
+        XCTAssertTrue(meters.lossCapBreached)
+        XCTAssertTrue(display.breached)
+        XCTAssertEqual(display.hardFloorUSD, 900)
+        XCTAssertEqual(display.distanceToFloorUSD, 0)
+        hub.risk?.dailyLossCapUSD = 500
+        hub.risk?.dailyLossCapPct = 50
+        XCTAssertEqual(hub.currentRisk(at: now)?.dailyLossCapUSD, 250)
+        hub.risk?.available = false
+        XCTAssertNil(hub.currentRisk(at: now))
+        hub.risk?.available = true
+        hub.risk?.missingFields = ["day_realized_pnl"]
+        XCTAssertNil(hub.currentRisk(at: now))
+        hub.risk?.missingFields = []
+        hub.account?.updatedAt = now.addingTimeInterval(-3600)
+        XCTAssertNil(hub.currentRisk(at: now))
+        hub.account?.updatedAt = nil
+        XCTAssertNil(hub.currentRisk(at: now))
+    }
 }

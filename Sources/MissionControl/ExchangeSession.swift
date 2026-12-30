@@ -5,6 +5,7 @@ import Foundation
 public struct ExchangeSession: Sendable {
     public let isTradingDay: Bool
     public let isEarlyClose: Bool
+    public let open: Date
     public let close: Date
     public var deadline: Date { close.addingTimeInterval(-40 * 60) }
     public var cutoff: String { isEarlyClose ? "12:20 PM ET" : "3:20 PM ET" }
@@ -34,7 +35,34 @@ public struct ExchangeSession: Sendable {
         isTradingDay = (2...6).contains(weekday) && !holiday
         isEarlyClose = isTradingDay && ((month == 7 && day == 3) || (month == 12 && day == 24)
             || (month == 11 && friday && (23...29).contains(day)))
+        open = cal.date(bySettingHour: 9, minute: 30, second: 0, of: date) ?? date
         close = cal.date(bySettingHour: isEarlyClose ? 13 : 16, minute: 0, second: 0, of: date) ?? date
+    }
+
+    /// Outside regular hours the last completed close is the reference, including half-days.
+    public static func latestClose(at now: Date) -> Date {
+        var day = now
+        let cal = SessionPhaseEngine.cal
+        for _ in 0..<10 {
+            let session = ExchangeSession(day)
+            if session.isTradingDay && session.close <= now { return session.close }
+            day = cal.date(byAdding: .day, value: -1, to: day) ?? day
+        }
+        return now
+    }
+
+    public static func syncLevel(at stamp: Date?, now: Date, allowOpeningGrace: Bool = true) -> HealthLevel {
+        guard let stamp, stamp <= now else { return .red }
+        let session = ExchangeSession(now)
+        let tolerance = AiFleetLogic.robinhoodStaleMinutes * 60
+        let active = session.isTradingDay && now >= session.open && now < session.close
+        if active && stamp < session.open {
+            if allowOpeningGrace, now.timeIntervalSince(session.open) <= tolerance,
+               latestClose(at: now).timeIntervalSince(stamp) <= tolerance { return .green }
+            return now.timeIntervalSince(session.open) <= 4 * tolerance && latestClose(at: now).timeIntervalSince(stamp) <= tolerance ? .amber : .red
+        }
+        let age = (active ? now : latestClose(at: now)).timeIntervalSince(stamp)
+        return age > 4 * tolerance ? .red : (age > tolerance ? .amber : .green)
     }
 
     // Gregorian computus, used to locate Good Friday.

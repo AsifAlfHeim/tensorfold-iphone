@@ -152,7 +152,7 @@ struct AmbientDeskView: View {
         var open: Double? = nil
         for e in equities where e.lastIsLive { open = (open ?? 0) + e.unrealizedPnL }
         for o in options { if let lp = o.livePnL { open = (open ?? 0) + lp } }
-        let today: Double? = store.portfolio.account.map { $0.dayRealizedPnL + $0.dayUnrealizedPnL }
+        let today: Double? = store.currentRisk == nil ? nil : store.portfolio.account.map { $0.dayRealizedPnL + $0.dayUnrealizedPnL }
         return HStack(spacing: 10) {
             tile("Open P&L", open, "alena.ambient.openPnL")
             tile("Today's P&L", today, "alena.ambient.todayPnL")

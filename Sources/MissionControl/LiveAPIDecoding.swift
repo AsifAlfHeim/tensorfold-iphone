@@ -410,8 +410,13 @@ extension PortfolioAccount {
         totalEquity = eq
         cash = c.flexDouble("cash") ?? 0
         buyingPower = c.flexDouble("buyingPower", "buying_power") ?? 0
-        dayRealizedPnL = c.flexDouble("dayRealizedPnL", "day_realized_pnl") ?? 0
-        dayUnrealizedPnL = c.flexDouble("dayUnrealizedPnL", "day_unrealized_pnl") ?? 0
+        missingRiskFields = c.flexArray(String.self, "missing_risk_fields", "missingRiskFields") ?? []
+        let realized = c.flexDouble("dayRealizedPnL", "day_realized_pnl")
+        let unrealized = c.flexDouble("dayUnrealizedPnL", "day_unrealized_pnl")
+        if realized == nil { missingRiskFields.append("day_realized_pnl") }
+        if unrealized == nil { missingRiskFields.append("day_unrealized_pnl") }
+        dayRealizedPnL = realized ?? 0
+        dayUnrealizedPnL = unrealized ?? 0
         openPositionsCount = c.flexInt("openPositionsCount", "open_positions_count") ?? 0
         dailyTradesCount = c.flexInt("dailyTradesCount", "daily_trades_count") ?? 0
         dailyTradesLimit = c.flexInt("dailyTradesLimit", "daily_trades_limit") ?? 2
@@ -455,6 +460,9 @@ extension PortfolioRiskMeters {
     /// and a flat camel/snake shape.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: FlexKey.self)
+        available = c.flexBool("available") ?? false
+        stale = c.flexBool("stale") ?? false
+        missingFields = c.flexArray(String.self, "missing_fields", "missingFields") ?? []
         let mr = c.flexNested("max_risk_per_trade", "maxRiskPerTrade")
         let lc = c.flexNested("daily_loss_cap", "dailyLossCap")
         let dt = c.flexNested("daily_trades", "dailyTrades")

@@ -49,7 +49,7 @@ struct RiskPreservationLadderView: View {
         return VStack(alignment: .leading, spacing: 10) {
             Text("Daily guardrails").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).accessibilityIdentifier("alena.portfolio.ladder.losscap")
             HStack {
-                Text("Daily equity-loss limit \(Int(PreservationLadderState.dailyLossCapPct))%").font(.subheadline).foregroundStyle(Alena.textMuted)
+                Text("Daily equity-loss limit").font(.subheadline).foregroundStyle(Alena.textMuted)
                 InfoPopoverButton(topicID: "daily_loss_cap")
                 Spacer(minLength: 6)
                 Text("\(PortfolioView.usd(s.dailyLossUsedUSD)) / \(PortfolioView.usd(s.dailyLossCapUSD))")

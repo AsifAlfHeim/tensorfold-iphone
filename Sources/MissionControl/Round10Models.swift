@@ -73,15 +73,17 @@ public struct DailyRiskDisplay: Sendable, Equatable {
     /// Worst-case open-position scenario loss (positive number), kept separate from the realized daily loss.
     public var stressLossUSD: Double?
 
-    public init(dayStartEquity: Double, netPnLUSD: Double, stressLossUSD: Double? = nil) {
+    public init(dayStartEquity: Double, netPnLUSD: Double, stressLossUSD: Double? = nil, meters: PortfolioRiskMeters? = nil) {
         let start = max(0, dayStartEquity)
         self.dayStartEquity = Self.cents(start)
         dailyLossLimitUSD = Self.cents(start * Self.lossLimitPct / 100)
-        hardFloorUSD = Self.cents(start - start * Self.lossLimitPct / 100)
+        if let meters { dailyLossLimitUSD = min(dailyLossLimitUSD, meters.dailyLossCapUSD) }
+        hardFloorUSD = Self.cents(start - dailyLossLimitUSD)
         self.netPnLUSD = Self.cents(netPnLUSD)
         currentEquity = Self.cents(start + netPnLUSD)
         distanceToFloorUSD = max(0, Self.cents(currentEquity - hardFloorUSD))
-        let loss = max(0, -self.netPnLUSD)
+        let loss = max(0, -self.netPnLUSD, meters?.dailyDrawdownUSD ?? 0)
+        if loss > 0 { distanceToFloorUSD = max(0, Self.cents(dailyLossLimitUSD - loss)) }
         usedFraction = dailyLossLimitUSD > 0 ? min(1, loss / dailyLossLimitUSD) : 0
         breached = dailyLossLimitUSD > 0 && loss >= dailyLossLimitUSD
         self.stressLossUSD = stressLossUSD.map { Self.cents(abs($0)) }

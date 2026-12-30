@@ -28,6 +28,7 @@ struct AdaptivePairGrid<Item, Cell: View>: View {
 /// Round 10: persistent identity pill, separate from freshness. Demo is always amber `DEMO`, never green `LIVE`.
 struct DataIdentityPill: View {
     let isDemo: Bool
+    @EnvironmentObject private var store: MissionControlStore
     var lastUpdate: Date? = nil
     var compact = false
     /// Phone widths drop the "Updated " prefix so the tab title keeps its full width.
@@ -35,12 +36,13 @@ struct DataIdentityPill: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let id = HeaderIdentity.identity(isDemo: isDemo)
+            let identity = !isDemo && store.lastSuccessAt == nil ? (store.lastError == nil ? "CONNECTING" : "UNAVAILABLE") : id.label
             let stale = HeaderIdentity.isStale(lastUpdate: lastUpdate, now: ctx.date)
             let c: Color = isDemo ? Alena.amber : (stale ? Alena.amber : Alena.green)
             let freshness = HeaderIdentity.freshness(lastUpdate: lastUpdate, now: ctx.date)
             let shownFreshness = concise && freshness.hasPrefix("Updated ") ? String(freshness.dropFirst("Updated ".count)) : freshness
             HStack(spacing: 5) {
-                Text(id.label).font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(0.6)
+                Text(identity).font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(0.6)
                     .foregroundStyle(isDemo ? Color.black : c)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Capsule().fill(isDemo ? Alena.amber : c.opacity(0.18)))
@@ -52,7 +54,7 @@ struct DataIdentityPill: View {
             }
             .fixedSize()
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(HeaderIdentity.label(isDemo: isDemo, lastUpdate: lastUpdate, now: ctx.date))
+            .accessibilityLabel(identity + " · " + freshness)
             .accessibilityIdentifier("alena.header.identity")
         }
     }
@@ -77,23 +79,25 @@ struct DemoTag: View {
 /// open-position stress loss, plus the 0DTE-only 3:20 PM ET closeout driven by a single clock.
 struct AuthoritativeRiskView: View {
     let account: PortfolioAccount
+    let meters: PortfolioRiskMeters?
     let options: [OptionStrategyView]
     var stressLossUSD: Double?
     @State private var showAssumptions = false
 
     var body: some View {
         let net = account.dayRealizedPnL + account.dayUnrealizedPnL
-        let r = DailyRiskDisplay(dayStartEquity: account.totalEquity - net, netPnLUSD: net, stressLossUSD: stressLossUSD)
+        let r = DailyRiskDisplay(dayStartEquity: account.totalEquity - net, netPnLUSD: net, stressLossUSD: stressLossUSD, meters: meters)
         let zeroDTE = options.filter { $0.dte == 0 }.count
         let color: Color = r.breached ? Alena.red : (r.usedFraction >= 0.75 ? Alena.amber : Alena.green)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                SectionTitle(text: "Daily risk", trailing: "25% equity-loss limit")
+                SectionTitle(text: "Daily risk", trailing: meters.map { PortfolioView.pct($0.dailyLossCapPct) + " equity-loss limit" })
                 InfoPopoverButton(topicID: "risk_daily_loss_cap")
             }
+            if meters != nil {
             row("Day-start equity", DailyRiskDisplay.usd(r.dayStartEquity))
-            row("25% daily loss limit", DailyRiskDisplay.usd(r.dailyLossLimitUSD))
-            row("Hard equity floor (75%)", DailyRiskDisplay.usd(r.hardFloorUSD))
+            row("Daily loss limit", DailyRiskDisplay.usd(r.dailyLossLimitUSD))
+            row("Hard equity floor", DailyRiskDisplay.usd(r.hardFloorUSD))
             row("Today's net P&L", Fmt.money(r.netPnLUSD), pnlColor(r.netPnLUSD))
             HStack {
                 Text("Distance to floor").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
@@ -103,7 +107,10 @@ struct AuthoritativeRiskView: View {
             }
             Meter(value: 1 - r.usedFraction, color: color)
                 .accessibilityLabel("Daily loss buffer \(Int(((1 - r.usedFraction) * 100).rounded())) percent remaining")
-            if let label = r.stressLabel {
+            } else {
+                Text("Risk unavailable").foregroundStyle(Alena.amber)
+            }
+            if let label = r.stressLabel, meters != nil {
                 Rectangle().fill(Alena.hairline).frame(height: 1)
                 Button { showAssumptions.toggle() } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -117,7 +124,7 @@ struct AuthoritativeRiskView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("alena.risk.stress")
                 if showAssumptions {
-                    Text("Scenario, not realized: every equity hits its stop and every option leg goes to max loss. It does not count against the 25% daily limit until realized.")
+                    Text("Scenario, not realized: every equity hits its stop and every option leg goes to max loss. Daily loss uses both realized and unrealized P&L.")
                         .font(.caption2).foregroundStyle(Alena.textDim).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -148,7 +155,7 @@ struct AuthoritativeRiskView: View {
                 .accessibilityIdentifier("alena.portfolio.closeout")
             }
         }
-        .alenaCard(tint: r.breached ? Alena.red : nil)
+        .alenaCard(tint: meters != nil && r.breached ? Alena.red : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.dailyRisk")
     }

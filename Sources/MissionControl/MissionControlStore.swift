@@ -120,7 +120,17 @@ public final class MissionControlStore: ObservableObject {
         didSet { defaults.set(liveActivityEnabled, forKey: LiveActivityPreference.key) }
     }
     /// Preservation ladder from the live hub; nil until the MCP syncs.
-    public var preservationLadder: PreservationLadderState? { PreservationLadderState.from(hub: portfolio) }
+    public var currentRisk: PortfolioRiskMeters? {
+        guard portfolioError == nil, lastError == nil else { return nil }
+        return portfolio.currentRisk(at: clock())
+    }
+
+    public var preservationLadder: PreservationLadderState? {
+        guard let currentRisk else { return nil }
+        var hub = portfolio
+        hub.risk = currentRisk
+        return PreservationLadderState.from(hub: hub)
+    }
     /// Live price for a symbol from the market feed (nil when not reporting).
     /// Test hook: inject a decoded portfolio hub.
     public func applyPortfolioForTesting(_ hub: PortfolioHub) { portfolio = hub }

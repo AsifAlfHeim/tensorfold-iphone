@@ -19,6 +19,10 @@ struct PortfolioView: View {
         }
         let pane = layout.nav.portfolioPane
         VStack(spacing: 0) {
+            if let account = hub.account, store.currentRisk == nil, store.portfolioError == nil {
+                Text("Risk unavailable · " + (account.updatedAt.map { "Last sync " + $0.formatted() } ?? "Unknown sync time"))
+                    .font(.caption).foregroundStyle(Alena.amber)
+            }
             if let error = store.portfolioError {
                 Text("\(error) · \(hub.account?.updatedAt.map { "Last sync " + $0.formatted() } ?? "Sync unavailable")")
                     .font(.caption).foregroundStyle(Alena.amber)
@@ -74,7 +78,7 @@ struct PortfolioView: View {
             if pane == .live { GrokBotPnLCard(pnl: hub.effectiveGrokBotPnL).id("grokBotPnl") }
             // Round 10: ONE authoritative daily risk display (25% floor + 0DTE-only closeout).
             if let account = hub.account {
-                AuthoritativeRiskView(account: account, options: options, stressLossUSD: hasExposure ? openStressLoss(equities: equities, options: options) : nil)
+                AuthoritativeRiskView(account: account, meters: store.currentRisk, options: options, stressLossUSD: hasExposure ? openStressLoss(equities: equities, options: options) : nil)
                     .id("authoritativeRisk")
             }
         case .liveRisk:
@@ -137,7 +141,7 @@ struct PortfolioView: View {
         EquityCurveView(compact: layout.posture == .tabletop || layout.posture == .compact).id("equity")
         AdaptiveGrid(columns: cols) {
             accountCard(account)
-            if let risk = hub.risk { riskCard(risk) }
+            if let risk = store.currentRisk { riskCard(risk) }
         }.id("overview")
         if let ladder = store.preservationLadder { RiskPreservationLadderView(state: ladder).id("ladder") }
         Group {
@@ -184,7 +188,7 @@ struct PortfolioView: View {
 
     private func workGlanceHero(hub: PortfolioHub, equities: [PositionMonitor], options: [OptionStrategyView], hasExposure: Bool) -> some View {
         let openPnL: Double? = {
-            if !hasExposure { return nil }
+            if !hasExposure || store.currentRisk == nil { return nil }
             var total = 0.0
             var anyLive = false
             for e in equities where e.lastIsLive { total += e.unrealizedPnL; anyLive = true }
@@ -192,7 +196,7 @@ struct PortfolioView: View {
             if anyLive { return total }
             return hub.account?.dayUnrealizedPnL
         }()
-        let risk = hub.risk
+        let risk = store.currentRisk
         let riskRemaining = risk.map { max(0, $0.dailyLossCapUSD - $0.dailyDrawdownUSD) }
         let riskColor: Color = {
             guard let r = risk else { return Alena.textDim }
@@ -221,16 +225,17 @@ struct PortfolioView: View {
                     value: riskRemaining.map(Self.usd) ?? "—",
                     sub: risk.map { r in
                         r.lossCapBreached ? "LOSS CAP HIT" : TradeCountCopy.text(count: r.dailyTradesCount)
-                    } ?? "Syncing limits",
+                    } ?? "Risk unavailable",
                     color: riskColor
                 )
                 // Round 10: the countdown lives only in the authoritative risk display (one clock source).
-                let floor = hub.account.map { a in DailyRiskDisplay(dayStartEquity: a.totalEquity - a.dayRealizedPnL - a.dayUnrealizedPnL,
-                                                                    netPnLUSD: a.dayRealizedPnL + a.dayUnrealizedPnL) }
+                let floor = risk.flatMap { meters in
+                    hub.account.map { DailyRiskDisplay(dayStartEquity: $0.totalEquity - $0.dayPnL, netPnLUSD: $0.dayPnL, meters: meters) }
+                }
                 glanceTile(
                     label: "To Floor",
                     value: floor.map { DailyRiskDisplay.usd($0.distanceToFloorUSD) } ?? "—",
-                    sub: floor.map { "Floor \(DailyRiskDisplay.usd($0.hardFloorUSD))" } ?? "Syncing limits",
+                    sub: floor.map { "Floor \(DailyRiskDisplay.usd($0.hardFloorUSD))" } ?? "Risk unavailable",
                     color: floor.map { $0.breached ? Alena.red : ($0.usedFraction >= 0.75 ? Alena.amber : Alena.green) } ?? Alena.textDim
                 )
                 glanceTile(
@@ -310,13 +315,13 @@ struct PortfolioView: View {
                     case .countingDown: Badge(text: flat ? "Flat" : "In trade", color: flat ? Alena.green : Alena.cyan)
                     case .flatWindow, .marketClosed: Badge(text: flat ? "0DTE flat by \(ExchangeSession(ctx.date).cutoff) ✓" : "Open after \(ExchangeSession(ctx.date).cutoff) · check 0DTE", color: flat ? Alena.green : Alena.red, filled: !flat)
                     }
-                    if let r = hub.risk {
+                    if let r = store.currentRisk {
                         Badge(text: r.noDailyTradeCap ? TradeCountCopy.text(count: r.dailyTradesCount) : r.tradesBadgeText, color: r.tradesExhausted ? Alena.amber : Alena.cyan)
                         Badge(text: r.lossCapBreached ? "Loss cap hit" : "Loss cap OK", color: r.lossCapBreached ? Alena.red : Alena.green)
                     }
                 }
             }
-            if let r = hub.risk {
+            if let r = store.currentRisk {
                 meter("Daily loss-cap headroom (\(Self.pct(r.dailyLossCapPct)))",
                       "\(Self.usd(max(0, r.dailyLossCapUSD - r.dailyDrawdownUSD))) left", 1 - r.dailyLossUsedPct / 100,
                       r.lossCapBreached ? Alena.red : (r.dailyLossUsedPct >= 75 ? Alena.amber : Alena.green))
@@ -393,8 +398,10 @@ struct PortfolioView: View {
                 .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.6)
             MetricRow(label: "Cash", value: Self.usd(a.cash))
             MetricRow(label: "Buying power", value: Self.usd(a.buyingPower))
-            MetricRow(label: "Today realized", value: Fmt.money(a.dayRealizedPnL), color: pnlColor(a.dayRealizedPnL))
-            MetricRow(label: "Today unrealized", value: Fmt.money(a.dayUnrealizedPnL), color: pnlColor(a.dayUnrealizedPnL))
+            if store.currentRisk != nil {
+                MetricRow(label: "Today realized", value: Fmt.money(a.dayRealizedPnL), color: pnlColor(a.dayRealizedPnL))
+                MetricRow(label: "Today unrealized", value: Fmt.money(a.dayUnrealizedPnL), color: pnlColor(a.dayUnrealizedPnL))
+            }
             MetricRow(label: "Open positions", value: "\(a.openPositionsCount)")
         }
         .alenaCard()
