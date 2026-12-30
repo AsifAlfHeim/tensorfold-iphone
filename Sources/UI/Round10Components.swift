@@ -25,6 +25,22 @@ struct AdaptivePairGrid<Item, Cell: View>: View {
     }
 }
 
+/// Show the age of the price beside it, even when the transport is polling normally.
+struct QuoteAgeLabel: View {
+    let time: Date?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 15)) { tick in
+            let valid = time.map { $0 > .distantPast && $0 <= tick.date } == true
+            let stale = HeaderIdentity.isStale(lastUpdate: time, now: tick.date)
+            Text(valid ? HeaderIdentity.freshness(lastUpdate: time, now: tick.date) : "Quote time unknown")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(stale ? Alena.amber : Alena.textDim)
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }
+    }
+}
+
 /// Round 10: persistent identity pill, separate from freshness. Demo is always amber `DEMO`, never green `LIVE`.
 struct DataIdentityPill: View {
     let isDemo: Bool

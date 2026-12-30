@@ -64,17 +64,7 @@ struct TickerDetailView: View {
 
     private var sym: String { symbol.uppercased() }
     private var detail: TickerDetailResponse? { store.tickerDetail(sym) }
-    /// Server snapshot first; fall back to the live market row so the header never invents numbers.
-    private var snap: TickerSnapshot? {
-        if let s = detail?.snapshot { return s }
-        guard let i = store.snapshot.indicators.first(where: { $0.symbol.uppercased() == sym }) else { return nil }
-        let prev = i.dayChange.map { i.price - $0 }
-        return TickerSnapshot(symbol: sym, price: i.price, prevClose: prev, dayChange: i.dayChange, dayChangePct: i.dayChangePct,
-                              dayHigh: i.dayHigh, dayLow: i.dayLow, volume: i.volume.map(Double.init), rvol: i.rvol, atr: i.atr,
-                              rsi14: i.rsi14, macd: i.macd?.line, macdSignal: i.macd?.signal, macdHist: i.macd?.histogram,
-                              trendStrength: i.trendStrength, vwap: i.vwap, ema9: i.ema9, ema20: i.ema20, orbHigh: i.orbHigh, orbLow: i.orbLow,
-                              updatedAt: i.asOf)
-    }
+    private var snap: TickerSnapshot? { store.quoteSnapshot(sym) }
     private var isCore: Bool { detail?.isCore ?? store.isCoreSymbol(sym) }
     private var inWatchlist: Bool { store.watchlist.contains(sym) || (detail?.inWatchlist ?? false) }
     private var positions: [PositionMonitor] {
@@ -141,9 +131,7 @@ struct TickerDetailView: View {
                 changePill
                 Spacer(minLength: 0)
             }
-            if let u = snap?.updatedAt {
-                Text("Updated \(u.shortClock)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
-            }
+            if snap?.price != nil { QuoteAgeLabel(time: snap?.updatedAt) }
         }
         .alenaCard()
         .accessibilityElement(children: .contain)

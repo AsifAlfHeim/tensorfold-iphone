@@ -21,6 +21,12 @@ final class RefreshRegressionTests: XCTestCase {
         XCTAssertEqual(store.lastSuccessAt, t0)
         XCTAssertEqual(store.livePrice(symbol), 33)
         XCTAssertEqual(store.markTime(symbol), t0)
+        store.tickerDetails[symbol] = TickerDetailResponse(symbol: symbol,
+            snapshot: TickerSnapshot(symbol: symbol, price: 10, dayChange: 3, updatedAt: old))
+        let displayed = try XCTUnwrap(store.quoteSnapshot(symbol))
+        XCTAssertEqual(displayed.price, 33)
+        XCTAssertEqual(displayed.updatedAt, t0)
+        XCTAssertNil(displayed.resolvedChange)
         service.indicators[0].asOf = .distantPast
         await store.refresh()
         XCTAssertEqual(store.lastQuoteAt, old)

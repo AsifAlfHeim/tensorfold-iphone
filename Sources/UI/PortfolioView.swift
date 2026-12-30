@@ -707,42 +707,43 @@ struct LivePositionRow: View {
             // Row 2: direction / shares + compact status pills.
             HStack(spacing: 6) {
                 Badge(text: p.side.rawValue, color: p.side == .long ? Alena.green : Alena.red)
-                Text("\(p.quantity == p.quantity.rounded() ? String(format: "%.0f", p.quantity) : String(format: "%.2f", p.quantity)) sh")
+                Text(p.quantity > 0 ? "\(p.quantity.formatted()) sh" : "Quantity unknown")
                     .font(.caption.monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1)
                 if p.isHouseMoney { Badge(text: "House money", color: Alena.green, filled: true) }
                 if overnightEligible { Badge(text: ZeroDTECloseout.overnightEligible, color: Alena.textMuted) }
                 Spacer(minLength: 0)
             }
             HStack {
-                Text("Entry \(Fmt.price(p.entry))")
+                Text("Entry \(Fmt.price(p.entry > 0 ? p.entry : nil))")
                 Spacer()
                 Text("Last \(p.lastIsLive ? Fmt.price(p.last) : "—")").priceTickFlash(p.lastIsLive ? p.last : nil)
             }
             .font(.system(.caption, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted)
+            if p.lastIsLive || p.reportedPnL != nil { QuoteAgeLabel(time: p.markAt) }
             if let stop = p.stop, let target = p.target {
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(LinearGradient(colors: [Alena.red.opacity(0.5), Alena.amber.opacity(0.4), Alena.green.opacity(0.5)],
-                                                  startPoint: .leading, endPoint: .trailing))
-                    // Entry tick and 1R scale-out tick.
-                    let span = (target - stop)
-                    if span != 0 {
-                        let entryX = min(1, max(0, (p.entry - stop) / span))
-                        Rectangle().fill(Alena.text).frame(width: 2).offset(x: g.size.width * entryX - 1)
-                    }
-                    if p.lastIsLive {
-                        Circle().fill(Alena.text).frame(width: 12, height: 12)
-                            .offset(x: g.size.width * p.progress - 6)
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(LinearGradient(colors: [Alena.red.opacity(0.5), Alena.amber.opacity(0.4), Alena.green.opacity(0.5)],
+                                                      startPoint: .leading, endPoint: .trailing))
+                        // Entry tick and 1R scale-out tick.
+                        let span = (target - stop)
+                        if span != 0 {
+                            let entryX = min(1, max(0, (p.entry - stop) / span))
+                            Rectangle().fill(Alena.text).frame(width: 2).offset(x: g.size.width * entryX - 1)
+                        }
+                        if p.lastIsLive {
+                            Circle().fill(Alena.text).frame(width: 12, height: 12)
+                                .offset(x: g.size.width * p.progress - 6)
+                        }
                     }
                 }
-            }
-            .frame(height: 12)
-            .accessibilityLabel("Progress from stop to target \(Int(p.progress * 100)) percent")
+                .frame(height: 12)
+                .accessibilityLabel("Progress from stop to target \(Int(p.progress * 100)) percent")
             }
             HStack {
                 Text(p.stop.map { "Stop \(Fmt.price($0))" } ?? "No stop set").foregroundStyle(Alena.red)
                 Spacer()
-                Text(p.lastIsLive && p.stop != nil ? String(format: "%+.2fR", p.rMultiple) : "—").foregroundStyle(Alena.text)
+                Text(p.lastIsLive && (p.initialRiskUSD ?? 0) > 0 ? String(format: "%+.2fR", p.rMultiple) : "—").foregroundStyle(Alena.text)
                 Spacer()
                 Text(p.target.map { "Target \(Fmt.price($0))" } ?? "No target set").foregroundStyle(Alena.green)
             }

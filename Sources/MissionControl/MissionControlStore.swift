@@ -888,6 +888,26 @@ public final class MissionControlStore: ObservableObject {
         return marketBars[Self.barsKey(s, .oneDay)]?.bars.last?.ts
     }
 
+    /// Price, change and timestamp must describe the same observation. A spot-only
+    /// source cannot establish the previous close or any of the session statistics.
+    public func quoteSnapshot(_ symbol: String) -> TickerSnapshot? {
+        let sym = symbol.uppercased()
+        guard let price = quotePrice(sym) else { return nil }
+        let time = quoteTime(sym)
+        if let row = tickerDetails[sym]?.snapshot, row.price == price, row.updatedAt == time {
+            return row
+        }
+        guard let i = snapshot.indicators.first(where: {
+            $0.symbol.uppercased() == sym && $0.price == price && $0.asOf == (time ?? .distantPast)
+        }) else { return TickerSnapshot(symbol: sym, price: price, updatedAt: time) }
+        let prev = i.dayChange.map { i.price - $0 }
+        return TickerSnapshot(symbol: sym, price: i.price, prevClose: prev, dayChange: i.dayChange, dayChangePct: i.dayChangePct,
+                              dayHigh: i.dayHigh, dayLow: i.dayLow, volume: i.volume.map(Double.init), rvol: i.rvolValue, atr: i.atrValue,
+                              rsi14: i.rsi14, macd: i.macd?.line, macdSignal: i.macd?.signal, macdHist: i.macd?.histogram,
+                              trendStrength: i.trendStrength, vwap: i.vwapValue, ema9: i.ema9Value, ema20: i.ema20Value, orbHigh: i.orbHighValue, orbLow: i.orbLowValue,
+                              updatedAt: time)
+    }
+
     /// The pulse describes the whole feed. A fresh transport or one fast symbol cannot hide stale data.
     public var lastQuoteAt: Date? {
         let now = clock()

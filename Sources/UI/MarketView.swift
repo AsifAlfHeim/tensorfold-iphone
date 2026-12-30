@@ -91,9 +91,12 @@ struct MarketView: View {
         let spark = store.sparkline(s)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(s).font(.system(size: 22, weight: .semibold, design: .monospaced)).foregroundStyle(Alena.text).lineLimit(1).fixedSize()
-            Text(Fmt.price(px)).font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(Alena.text)
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .priceTickFlash(px, enabled: MarketSession.at(Date()).isTrading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Fmt.price(px)).font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(Alena.text)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .priceTickFlash(px, enabled: MarketSession.at(Date()).isTrading)
+                if px != nil { QuoteAgeLabel(time: store.quoteTime(s)) }
+            }
             Spacer(minLength: 0)
             if let c = spark?.changePct {
                 Text(Fmt.signedPct(c)).font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit())
@@ -160,7 +163,8 @@ struct MarketView: View {
     // MARK: Header + indicators
 
     private func headerCard(_ i: MarketIndicators) -> some View {
-        HStack {
+        let quote = store.quoteSnapshot(i.symbol)
+        return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Button { route = TickerRoute(i.symbol) } label: {
@@ -179,16 +183,16 @@ struct MarketView: View {
                 }
                 ConfluenceBadgeView(symbol: i.symbol, result: store.confluence(for: i.symbol, focus: store.snapshot.focus.items.first { $0.symbol == i.symbol }))
                     .lineLimit(1).minimumScaleFactor(0.6)
-                Text(i.asOf == .distantPast ? "Quote time unknown" : "as of \(i.asOf.shortClock)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                QuoteAgeLabel(time: quote?.updatedAt)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 4) {
-                Text(Fmt.price(i.price)).font(.system(size: 28, weight: .semibold, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
+                Text(Fmt.price(quote?.price)).font(.system(size: 28, weight: .semibold, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
                     .lineLimit(1).minimumScaleFactor(0.6)
-                    .priceTickFlash(i.price, enabled: MarketSession.at(Date()).isTrading)
-                Text("\(Fmt.signedPrice(i.dayChange))  \(Fmt.signedPct(i.dayChangePct))")
+                    .priceTickFlash(quote?.price, enabled: MarketSession.at(Date()).isTrading)
+                Text("\(Fmt.signedPrice(quote?.resolvedChange))  \(Fmt.signedPct(quote?.resolvedChangePct))")
                     .font(.system(.subheadline, design: .monospaced).monospacedDigit())
-                    .foregroundStyle(i.dayChange.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(quote?.resolvedChange.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.6)
                 Badge(text: i.regime.label, color: regimeColor(i.regime))
             }
         }
@@ -313,6 +317,7 @@ struct OptionStrategyCard: View {
                     .foregroundStyle(s.livePnL.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
             }
             Text(AlenaUIFormat.humanize(s.strategyName)).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.textMuted).lineLimit(2)
+            if s.livePnL != nil || s.legs.contains(where: { $0.markPrice != nil }) { QuoteAgeLabel(time: s.markAt) }
             if let issue = s.valuationError { Text(issue).font(.caption).foregroundStyle(Alena.amber) }
             ForEach(Array(s.legs.enumerated()), id: \.offset) { _, leg in
                 HStack(spacing: 6) {
@@ -351,9 +356,10 @@ struct PositionCard: View {
                 Text(Fmt.money(p.reportedPnL)).font(.system(.headline, design: .monospaced).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(p.reportedPnL.map(pnlColor) ?? Alena.textDim)
             }
+            if p.lastIsLive || p.reportedPnL != nil { QuoteAgeLabel(time: p.markAt) }
             VStack(spacing: 4) {
                 if p.stop != nil && p.target != nil {
-                Meter(value: p.lastIsLive ? p.progress : 0, color: !p.lastIsLive ? Alena.textDim : (p.progress > 0.5 ? Alena.green : (p.progress < 0.2 ? Alena.red : Alena.amber)))
+                    Meter(value: p.lastIsLive ? p.progress : 0, color: !p.lastIsLive ? Alena.textDim : (p.progress > 0.5 ? Alena.green : (p.progress < 0.2 ? Alena.red : Alena.amber)))
                 }
                 HStack {
                     Text("Stop \(Fmt.price(p.stop))").foregroundStyle(Alena.red)
@@ -367,7 +373,9 @@ struct PositionCard: View {
             }
             MetricRow(label: "To target", value: p.lastIsLive ? (Fmt.price(p.distanceToTarget) + (p.targetHit ? "  HIT" : "")) : "—")
             MetricRow(label: "To stop", value: p.lastIsLive ? (Fmt.price(p.distanceToStop) + (p.stopHit ? "  HIT" : "")) : "—")
-            MetricRow(label: "R multiple", value: p.lastIsLive ? String(format: "%+.2fR", p.rMultiple) : "—", color: p.lastIsLive ? pnlColor(p.rMultiple) : Alena.textDim)
+            let knownRisk = p.lastIsLive && (p.initialRiskUSD ?? 0) > 0
+            MetricRow(label: "R multiple", value: knownRisk ? String(format: "%+.2fR", p.rMultiple) : "—",
+                      color: knownRisk ? pnlColor(p.rMultiple) : Alena.textDim)
             Label("Monitor only", systemImage: "eye").font(.caption).foregroundStyle(Alena.textDim)
         }
         .alenaCard()
