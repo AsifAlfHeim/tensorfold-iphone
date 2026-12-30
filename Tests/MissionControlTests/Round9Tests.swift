@@ -271,11 +271,11 @@ final class Round9Tests: XCTestCase {
 
     func testPreFlightFailuresAndWarnings() {
         let r = PreFlightEngine.evaluate(PreFlightInput(riskUsd: 30, accountEquity: 700, dayPnlUsd: -40, now: et(2026, 12, 28, 15, 30),
-                                                        spreadPct: nil, dayTradesUsed: 3, buyingPower: 100, costUsd: 50))
+                                                        spreadPct: nil, dayTradesUsed: 3, buyingPower: 100, costUsd: 50, dteDays: 0))
         let m = Dictionary(uniqueKeysWithValues: r.checks.map { ($0.kind, $0.status) })
         XCTAssertEqual(m[.riskSizing], .pass)          // Dec 28: no per-trade cap; $50 cost within $100 BP
         XCTAssertEqual(m[.dailyLoss], .pass)           // 40 / 740 = 5.4% vs 25% cap
-        XCTAssertEqual(m[.sessionWindow], .fail)       // closeout (unknown DTE treated as 0DTE)
+        XCTAssertEqual(m[.sessionWindow], .fail)       // closeout for an expiring option
         XCTAssertEqual(m[.spreadLiquidity], .warn)
         XCTAssertEqual(m[.pdtBuyingPower], .pass)      // Dec 28: no daily trade-count cap
         XCTAssertEqual(r.overall, .fail)

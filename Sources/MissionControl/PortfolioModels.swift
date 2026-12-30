@@ -14,6 +14,7 @@ public struct PortfolioAccount: Codable, Sendable, Equatable {
     public var dayRealizedPnL: Double
     public var dayUnrealizedPnL: Double
     public var openPositionsCount: Int
+    public var countReported = true
     public var dailyTradesCount: Int
     public var dailyTradesLimit: Int
     public var updatedAt: Date?
@@ -208,6 +209,8 @@ public struct PortfolioHub: Codable, Sendable, Equatable {
     public var predictionScorecard: [PredictionScoreItem]
     /// Open positions (equity, single-leg and multi-leg options). Empty for older servers.
     public var openPositions: [PortfolioOpenPosition] = []
+    public var unreadablePositions = 0
+    public var positionsReported = true
     /// Spot quotes for every open-position underlying (including tickers outside the watchlist, e.g. SOXL), keyed by uppercase symbol.
     public var underlyingQuoteDates: [String: Date] = [:]
     public var underlyingQuotes: [String: Double] = [:]
@@ -388,7 +391,10 @@ public extension PositionMonitor {
         return (last - entry) / entry * 100 * (side == .long ? 1 : -1)
     }
     /// Dollars at risk if the stop is hit from entry.
-    var initialRiskUSD: Double { max(0, (entry - stop) * (side == .long ? 1 : -1)) * quantity }
+    var initialRiskUSD: Double? {
+        guard !isOption, let stop, stop > 0, entry > 0, quantity > 0 else { return nil }
+        return max(0, (entry - stop) * (side == .long ? 1 : -1)) * quantity
+    }
     /// At or beyond +1R: the scale-out ("house money") trigger.
     var isHouseMoney: Bool { lastIsLive && rMultiple >= 1 }
 }

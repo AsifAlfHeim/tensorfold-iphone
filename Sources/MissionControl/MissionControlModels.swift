@@ -270,8 +270,10 @@ public struct PositionMonitor: Codable, Sendable, Identifiable, Equatable {
     public var quantity: Double
     public var entry: Double
     public var last: Double
-    public var target: Double
-    public var stop: Double
+    public var target: Double?
+    public var stop: Double?
+    public var updatedAt: Date?
+    public var markAt: Date?
     /// False when the server row had no last price (live position_monitors has none); filled from the market snapshot.
     public var lastIsLive: Bool = true
     /// Option / multi-leg strategy fields; all default to empty for legacy equity rows.
@@ -293,7 +295,7 @@ public struct PositionMonitor: Codable, Sendable, Identifiable, Equatable {
     public var contractsTrimmed: Int? { get { options.contractsTrimmed } set { options.contractsTrimmed = newValue } }
 
     public init(id: String, symbol: String, side: PositionSide, quantity: Double, entry: Double, last: Double,
-                target: Double, stop: Double) {
+                target: Double?, stop: Double?) {
         self.id = id; self.symbol = symbol; self.side = side; self.quantity = quantity; self.entry = entry
         self.last = last; self.target = target; self.stop = stop
     }
@@ -304,24 +306,30 @@ public struct PositionMonitor: Codable, Sendable, Identifiable, Equatable {
         return (last - entry) * quantity * sign
     }
     /// Points still to travel before the target is hit (0 once reached).
-    public var distanceToTarget: Double { max(0, (target - last) * sign) }
+    public var distanceToTarget: Double? { target.map { max(0, ($0 - last) * sign) } }
     /// Points of room before the stop is hit (0 once breached).
-    public var distanceToStop: Double { max(0, (last - stop) * sign) }
+    public var distanceToStop: Double? { stop.map { max(0, (last - $0) * sign) } }
     /// Where `last` sits between the stop (0) and the target (1).
     public var progress: Double {
+        guard let target, let stop else { return 0 }
         let span = (target - stop) * sign
         guard span > 0 else { return 0 }
         return min(1, max(0, ((last - stop) * sign) / span))
     }
     /// Open profit in multiples of the initial risk.
     public var rMultiple: Double {
+        guard let stop else { return 0 }
         let risk = (entry - stop) * sign
         return risk > 0 ? ((last - entry) * sign) / risk : 0
     }
-    /// Missing levels decode as the entry; both equal to it means neither was set.
-    private var hasLevels: Bool { target != entry || stop != entry }
-    public var targetHit: Bool { hasLevels && (last - target) * sign >= 0 }
-    public var stopHit: Bool { hasLevels && (last - stop) * sign <= 0 }
+    public var targetHit: Bool { lastIsLive && target.map { (last - $0) * sign >= 0 } == true }
+    public var stopHit: Bool { lastIsLive && stop.map { (last - $0) * sign <= 0 } == true }
+
+    public var reportedPnL: Double? {
+        if let livePnL { return livePnL }
+        guard lastIsLive, entry > 0, quantity > 0 else { return nil }
+        return unrealizedPnL
+    }
 }
 
 // MARK: - Shadow / What-If

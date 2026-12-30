@@ -607,7 +607,7 @@ public enum PreFlightEngine {
         out.append(PreFlightCheck(kind: .dailyLoss, status: lossPct >= i.dailyLossLimitPct ? .fail : lossPct >= i.dailyLossLimitPct * 0.7 ? .warn : .pass,
                                   detail: String(format: "Down %.2f%% of day-start equity (limit %.0f%%)", lossPct, i.dailyLossLimitPct)))
         let phase = SessionPhaseEngine.phase(at: i.now)
-        let zeroDte = (i.dteDays ?? 0) <= 0
+        let zeroDte = i.dteDays == 0
         let sess: PreFlightStatus
         var sessDetail = "\(phase.label(at: i.now)) phase"
         switch phase {

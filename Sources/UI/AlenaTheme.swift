@@ -226,29 +226,6 @@ enum AlenaUIFormat {
         return f.string(from: date) + " ET"
     }
 
-    /// Estimates max dollar risk for an active option strategy (credit spread width - credit, or debit paid).
-    static func optionMaxRisk(_ strategy: OptionStrategyView) -> Double {
-        let qty = max(1, abs(strategy.quantity ?? strategy.legs.map(\.qty).min() ?? 1))
-        let isCredit = (strategy.netType ?? "").lowercased().contains("credit") || (strategy.netDebitCredit ?? 0) < 0
-        let net = abs(strategy.netDebitCredit ?? 0)
-        if strategy.legs.count >= 2 {
-            let calls = strategy.legs.filter(\.isCall)
-            let puts = strategy.legs.filter { !$0.isCall }
-            let callWidth = calls.count >= 2 ? abs((calls.map(\.strike).max() ?? 0) - (calls.map(\.strike).min() ?? 0)) : 0
-            let putWidth = puts.count >= 2 ? abs((puts.map(\.strike).max() ?? 0) - (puts.map(\.strike).min() ?? 0)) : 0
-            let width = max(callWidth, putWidth)
-            if isCredit && width > 0 {
-                return max(0, width - net) * qty * 100
-            }
-        }
-        if net > 0 {
-            return net * qty * 100
-        }
-        if let stop = strategy.stopLoss, let entry = strategy.netDebitCredit {
-            return abs(entry - stop) * qty * 100
-        }
-        return 0
-    }
 }
 
 struct Badge: View {

@@ -213,10 +213,12 @@ public extension MissionControlSnapshot {
     /// Live position rows carry no last price; use the latest market snapshot for the same symbol.
     func fillingPositionPrices() -> MissionControlSnapshot {
         var out = self
-        let prices = Dictionary(indicators.map { ($0.symbol.uppercased(), $0.price) }, uniquingKeysWith: { a, _ in a })
+        let prices = Dictionary(indicators.map { ($0.symbol.uppercased(), $0) }, uniquingKeysWith: { $0.asOf > $1.asOf ? $0 : $1 })
         out.positions = positions.map { p in
-            guard !p.lastIsLive, !p.isOption, let px = prices[p.symbol.uppercased()] else { return p }
-            var q = p; q.last = px; q.lastIsLive = true
+            guard !p.isOption, let quote = prices[p.symbol.uppercased()], quote.price > 0,
+                  !p.lastIsLive || quote.asOf > (p.markAt ?? .distantPast) else { return p }
+            var q = p; q.last = quote.price; q.lastIsLive = true
+            q.markAt = quote.asOf == .distantPast ? nil : quote.asOf
             return q
         }
         return out

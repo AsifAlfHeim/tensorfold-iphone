@@ -46,7 +46,10 @@ public struct MarketBarPositionOverlay: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: FlexKey.self)
         guard let e = c.flexDouble("entry") else { throw c.missing("entry", Double.self) }
-        entry = e; target = c.flexDouble("target") ?? e; stop = c.flexDouble("stop") ?? e
+        guard let t = c.flexDouble("target"), let s = c.flexDouble("stop") else {
+            throw MissionControlError.decoding("Incomplete position overlay")
+        }
+        entry = e; target = t; stop = s
         side = c.flexString("side"); strategyName = c.flexString("strategy_name", "strategyName")
     }
 }

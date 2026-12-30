@@ -226,8 +226,10 @@ extension PositionMonitor {
         // The live table stores no last price; fall back to entry until the market snapshot fills it in.
         if let l = c.flexDouble("last", "last_price", "current_price", "price", "mark_price", "mark") { last = l; lastIsLive = true }
         else { last = entry; lastIsLive = false }
-        target = c.flexDouble("target", "target_price", "targetPrice", "profit_target") ?? entry
-        stop = c.flexDouble("stop", "stop_price", "stopPrice", "trailing_stop", "stop_loss") ?? entry
+        target = c.flexDouble("target", "target_price", "targetPrice", "profit_target")
+        stop = c.flexDouble("stop", "stop_price", "stopPrice", "trailing_stop", "stop_loss")
+        updatedAt = c.flexDate("updated_at", "updatedAt")
+        markAt = c.flexDate("quote_as_of", "mark_at", "markAt") ?? (lastIsLive ? updatedAt : nil)
         options = OptionDetails(c)
         if let u = options.underlying, c.flexString("symbol") == nil { symbol = u }
         thoughtProcess = TradeThoughtProcess.from(c)
@@ -237,7 +239,9 @@ extension PositionMonitor {
         var c = encoder.container(keyedBy: FlexKey.self)
         try c.encode(id, forKey: FlexKey("id")); try c.encode(symbol, forKey: FlexKey("symbol"))
         try c.encode(side, forKey: FlexKey("side")); try c.encode(quantity, forKey: FlexKey("quantity"))
-        try c.encode(entry, forKey: FlexKey("entry")); try c.encode(last, forKey: FlexKey("last"))
+        try c.encode(entry, forKey: FlexKey("entry")); if lastIsLive { try c.encode(last, forKey: FlexKey("last")) }
+        try c.encodeIfPresent(updatedAt, forKey: FlexKey("updated_at"))
+        try c.encodeIfPresent(markAt, forKey: FlexKey("mark_at"))
         try c.encode(target, forKey: FlexKey("target")); try c.encode(stop, forKey: FlexKey("stop"))
         try options.encode(into: &c)
     }
@@ -417,7 +421,9 @@ extension PortfolioAccount {
         if unrealized == nil { missingRiskFields.append("day_unrealized_pnl") }
         dayRealizedPnL = realized ?? 0
         dayUnrealizedPnL = unrealized ?? 0
-        openPositionsCount = c.flexInt("openPositionsCount", "open_positions_count") ?? 0
+        let count = c.flexInt("openPositionsCount", "open_positions_count")
+        countReported = c.flexBool("countReported") ?? (count != nil)
+        openPositionsCount = count ?? 0
         dailyTradesCount = c.flexInt("dailyTradesCount", "daily_trades_count") ?? 0
         dailyTradesLimit = c.flexInt("dailyTradesLimit", "daily_trades_limit") ?? 2
         updatedAt = c.flexDate("updatedAt", "updated_at")
@@ -586,7 +592,14 @@ extension PortfolioHub {
         risk = synced ? opt(PortfolioRiskMeters.self, "risk") : nil
         trades = c.flexArray(PortfolioTrade.self, "trades") ?? []
         strategies = c.flexArray(PortfolioStrategy.self, "strategies") ?? []
-        openPositions = c.flexArray(PortfolioOpenPosition.self, "openPositions", "open_positions", "positions") ?? []
+        let rows = c.flexArray(LossyElement<PortfolioOpenPosition>.self, "openPositions", "open_positions", "positions")
+        positionsReported = c.flexBool("positionsReported") ?? (rows != nil)
+        openPositions = rows?.compactMap(\.value) ?? []
+        let invalid = c.flexArray(LossyElement<String>.self, "invalid_positions")?.count ?? 0
+        unreadablePositions = max(invalid, (rows?.count ?? 0) - openPositions.count, c.flexInt("unreadablePositions") ?? 0)
+        if rows == nil && ["openPositions", "open_positions", "positions"].contains(where: { c.contains(FlexKey($0)) }) {
+            unreadablePositions = max(1, unreadablePositions)
+        }
         underlyingQuotes = [:]
         if let uq = c.flexNested("underlying_quotes", "underlyingQuotes") {
             for key in uq.allKeys {

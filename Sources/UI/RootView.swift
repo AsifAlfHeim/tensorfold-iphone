@@ -314,17 +314,7 @@ struct TelemetryStrip: View {
     @EnvironmentObject private var store: MissionControlStore
     var body: some View {
         let fleet = store.fleet
-        let positions = store.snapshot.positions
-        let options = OptionStrategyView.merge(positions: positions, open: store.portfolio.openPositions)
-        let equities = positions.filter { !$0.isOption }
-        let pnl: Double? = {
-            if equities.isEmpty && options.isEmpty { return nil }
-            var total = 0.0
-            var anyLive = false
-            for e in equities where e.lastIsLive { total += e.unrealizedPnL; anyLive = true }
-            for o in options { if let lp = o.livePnL { total += lp; anyLive = true } }
-            return anyLive ? total : nil
-        }()
+        let pnl = store.currentRisk == nil ? nil : store.exposure.openPnL
         HStack(spacing: 16) {
             item("Leader", fleet.leader?.displayName ?? "None", fleet.leader == nil ? Alena.red : Alena.green)
             item("Up", "\(fleet.entries.filter { $0.role != .down }.count)/\(fleet.entries.count)", Alena.text)

@@ -120,6 +120,11 @@ public final class MissionControlStore: ObservableObject {
         didSet { defaults.set(liveActivityEnabled, forKey: LiveActivityPreference.key) }
     }
     /// Preservation ladder from the live hub; nil until the MCP syncs.
+    public var exposure: PortfolioExposure {
+        PortfolioExposure(monitors: snapshot.positions, hub: portfolio, now: clock(),
+                          delayed: portfolioError != nil || lastError != nil)
+    }
+
     public var currentRisk: PortfolioRiskMeters? {
         guard portfolioError == nil, lastError == nil else { return nil }
         return portfolio.currentRisk(at: clock())
@@ -363,7 +368,7 @@ public final class MissionControlStore: ObservableObject {
                       old.asOf > row.asOf || row.asOf > now else { return row }
                 return old
             }
-            snapshot = snap
+            snapshot = snap.fillingPositionPrices()
             observeTrades(snap.positions)
             switch p {
             case .success(let hub):

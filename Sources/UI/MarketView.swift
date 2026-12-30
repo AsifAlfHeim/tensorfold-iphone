@@ -27,7 +27,7 @@ struct MarketView: View {
         return store.snapshot.indicators.first { $0.symbol.uppercased() == s }
     }
     private var optionStrategies: [OptionStrategyView] {
-        OptionStrategyView.merge(positions: store.snapshot.positions, open: store.portfolio.openPositions)
+        store.exposure.options
     }
 
     /// Round 10: unified chart-mode segmented control (no competing "Single chart" button).
@@ -71,10 +71,13 @@ struct MarketView: View {
             }
             CatalystCalendarView(limit: layout.posture == .compact ? 4 : 6).id("catalystCalendar")
             optionsSection.id("options")
-            SectionTitle(text: MarketCopy.allPositionsHeading, trailing: "read-only").id("positions-title")
-            let equities = store.snapshot.positions.filter { !$0.isOption }
-            if equities.isEmpty {
-                EmptyState(icon: "eye", title: "No open positions").id("positions-empty")
+            SectionTitle(text: "Open shares", trailing: "read-only").id("positions-title")
+            let equities = store.exposure.equities
+            if let warning = store.exposure.warning {
+                Text(warning).foregroundStyle(Alena.amber).id("positions-warning")
+            }
+            if equities.isEmpty && store.exposure.complete {
+                EmptyState(icon: "eye", title: "No open shares").id("positions-empty")
             } else {
                 AdaptivePairGrid(items: equities, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { PositionCard(position: $0) }
                     .id("positions")
@@ -310,6 +313,7 @@ struct OptionStrategyCard: View {
                     .foregroundStyle(s.livePnL.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
             }
             Text(AlenaUIFormat.humanize(s.strategyName)).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.textMuted).lineLimit(2)
+            if let issue = s.valuationError { Text(issue).font(.caption).foregroundStyle(Alena.amber) }
             ForEach(Array(s.legs.enumerated()), id: \.offset) { _, leg in
                 HStack(spacing: 6) {
                     Text(leg.summary).foregroundStyle(leg.isBuy ? Alena.green : Alena.red).lineLimit(1).minimumScaleFactor(0.6)
@@ -344,11 +348,13 @@ struct PositionCard: View {
                 Text(p.symbol).font(.headline).foregroundStyle(Alena.text).lineLimit(1)
                 Badge(text: p.side.rawValue, color: p.side == .long ? Alena.green : Alena.red)
                 Spacer(minLength: 8)
-                Text(p.lastIsLive ? Fmt.money(p.unrealizedPnL) : "—").font(.system(.headline, design: .monospaced).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(p.lastIsLive ? pnlColor(p.unrealizedPnL) : Alena.textDim)
+                Text(Fmt.money(p.reportedPnL)).font(.system(.headline, design: .monospaced).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(p.reportedPnL.map(pnlColor) ?? Alena.textDim)
             }
             VStack(spacing: 4) {
+                if p.stop != nil && p.target != nil {
                 Meter(value: p.lastIsLive ? p.progress : 0, color: !p.lastIsLive ? Alena.textDim : (p.progress > 0.5 ? Alena.green : (p.progress < 0.2 ? Alena.red : Alena.amber)))
+                }
                 HStack {
                     Text("Stop \(Fmt.price(p.stop))").foregroundStyle(Alena.red)
                     Spacer()

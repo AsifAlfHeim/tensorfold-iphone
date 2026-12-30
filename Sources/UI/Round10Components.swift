@@ -80,14 +80,13 @@ struct DemoTag: View {
 struct AuthoritativeRiskView: View {
     let account: PortfolioAccount
     let meters: PortfolioRiskMeters?
-    let options: [OptionStrategyView]
-    var stressLossUSD: Double?
+    let exposure: PortfolioExposure
     @State private var showAssumptions = false
 
     var body: some View {
         let net = account.dayRealizedPnL + account.dayUnrealizedPnL
-        let r = DailyRiskDisplay(dayStartEquity: account.totalEquity - net, netPnLUSD: net, stressLossUSD: stressLossUSD, meters: meters)
-        let zeroDTE = options.filter { $0.dte == 0 }.count
+        let r = DailyRiskDisplay(dayStartEquity: account.totalEquity - net, netPnLUSD: net, stressLossUSD: exposure.stressLoss, meters: meters)
+        let zeroDTE = exposure.zeroDTECount
         let color: Color = r.breached ? Alena.red : (r.usedFraction >= 0.75 ? Alena.amber : Alena.green)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
@@ -110,6 +109,9 @@ struct AuthoritativeRiskView: View {
             } else {
                 Text("Risk unavailable").foregroundStyle(Alena.amber)
             }
+            if !exposure.positions.isEmpty && exposure.stressLoss == nil {
+                Text("Stress loss unknown or unlimited").font(.caption).foregroundStyle(Alena.amber)
+            }
             if let label = r.stressLabel, meters != nil {
                 Rectangle().fill(Alena.hairline).frame(height: 1)
                 Button { showAssumptions.toggle() } label: {
@@ -129,6 +131,10 @@ struct AuthoritativeRiskView: View {
                 }
             }
             Rectangle().fill(Alena.hairline).frame(height: 1)
+            if !exposure.expiryCoverageKnown {
+                Text("Expiry coverage incomplete").font(.caption).foregroundStyle(Alena.amber)
+            }
+            if zeroDTE > 0 || exposure.expiryCoverageKnown {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 let st = ZeroDTECloseout.state(at: ctx.date, zeroDTECount: zeroDTE)
                 let c: Color = {
@@ -153,6 +159,7 @@ struct AuthoritativeRiskView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("alena.portfolio.closeout")
+            }
             }
         }
         .alenaCard(tint: meters != nil && r.breached ? Alena.red : nil)

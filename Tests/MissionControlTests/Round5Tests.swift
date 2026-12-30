@@ -12,7 +12,9 @@ final class Round5GreeksTests: XCTestCase {
         XCTAssertGreaterThan(g.delta, 45); XCTAssertLessThan(g.delta, 60)       // ~0.5 * 100
         XCTAssertGreaterThan(g.gamma, 0); XCTAssertGreaterThan(g.vega, 0)
         XCTAssertLessThan(g.thetaPerDay, 0)
-        XCTAssertEqual(g.thetaPerHour, ((g.thetaPerDay / 6.5) * 100).rounded() / 100, accuracy: 0.011)
+        let later = BlackScholes.call(spot: 600, strike: 600, years: (7 - 1.0 / 24) / 365, vol: 0.2)
+        let current = BlackScholes.call(spot: 600, strike: 600, years: 7.0 / 365, vol: 0.2)
+        XCTAssertEqual(g.thetaPerHour, (later - current) * 100, accuracy: 0.01)
         XCTAssertEqual(g.thetaDirection, .against)
         XCTAssertEqual(g.dteDays, 7); XCTAssertEqual(g.ivUsed, 0.2, accuracy: 1e-9)
     }

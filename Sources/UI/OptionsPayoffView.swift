@@ -34,7 +34,7 @@ struct OptionsPayoffView: View {
 
     private func liveStrategy() -> OptionsStrategy? {
         let p = positions.first { $0.id == selectedID } ?? positions.first
-        guard let p, let spot = store.livePrice(p.underlying) else { return nil }
+        guard let p, p.valuationError == nil, let spot = store.livePrice(p.underlying) else { return nil }
         return p.payoffStrategy(spot: spot, vix: vix)
     }
 
@@ -66,7 +66,9 @@ struct OptionsPayoffView: View {
         VStack(alignment: .leading, spacing: 12) {
             header(strategy)
             modePicker
-            if let s = strategy {
+            if !isWhatIf, let issue = (positions.first { $0.id == selectedID } ?? positions.first)?.valuationError {
+                Text("Payoff unavailable · " + issue).foregroundStyle(Alena.amber)
+            } else if let s = strategy {
                 let a = OptionsPayoffEngine.analyze(s, steps: 100, heatRows: layout.posture == .compact ? 7 : 9)
                 // Dec 28: no per-trade cap; warn only when a defined max loss exceeds available buying power (or loss is unlimited).
                 if exceedsBuyingPower(a) { riskWarning(a) }
@@ -81,7 +83,7 @@ struct OptionsPayoffView: View {
                     payoffChart(a, s)
                     HeatmapGrid(map: a.heatmap, spot: s.spot)
                 }
-                GreeksMeterView(title: s.name, underlying: s.underlying, legs: s.legs, dteDays: s.dte, embedded: true)
+                GreeksMeterView(title: s.name, underlying: s.underlying, legs: s.legs.map { var leg = $0; leg.qty *= s.contracts; return leg }, dteDays: isWhatIf ? s.dte : nil, embedded: true)
                 // Round 9: instant what-if underlying move, repriced through the payoff engine.
                 WhatIfSliderView(symbol: s.underlying, underlying: s.spot, quantity: s.contracts, multiplier: 100,
                                  positionValue: abs(s.netPremium * 100 * s.contracts), accountEquity: equity,

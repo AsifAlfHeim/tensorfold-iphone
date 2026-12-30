@@ -86,7 +86,9 @@ extension DemoMissionControlService {
         let pos = try await positions().first { $0.symbol == sym && !$0.isOption }
         let overlays = MarketBarOverlays(orbHigh: ind.orbHigh, orbLow: ind.orbLow,
                                          support: ind.keyLevels?.support ?? [], resistance: ind.keyLevels?.resistance ?? [],
-                                         position: pos.map { MarketBarPositionOverlay(entry: $0.entry, target: $0.target, stop: $0.stop,
+                                         position: pos.flatMap {
+                                             guard let target = $0.target, let stop = $0.stop else { return nil }
+                                             return MarketBarPositionOverlay(entry: $0.entry, target: target, stop: stop,
                                                                                        side: $0.side.rawValue, strategyName: $0.strategyName) })
         let last = bars.last
         let stats = MarketBarStats(price: ind.price, dayChange: ind.dayChange, dayChangePct: ind.dayChangePct,
