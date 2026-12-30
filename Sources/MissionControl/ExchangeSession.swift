@@ -44,32 +44,33 @@ public struct ExchangeSession: Sendable {
         return session.isTradingDay ? session : Self(CloseoutClock.nextOpen(after: date))
     }
 
-    /// Outside regular hours the last completed close is the reference, including half-days.
-    public static func latestClose(at now: Date) -> Date {
-        var day = now
-        let cal = SessionPhaseEngine.cal
-        for _ in 0..<10 {
-            let session = ExchangeSession(day)
-            if session.isTradingDay && session.close <= now { return session.close }
-            day = cal.date(byAdding: .day, value: -1, to: day) ?? day
+    /// Most recent session that has opened: today from 9:30 ET, else the prior trading day.
+    static func latestOpened(at now: Date) -> Self {
+        var session = Self(now)
+        while !session.isTradingDay || session.open > now {
+            guard let day = SessionPhaseEngine.cal.date(byAdding: .day, value: -1, to: session.open) else { break }
+            session = Self(day)
         }
-        return now
+        return session
     }
 
+    /// Matches robinhoodSyncPillar in mission-control/lib/aiFleet.ts, except that a sync time in the future is red here.
     public static func syncLevel(at stamp: Date?, now: Date, allowOpeningGrace: Bool = true) -> HealthLevel {
         guard let stamp, stamp <= now else { return .red }
-        let session = ExchangeSession(now)
+        let session = latestOpened(at: now)
+        let active = now < session.close
         let tolerance = AiFleetLogic.robinhoodStaleMinutes * 60
-        // The day's last push normally lands before the close (about 3:16 PM). Matches robinhoodSyncPillar on web.
-        let closeTolerance = 2 * tolerance
-        let active = session.isTradingDay && now >= session.open && now < session.close
-        if active && stamp < session.open {
-            if allowOpeningGrace, now.timeIntervalSince(session.open) <= tolerance,
-               latestClose(at: now).timeIntervalSince(stamp) <= closeTolerance { return .green }
-            return now.timeIntervalSince(session.open) <= 4 * tolerance && latestClose(at: now).timeIntervalSince(stamp) <= closeTolerance ? .amber : .red
+        if stamp >= session.open {
+            // The day's last push normally lands before the close (about 3:16 PM), so allow twice as long once it is over.
+            let age = (active ? now : session.close).timeIntervalSince(stamp)
+            return age > 4 * tolerance ? .red : (age > (active ? tolerance : 2 * tolerance) ? .amber : .green)
         }
-        let age = (active ? now : latestClose(at: now)).timeIntervalSince(stamp)
-        return age > 4 * tolerance ? .red : (age > (active ? tolerance : closeTolerance) ? .amber : .green)
+        // Nothing has arrived since this session opened. One missed session is a warning, two are a failure.
+        guard stamp >= latestOpened(at: session.open.addingTimeInterval(-1)).open else { return .red }
+        guard active else { return .amber }
+        let sinceOpen = now.timeIntervalSince(session.open)
+        if allowOpeningGrace && sinceOpen <= tolerance { return .green }
+        return sinceOpen <= 4 * tolerance ? .amber : .red
     }
 
     // Gregorian computus, used to locate Good Friday.

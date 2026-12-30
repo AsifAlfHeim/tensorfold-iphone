@@ -228,6 +228,9 @@ public struct PortfolioHub: Codable, Sendable, Equatable {
     }
 
     /// Older servers may omit availability. Never infer healthy risk from defaulted zeros.
+    /// From the open until the first sync, today's P&L is unknown and holdings are unconfirmed, so risk stays unavailable.
+    /// Web instead shows the reset, unused limit for the first 30 minutes (FIRST_SYNC_GRACE_MINUTES). The difference is
+    /// deliberate: this value also feeds the pre-flight check, which would pass a position on a limit nobody has confirmed.
     public func currentRisk(at now: Date) -> PortfolioRiskMeters? {
         guard isLive, let account, var meters = risk, meters.available, !meters.stale,
               meters.missingFields.isEmpty, account.missingRiskFields.isEmpty,

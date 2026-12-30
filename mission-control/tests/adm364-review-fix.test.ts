@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { POST as login, resetLoginRateLimits } from "@/app/api/login/route";
+import { robinhoodSyncPillar } from "@/lib/aiFleet";
 import { buildStats, type Bar } from "@/lib/marketBars";
 
 const bar = (ts: string, close: number, over: Partial<Bar> = {}): Bar => ({ ts, open: close, high: close + 1, low: close - 1, close, volume: 100,
@@ -88,5 +89,25 @@ describe("login limit with simultaneous requests", () => {
     const right = Array.from({ length: 8 }, () => ({ ip: "203.0.113.20", password: "correct-horse-battery" }));
     expect(count(await together(right), 303)).toBe(8);
     expect(await together([{ ip: "203.0.113.20", password: "correct-horse-battery" }])).toEqual([303]);
+  });
+});
+
+/** Same fixtures as testSyncHealthMatchesWebForPreviousSessionSyncs in Tests/MissionControlTests/ExchangeSessionTests.swift. */
+describe("sync health for previous-session syncs", () => {
+  it.each([
+    ["2026-12-28T15:15:00Z", "2026-12-29T14:29:59Z", "red"],
+    ["2026-12-28T15:15:00Z", "2026-12-29T14:45:00Z", "green"],
+    ["2026-12-28T15:15:00Z", "2026-12-29T15:01:00Z", "amber"],
+    ["2026-12-28T15:15:00Z", "2026-12-29T16:30:00Z", "amber"],
+    ["2026-12-28T15:15:00Z", "2026-12-29T16:31:00Z", "red"],
+    ["2026-12-28T20:16:00Z", "2026-12-29T22:00:00Z", "amber"],
+    ["2026-12-28T20:16:00Z", "2026-12-30T14:29:59Z", "amber"],
+    ["2026-12-28T20:16:00Z", "2026-12-30T14:30:00Z", "red"],
+    ["2026-12-28T14:30:00Z", "2026-12-29T22:00:00Z", "amber"],
+    ["2026-12-28T14:29:59Z", "2026-12-29T22:00:00Z", "red"],
+    ["2026-12-24T17:15:00Z", "2026-12-28T15:01:00Z", "amber"],
+    ["2026-12-23T20:16:00Z", "2026-12-26T17:00:00Z", "amber"],
+  ])("%s at %s is %s", (stamp, now, level) => {
+    expect(robinhoodSyncPillar(new Date(stamp), new Date(now)).level).toBe(level);
   });
 });
