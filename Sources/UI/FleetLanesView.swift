@@ -438,7 +438,7 @@ struct FleetLanesView: View {
 
     private func computeLaneGraphPositions(lanes: [CodingLane], size: CGSize) -> [String: CGPoint] {
         var depthByID: [String: Int] = [:]
-        let laneMap = Dictionary(uniqueKeysWithValues: lanes.map { ($0.id, $0) })
+        let laneMap = Dictionary(lanes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         func depth(for id: String, visited: Set<String> = []) -> Int {
             if let cached = depthByID[id] { return cached }

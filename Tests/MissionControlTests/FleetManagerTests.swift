@@ -545,6 +545,32 @@ final class FleetManagerTests: XCTestCase {
         XCTAssertTrue(vm.snapshot.lanes.isEmpty); XCTAssertNotNil(vm.statusMessage); XCTAssertFalse(vm.isLoading)
     }
 
+    func testFirstLiveRefreshRejectsSeedEvenWhenClientCreationFails() async {
+        let vm = FleetManagerViewModel(snapshot: demo)
+        vm.selectedSection = .overview
+        await vm.refresh(baseURL: "https://alena.example", token: "", isDemo: false)
+        XCTAssertEqual(vm.snapshot, .empty)
+        XCTAssertEqual(vm.statusMessage, MissionControlError.missingAPIKey.errorDescription)
+        XCTAssertEqual(vm.selectedSection, .overview)
+    }
+
+    func testDuplicateGraphIDsKeepLastValidSnapshot() async {
+        let service = FakeFleetService(demo)
+        let vm = await model(service)
+        let good = vm.snapshot
+        service.snap.topology = FleetTopology(nodes: demo.topology.nodes + [demo.topology.nodes[0]])
+        await vm.refresh(baseURL: "https://alena.example", token: "k", isDemo: false)
+        XCTAssertEqual(vm.snapshot, good)
+        XCTAssertNotNil(vm.statusMessage)
+        service.snap = demo
+        service.snap.lanes.append(demo.lanes[0])
+        await vm.refreshLaneFeed()
+        XCTAssertEqual(vm.snapshot, good)
+        XCTAssertTrue(vm.statusMessage?.contains("Duplicate") == true)
+        vm.invalidateIdentity()
+        XCTAssertEqual(vm.snapshot, .empty)
+    }
+
     func testFailedRefreshKeepsLastData() async {
         let s = FakeFleetService(demo); s.stored = demo.reviews
         let vm = await model(s)

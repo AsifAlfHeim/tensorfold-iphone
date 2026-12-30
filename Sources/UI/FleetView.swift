@@ -12,6 +12,11 @@ struct FleetView: View {
     var body: some View {
         let fleet = store.fleet
         TabScroll(tab: .fleet) {
+            if let message = fm.statusMessage {
+                Text(message).font(.caption).foregroundStyle(Alena.amber).id("fleetStatus")
+            } else if fm.isLoading && fm.snapshot.lanes.isEmpty {
+                ProgressView("Loading Fleet…").id("fleetLoading")
+            }
             // Primary AI Fleet | Machines segment preserved for existing workflows & System Health jump.
             HStack(spacing: 4) {
                 ForEach(FleetSegment.allCases) { segment in
@@ -86,6 +91,7 @@ struct FleetView: View {
                             .background(Capsule().fill(active ? Alena.cyan : Alena.cardRaised))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(active ? .isSelected : [])
                         .accessibilityIdentifier("alena.fm.section.\(section.rawValue)")
                     }
                 }
@@ -122,21 +128,20 @@ struct FleetView: View {
             }
         }
         .monospacedDigit()
-        .onAppear {
-            if fm.selectedSection == .overview {
-                fm.selectedSection = store.fleetSegment == .aiFleet ? .aiFleet : .machines
-            }
-        }
         .onChange(of: store.fleetSegment) { _, newSeg in
             let mapped: FleetSection = newSeg == .aiFleet ? .aiFleet : .machines
             if fm.selectedSection == .aiFleet || fm.selectedSection == .machines || newSeg == .aiFleet {
                 fm.selectedSection = mapped
             }
         }
-        .task {
-            let base = store.settings.endpoint
-            let tok = ""
-            await fm.refresh(baseURL: base, token: tok, isDemo: store.isDemo)
+        .task(id: store.generation) {
+            let generation = store.generation
+            while !Task.isCancelled && generation == store.generation {
+                await fm.refresh(baseURL: store.settings.endpoint, token: store.apiKey, isDemo: store.isDemo)
+                guard !store.isDemo else { return }
+                let interval = min(3600, max(5, fm.snapshot.settings.laneFeedPollSec))
+                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+            }
         }
     }
 

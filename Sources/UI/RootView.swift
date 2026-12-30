@@ -33,9 +33,11 @@ struct RootView: View {
                 shell
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
+                    .id(store.generation)
                     .id(theme.theme)   // re-render every static Alena.* token immediately on theme switch (state lives above)
             }
         }
+            .onChange(of: store.generation) { _, _ in fleetManager.invalidateIdentity() }
             .overlay { ToastOverlay() }
             .sheet(isPresented: $ui.showSettings) {
                 NavigationStack {

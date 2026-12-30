@@ -158,7 +158,7 @@ public final class MissionControlStore: ObservableObject {
     public func bars(for symbol: String, range: ChartRange) -> MarketBarsResponse? { marketBars[Self.barsKey(symbol, range)] }
 
     /// Bumped on every mode/endpoint/key change so a response from the previous service can never land.
-    private var generation = 0
+    @Published public private(set) var generation = 0
     private var refreshTask: Task<Void, Never>?
     /// True when an error is showing over previously loaded data (offline/stale banner, not a blank screen).
     /// Focus board, ordered Brokerage Manager -> SPY/QQQ -> newest.
