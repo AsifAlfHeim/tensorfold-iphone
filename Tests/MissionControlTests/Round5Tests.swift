@@ -128,6 +128,24 @@ final class Round5LiveActivityTests: XCTestCase {
         XCTAssertEqual(sym, "SPY"); XCTAssertEqual(pnl, 20, accuracy: 1e-9)
     }
 
+    func testActivityFollowsDisplayedMarkAndOnlyExpiringOptionsGetDeadline() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-27T17:00:00Z"))
+        var p = PositionMonitor(id: "p", symbol: "SPY", side: .long, quantity: 1, entry: 100, last: 110, target: nil, stop: nil)
+        XCTAssertNil(LiveActivityUpdate(enabled: true, position: p, now: now))
+        p.markAt = now
+        let first = try XCTUnwrap(LiveActivityUpdate(enabled: true, position: p, now: now))
+        XCTAssertNil(first.deadline)
+        p.last = 90
+        XCTAssertNotEqual(first, LiveActivityUpdate(enabled: true, position: p, now: now))
+        p.lastIsLive = false
+        XCTAssertEqual(LiveActivityPlan.decide(enabled: true, position: p), .endAll)
+        p.livePnL = 10
+        p.legs = [OptionLeg(strike: 600, expiry: "2026-11-27", optionType: "call", side: "buy", qty: 1)]
+        let expiring = try XCTUnwrap(LiveActivityUpdate(enabled: true, position: p, now: now))
+        XCTAssertEqual(expiring.deadline, now.addingTimeInterval(1200))
+        XCTAssertNil(LiveActivityUpdate(enabled: true, position: p, now: now.addingTimeInterval(900)))
+    }
+
     func testCloseoutTarget320ET() {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
         let morning = cal.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 10))!

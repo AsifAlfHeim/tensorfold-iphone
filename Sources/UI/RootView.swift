@@ -95,9 +95,8 @@ struct RootView: View {
             .environmentObject(ui)
             .environmentObject(theme)
             #if canImport(ActivityKit) && os(iOS)
-            // Round 5: keep the optional Live Activity in sync; OFF ends everything. Key on total P&L in cents.
-            .task(id: liveActivitySyncKey) {
-                await AlenaLiveActivityController.shared.sync(enabled: store.liveActivityEnabled, position: store.snapshot.positions.first)
+            .task(id: liveActivityUpdate) {
+                await AlenaLiveActivityController.shared.sync(liveActivityUpdate)
             }
             #endif
             .background(Alena.bg.ignoresSafeArea())
@@ -105,12 +104,9 @@ struct RootView: View {
             .tint(Alena.cyan)
     }
 
-    private var liveActivitySyncKey: String {
-        let cents = Int((store.snapshot.positions.reduce(0.0) { acc, p in
-            if p.isOption { return acc + (p.livePnL ?? 0) }
-            return acc + (p.lastIsLive ? p.unrealizedPnL : 0)
-        } * 100).rounded())
-        return "\(store.liveActivityEnabled)|\(store.snapshot.positions.count)|\(store.snapshot.positions.first?.id ?? "")|\(cents)"
+    private var liveActivityUpdate: LiveActivityUpdate? {
+        guard store.liveActivityEnabled, !store.isDemo, store.lastError == nil, store.portfolioError == nil else { return nil }
+        return LiveActivityUpdate(enabled: true, position: store.exposure.positions.first, now: Date())
     }
 
     private var shell: some View {

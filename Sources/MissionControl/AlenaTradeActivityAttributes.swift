@@ -10,10 +10,10 @@ public struct AlenaTradeActivityAttributes: ActivityAttributes {
         public var unrealizedPnL: Double
         public var pnlPct: Double
         public var closeoutLabel: String
-        public var closeoutTargetDate: Date
+        public var closeoutTargetDate: Date?
         public var updatedAt: Date
-        public init(symbol: String, unrealizedPnL: Double, pnlPct: Double, closeoutLabel: String = "3:20 PM ET",
-                    closeoutTargetDate: Date, updatedAt: Date = Date()) {
+        public init(symbol: String, unrealizedPnL: Double, pnlPct: Double, closeoutLabel: String,
+                    closeoutTargetDate: Date?, updatedAt: Date = Date()) {
             self.symbol = symbol; self.unrealizedPnL = unrealizedPnL; self.pnlPct = pnlPct
             self.closeoutLabel = closeoutLabel; self.closeoutTargetDate = closeoutTargetDate; self.updatedAt = updatedAt
         }

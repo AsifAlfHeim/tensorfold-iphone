@@ -226,7 +226,7 @@ struct SettingsView: View {
                 Toggle(isOn: $store.liveActivityEnabled) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Live Activity").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
-                        Text("Lock Screen & Dynamic Island P&L + 3:20 PM ET closeout countdown")
+                        Text("Live account P&L and today’s applicable 0DTE deadline")
                             .font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -237,11 +237,6 @@ struct SettingsView: View {
             }
             .alenaCard()
             .scrollPlace("liveActivity")
-            .onChange(of: store.liveActivityEnabled) { _, on in
-                #if canImport(ActivityKit) && os(iOS)
-                Task { await AlenaLiveActivityController.shared.sync(enabled: on, position: store.snapshot.positions.first) }
-                #endif
-            }
 
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "Reference")

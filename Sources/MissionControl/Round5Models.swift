@@ -485,11 +485,36 @@ public enum LiveActivityPlan: Equatable, Sendable {
     /// OFF ⇒ always end everything. ON with an open position ⇒ start/update. ON with nothing open ⇒ end.
     public static func decide(enabled: Bool, position: PositionMonitor?) -> LiveActivityPlan {
         guard enabled else { return .endAll }
-        guard let p = position else { return .endAll }
-        let mult = p.options.isOption ? 100.0 : 1.0
-        let pnl = p.options.livePnL ?? (p.last - p.entry) * p.quantity * mult * (p.side == .short ? -1 : 1)
-        let basis = abs(p.entry * p.quantity * mult)
-        return .startOrUpdate(symbol: p.symbol, unrealizedPnL: pnl, pnlPct: basis > 0 ? pnl / basis * 100 : 0)
+        guard let p = position, let pnl = p.reportedPnL, pnl.isFinite else { return .endAll }
+        let mult = p.isOption ? 100.0 : 1.0
+        let basis = abs((p.netDebitCredit ?? p.entry) * p.quantity * mult)
+        guard basis > 0, basis.isFinite else { return .endAll }
+        return .startOrUpdate(symbol: p.symbol, unrealizedPnL: pnl, pnlPct: pnl / basis * 100)
     }
 }
 
+
+/// Also serves as the SwiftUI task identity. Another position's offsetting P&L
+/// cannot hide a change to the one displayed on the Lock Screen.
+public struct LiveActivityUpdate: Equatable, Sendable {
+    public let id: String
+    public let plan: LiveActivityPlan
+    public let observedAt: Date
+    public let deadline: Date?
+    public let staleAt: Date
+
+    public init?(enabled: Bool, position: PositionMonitor?, now: Date) {
+        guard enabled, let position, let stamp = position.markAt, stamp <= now,
+              now.timeIntervalSince(stamp) < 900 else { return nil }
+        let plan = LiveActivityPlan.decide(enabled: true, position: position)
+        guard case .startOrUpdate = plan else { return nil }
+        self.plan = plan
+        id = position.id
+        observedAt = stamp
+        let session = ExchangeSession(now)
+        let today = position.strategy(at: now)?.dte == 0
+        deadline = today && session.isTradingDay && now >= session.open && now < session.close ? session.deadline : nil
+        let expiry = stamp.addingTimeInterval(900)
+        staleAt = deadline == nil ? expiry : min(expiry, session.close)
+    }
+}
