@@ -45,7 +45,7 @@ struct DailyControlPanelView: View {
         Toggle(isOn: Binding(get: { c.pausedNewEntries }, set: { v in Task { await store.setPausedNewEntries(v) } })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Pause New Entries Today").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
-                Text("0DTE positions still close flat by \(AlenaFormatting.closeoutTimeText); non-0DTE swings may hold past close").font(.caption).foregroundStyle(Alena.textDim)
+                Text("0DTE positions must be flat by \(ExchangeSession.currentOrNext(at: Date()).cutoff). Other swings may hold past close.").font(.caption).foregroundStyle(Alena.textDim)
             }
         }
         .tint(Alena.amber)

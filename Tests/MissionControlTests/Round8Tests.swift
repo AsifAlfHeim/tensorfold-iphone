@@ -140,7 +140,7 @@ final class Round8Tests: XCTestCase {
         XCTAssertEqual(aiOnly.status, .amber)
         XCTAssertEqual(aiOnly.jumpTarget?.fleetSegment, .aiFleet)
         XCTAssertEqual(aiOnly.jumpTarget?.accountId, "codex_biz1")
-        let rh = AiFleetLogic.computeLocalHealth(heartbeats: beats([5, 5, 5]), portfolioSyncedAt: now.addingTimeInterval(-5 * 3600),
+        let rh = AiFleetLogic.computeLocalHealth(heartbeats: beats([5, 5, 5]), portfolioSyncedAt: now.addingTimeInterval(-12 * 3600),
                                                  aiFleet: AiFleetResponse(accounts: [acct("claude", pct: 80)]), now: now)
         XCTAssertEqual(rh.status, .red)
         XCTAssertEqual(rh.jumpTarget?.missionControlTab, .portfolio)

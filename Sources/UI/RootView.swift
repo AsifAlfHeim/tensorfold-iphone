@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Reads the live window size, resolves the Duo posture, and picks the container. All state (tab, symbol, scroll
-/// anchors) lives in `LayoutCoordinator`, above this switch, so folding or rotating swaps the container only.
+/// Keep one tab host alive while the surrounding controls follow the live window.
 struct RootView: View {
     @EnvironmentObject private var layout: LayoutCoordinator
     @EnvironmentObject private var store: MissionControlStore
@@ -33,9 +32,11 @@ struct RootView: View {
                 shell
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
-                    .id(theme.theme)   // re-render every static Alena.* token immediately on theme switch (state lives above)
+                    .id(store.generation)
+                    .environment(\.alenaTheme, theme.theme)
             }
         }
+            .onChange(of: store.generation) { _, _ in fleetManager.invalidateIdentity() }
             .overlay { ToastOverlay() }
             .sheet(isPresented: $ui.showSettings) {
                 NavigationStack {
@@ -94,9 +95,8 @@ struct RootView: View {
             .environmentObject(ui)
             .environmentObject(theme)
             #if canImport(ActivityKit) && os(iOS)
-            // Round 5: keep the optional Live Activity in sync; OFF ends everything. Key on total P&L in cents.
-            .task(id: liveActivitySyncKey) {
-                await AlenaLiveActivityController.shared.sync(enabled: store.liveActivityEnabled, position: store.snapshot.positions.first)
+            .task(id: liveActivityUpdate) {
+                await AlenaLiveActivityController.shared.sync(liveActivityUpdate)
             }
             #endif
             .background(Alena.bg.ignoresSafeArea())
@@ -104,19 +104,37 @@ struct RootView: View {
             .tint(Alena.cyan)
     }
 
-    private var liveActivitySyncKey: String {
-        let cents = Int((store.snapshot.positions.reduce(0.0) { acc, p in
-            if p.isOption { return acc + (p.livePnL ?? 0) }
-            return acc + (p.lastIsLive ? p.unrealizedPnL : 0)
-        } * 100).rounded())
-        return "\(store.liveActivityEnabled)|\(store.snapshot.positions.count)|\(store.snapshot.positions.first?.id ?? "")|\(cents)"
+    private var liveActivityUpdate: LiveActivityUpdate? {
+        guard store.liveActivityEnabled, !store.isDemo, store.lastError == nil, store.portfolioError == nil else { return nil }
+        return LiveActivityUpdate(enabled: true, position: store.exposure.positions.first, now: Date())
     }
 
-    @ViewBuilder private var shell: some View {
-        switch layout.posture {
-        case .compact, .portrait: tabShell
-        case .landscape: railShell
-        case .tabletop: tabletopShell
+    private var shell: some View {
+        let rail = layout.posture == .landscape
+        let tabletop = layout.posture == .tabletop
+        let bottomTabs = !rail && !tabletop
+        return HStack(spacing: 0) {
+            if rail { sideRail }
+            VStack(spacing: 0) {
+                if bottomTabs { HeaderBar(tab: selection.wrappedValue) }
+                if tabletop { TelemetryStrip() }
+                // The host and every tab retain the same structural identity in all four layouts.
+                TabView(selection: selection) {
+                    ForEach(MissionControlTab.primary) { tab in
+                        screen(tab)
+                            .toolbar(bottomTabs ? .visible : .hidden, for: .tabBar)
+                            .tabItem {
+                                Label(tab.title, systemImage: tab.systemImage)
+                                    .accessibilityIdentifier("alena.tab.\(tab.rawValue)")
+                            }
+                            .tag(tab)
+                            .accessibilityIdentifier("alena.screen.\(tab.rawValue)")
+                    }
+                }
+                .toolbarBackground(Alena.bg, for: .tabBar)
+                .toolbarBackground(.visible, for: .tabBar)
+                if tabletop { dock }
+            }
         }
     }
 
@@ -136,28 +154,8 @@ struct RootView: View {
         }
     }
 
-    // Folded and unfolded-portrait: bottom tab bar. Exactly 5 items, so iOS never adds "More".
-    private var tabShell: some View {
-        VStack(spacing: 0) {
-            HeaderBar(tab: selection.wrappedValue)
-            TabView(selection: selection) {
-                ForEach(MissionControlTab.primary) { tab in
-                    screen(tab)
-                        .tabItem {
-                            Label(tab.title, systemImage: tab.systemImage)
-                                .accessibilityIdentifier("alena.tab.\(tab.rawValue)")
-                        }
-                        .tag(tab)
-                        .accessibilityIdentifier("alena.screen.\(tab.rawValue)")
-                }
-            }
-            .toolbarBackground(Alena.bg, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
-        }
-    }
-
     // Landscape (folded 678x466 and unfolded 951x669): side rail + multi-column content pane.
-    private var railShell: some View {
+    private var sideRail: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -166,7 +164,10 @@ struct RootView: View {
                     Spacer(minLength: 4)
                     SystemHealthDotView(store: store) { target in
                         layout.select(target.missionControlTab)
-                        if let seg = target.fleetSegment { store.fleetSegment = seg }
+                        if let seg = target.fleetSegment {
+                        store.fleetSegment = seg
+                        fleetManager.selectedSection = seg == .machines ? .machines : .aiFleet
+                    }
                     }
                     SettingsGearButton()
                 }
@@ -194,15 +195,12 @@ struct RootView: View {
             }
             .padding(12).frame(width: 196).background(Alena.card)
             Rectangle().fill(Alena.hairline).frame(width: 1)
-            screen(layout.nav.tab)
         }
     }
 
     // Tabletop (half-open): top pane = live telemetry summary + content; bottom pane = reachable controls.
-    private var tabletopShell: some View {
+    private var dock: some View {
         VStack(spacing: 0) {
-            TelemetryStrip()
-            screen(layout.nav.tab).frame(maxHeight: .infinity)
             Rectangle().fill(Alena.hairline).frame(height: 1)
             HStack(spacing: 8) {
                 ForEach(MissionControlTab.primary) { tab in
@@ -210,7 +208,10 @@ struct RootView: View {
                 }
                 SystemHealthDotView(store: store) { target in
                     layout.select(target.missionControlTab)
-                    if let seg = target.fleetSegment { store.fleetSegment = seg }
+                    if let seg = target.fleetSegment {
+                        store.fleetSegment = seg
+                        fleetManager.selectedSection = seg == .machines ? .machines : .aiFleet
+                    }
                 }
                 QuickSearchPill(compact: true, height: 52)
                 AmbientOpenButton(height: 52)
@@ -218,7 +219,7 @@ struct RootView: View {
                 RefreshButton(height: 52)
                 SettingsGearButton(height: 52)
             }
-            .padding(.horizontal, 12).padding(.vertical, 10).background(Alena.bg)
+            .padding(.horizontal, 12).padding(.vertical, 8).background(Alena.bg)
         }
     }
 }
@@ -264,6 +265,7 @@ struct NavItemButton: View {
 /// Narrow (< 420pt, Duo closed): no brand eyebrow, no guide/refresh (pull-to-refresh covers it) so the tab title
 /// never truncates; icon buttons are 36pt and the Search pill is icon-only.
 struct HeaderBar: View {
+    @EnvironmentObject private var fleetManager: FleetManagerViewModel
     @EnvironmentObject private var store: MissionControlStore
     @EnvironmentObject private var layout: LayoutCoordinator
     let tab: MissionControlTab
@@ -288,7 +290,10 @@ struct HeaderBar: View {
             Spacer(minLength: 2)
             SystemHealthDotView(store: store) { target in
                 layout.select(target.missionControlTab)
-                if let seg = target.fleetSegment { store.fleetSegment = seg }
+                if let seg = target.fleetSegment {
+                        store.fleetSegment = seg
+                        fleetManager.selectedSection = seg == .machines ? .machines : .aiFleet
+                    }
             }
             QuickSearchPill(compact: !roomy, height: 36)
             if roomy { AmbientOpenButton(height: 36) }
@@ -312,17 +317,7 @@ struct TelemetryStrip: View {
     @EnvironmentObject private var store: MissionControlStore
     var body: some View {
         let fleet = store.fleet
-        let positions = store.snapshot.positions
-        let options = OptionStrategyView.merge(positions: positions, open: store.portfolio.openPositions)
-        let equities = positions.filter { !$0.isOption }
-        let pnl: Double? = {
-            if equities.isEmpty && options.isEmpty { return nil }
-            var total = 0.0
-            var anyLive = false
-            for e in equities where e.lastIsLive { total += e.unrealizedPnL; anyLive = true }
-            for o in options { if let lp = o.livePnL { total += lp; anyLive = true } }
-            return anyLive ? total : nil
-        }()
+        let pnl = store.currentRisk == nil ? nil : store.exposure.openPnL
         HStack(spacing: 16) {
             item("Leader", fleet.leader?.displayName ?? "None", fleet.leader == nil ? Alena.red : Alena.green)
             item("Up", "\(fleet.entries.filter { $0.role != .down }.count)/\(fleet.entries.count)", Alena.text)

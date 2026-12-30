@@ -9,20 +9,21 @@ public final class AlenaLiveActivityController {
     public static let shared = AlenaLiveActivityController()
     public init() {}
 
-    public func sync(enabled: Bool, position: PositionMonitor?, now: Date = Date()) async {
-        switch LiveActivityPlan.decide(enabled: enabled, position: position) {
-        case .endAll, .none:
+    public func sync(_ update: LiveActivityUpdate?) async {
+        guard !Task.isCancelled else { return }
+        guard let update, case let .startOrUpdate(symbol, pnl, pct) = update.plan else {
             await endAll()
-        case let .startOrUpdate(symbol, pnl, pct):
-            guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-            let state = AlenaTradeActivityAttributes.ContentState(symbol: symbol, unrealizedPnL: pnl, pnlPct: pct,
-                closeoutTargetDate: LiveActivityPreference.closeoutTarget(after: now), updatedAt: now)
-            let content = ActivityContent(state: state, staleDate: now.addingTimeInterval(15 * 60))
-            if let existing = Activity<AlenaTradeActivityAttributes>.activities.first {
-                await existing.update(content)
-            } else {
-                _ = try? Activity.request(attributes: AlenaTradeActivityAttributes(), content: content, pushType: nil)
-            }
+            return
+        }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let state = AlenaTradeActivityAttributes.ContentState(symbol: symbol, unrealizedPnL: pnl, pnlPct: pct,
+            closeoutLabel: update.deadline.map { ExchangeSession($0).cutoff } ?? "",
+            closeoutTargetDate: update.deadline, updatedAt: update.observedAt)
+        let content = ActivityContent(state: state, staleDate: update.staleAt)
+        if let existing = Activity<AlenaTradeActivityAttributes>.activities.first {
+            await existing.update(content)
+        } else {
+            _ = try? Activity.request(attributes: AlenaTradeActivityAttributes(), content: content, pushType: nil)
         }
     }
 

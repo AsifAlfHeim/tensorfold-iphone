@@ -150,7 +150,7 @@ public struct TickerSnapshot: Codable, Sendable, Equatable {
             keyLevels = supArr.enumerated().map { TickerKeyLevel(label: "S\($0.offset + 1)", price: $0.element) }
                 + resArr.enumerated().map { TickerKeyLevel(label: "R\($0.offset + 1)", price: $0.element) }
         }
-        updatedAt = c.flexDate("updated_at", "updatedAt", "as_of")
+        updatedAt = c.contains(FlexKey("quote_as_of")) ? c.flexDate("quote_as_of") : c.flexDate("as_of", "updated_at", "updatedAt")
     }
 
     /// Change computed from prev close when the server omitted it.

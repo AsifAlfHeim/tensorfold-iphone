@@ -5,7 +5,7 @@ import { confidenceFraction, parseKeyLevels, parseMacd } from "./marketFields";
 import { lastCloses, withUnderlyingPrices } from "./underlyingPrice";
 import { isOptionPosition, mergePositions, normalizeOpenPosition, normalizePositionRow, underlyingOf } from "./options";
 import { currentSession, fetchLiveQuote, type LiveQuote } from "./marketBars";
-import { isSnapshotStale } from "./marketCalendar";
+import { isSnapshotStale, quoteTime } from "./marketCalendar";
 import { isVixStrategy } from "./queries";
 import { tradeStats } from "./scorecard";
 import { isCoreSymbol, normalizeTicker } from "./watchlist";
@@ -116,11 +116,12 @@ export async function loadTickerDetail(symbol: string, fetcher: typeof fetch = f
   const core = isCoreSymbol(symbol), dbSnap = toSnapshot(snaps?.[0]);
   // Custom tickers (NVDA, BTC-USD, BRK.B…) often have no snapshot yet: fill in a live Yahoo quote instead of nulls.
   // A snapshot older than 60s during regular hours is stale: overlay live price/change/high/low/volume/timestamp.
-  const stale = !!dbSnap?.price && isSnapshotStale(dbSnap.updated_at);
+  const stale = !!dbSnap?.price && isSnapshotStale(dbSnap.quote_as_of);
   const fetched = dbSnap?.price && !stale ? null : await fetchLiveQuote(symbol, fetcher).catch(() => null);
-  const live = fetched && (!stale || (fetched.price ?? 0) > 0) ? fetched : null;
+  const time = quoteTime(fetched?.quote_as_of);
+  const live = fetched && (fetched.price ?? 0) > 0 && (!stale || (time !== null && time >= (quoteTime(dbSnap?.quote_as_of) ?? 0))) ? fetched : null;
   const merged = live ? { ...snapshotFromQuote(live), ...Object.fromEntries(Object.entries(dbSnap ?? {}).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length))) } as NonNullable<typeof dbSnap> & { quote_source?: string } : dbSnap;
-  const asOf = live?.quote_as_of ?? new Date().toISOString();
+  const asOf = live?.quote_as_of ?? null;
   const snapshot = stale && live && merged ? { ...merged, price: live.price, prev_close: live.prev_close ?? merged.prev_close,
     day_change: live.day_change ?? merged.day_change, day_change_pct: live.day_change_pct ?? merged.day_change_pct,
     day_high: live.day_high ?? merged.day_high, day_low: live.day_low ?? merged.day_low, volume: live.volume ?? merged.volume,
@@ -130,7 +131,7 @@ export async function loadTickerDetail(symbol: string, fetcher: typeof fetch = f
     symbol, in_watchlist: core || (wl ?? []).length > 0, is_core: core,
     snapshot,
     quote: snapshot?.price ? { price: snapshot.price, prev_close: snapshot.prev_close, day_change: snapshot.day_change, day_change_pct: snapshot.day_change_pct,
-      day_high: snapshot.day_high, day_low: snapshot.day_low, as_of: snapshot.quote_as_of ?? snapshot.updated_at, source: live ? "yahoo" : "snapshot" } : null,
+      day_high: snapshot.day_high, day_low: snapshot.day_low, as_of: snapshot.quote_as_of, source: live ? "yahoo" : "snapshot" } : null,
     session: live?.session ?? currentSession(),
     /** Latest stored bar close, only when the snapshot has no price. Label it "Last close", not live. */
     last_close: close,

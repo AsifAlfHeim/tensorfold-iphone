@@ -130,23 +130,23 @@ struct WatchlistView: View {
                 .buttonStyle(.plain).fixedSize()
                 .accessibilityIdentifier("alena.watchlist.edit")
                 AddTickerToggle(isOpen: $ui.watchlistAdding, idPrefix: "alena.watchlist", compactLabel: true)
-            }.id("title")
-            AddTickerBar(isOpen: $ui.watchlistAdding, text: $ui.watchlistNewTicker, idPrefix: "alena.watchlist").id("add")
+            }.scrollPlace("title")
+            AddTickerBar(isOpen: $ui.watchlistAdding, text: $ui.watchlistNewTicker, idPrefix: "alena.watchlist").scrollPlace("add")
             if symbols.isEmpty {
-                EmptyState(icon: "list.star", title: "No symbols yet", detail: "Add a ticker to start watching it.").id("empty")
+                EmptyState(icon: "list.star", title: "No symbols yet", detail: "Add a ticker to start watching it.").scrollPlace("empty")
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(symbols.enumerated()), id: \.element) { idx, sym in
                         if idx > 0 { Rectangle().fill(Alena.hairline).frame(height: 1) }
-                        WatchlistRow(symbol: sym, editing: ui.watchlistEditing, onOpen: { open(sym) }, onDetail: { route = TickerRoute(sym) })
+                        WatchlistRow(symbol: sym, editing: ui.watchlistEditing, onOpen: { open(sym) }, onDetail: { route = TickerRoute(sym) }).scrollPlace("watch-\(sym)")
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: Alena.radius, style: .continuous).fill(Alena.card))
                 .overlay(RoundedRectangle(cornerRadius: Alena.radius, style: .continuous).strokeBorder(Alena.hairline, lineWidth: 1))
-                .id("rows")
+                .scrollPlace("rows")
             }
-            RecentHistorySection().id("history")
+            RecentHistorySection().scrollPlace("history")
         }
         .tickerDetailSheet($route)
         .task { await store.fetchTickerHistory() }
@@ -175,9 +175,9 @@ struct WatchlistRow: View {
     @State private var swipe: CGFloat = 0
 
     var body: some View {
-        let ind = store.snapshot.indicators.first { $0.symbol.uppercased() == symbol }
+        let quote = store.quoteSnapshot(symbol)
         let bars = store.bars(for: symbol, range: .oneDay)
-        let price = ind?.price ?? store.quotePrice(symbol)
+        let price = quote?.price
         let session = MarketSession.at(Date())
         let removable = !store.isCoreSymbol(symbol) && store.watchlist.contains(symbol)
         HStack(spacing: 10) {
@@ -207,17 +207,20 @@ struct WatchlistRow: View {
                     InlineSparklineView(points: store.sparkline(symbol)?.points ?? (bars?.bars.suffix(60).map(\.close)) ?? [])
                         .frame(width: 56, height: 22)
                         .accessibilityIdentifier("alena.watchlist.sparkline.\(symbol)")
-                    Text(Fmt.price(price))
-                        .font(.system(size: 17, weight: .semibold, design: .monospaced).monospacedDigit())
-                        .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.7)
-                        .priceTickFlash(price, enabled: session.isTrading)
-                        .frame(minWidth: 64, alignment: .trailing)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(Fmt.price(price))
+                            .font(.system(size: 17, weight: .semibold, design: .monospaced).monospacedDigit())
+                            .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.7)
+                            .priceTickFlash(price, enabled: session.isTrading)
+                            .frame(minWidth: 64, alignment: .trailing)
+                        if price != nil { QuoteAgeLabel(time: quote?.updatedAt) }
+                    }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("alena.watchlist.row.\(symbol)")
-            changePill(ind)
+            changePill(quote)
         }
         .frame(minHeight: 52)
         .offset(x: swipe)
@@ -237,8 +240,10 @@ struct WatchlistRow: View {
         }
     }
 
-    private func changePill(_ ind: MarketIndicators?) -> some View {
-        let pct = ind?.dayChangePct ?? store.sparkline(symbol)?.changePct, dollars = ind?.dayChange
+    private func changePill(_ quote: TickerSnapshot?) -> some View {
+        let spark = store.sparkline(symbol)
+        let pct = quote?.resolvedChangePct ?? (spark?.points.last == quote?.price ? spark?.changePct : nil)
+        let dollars = quote?.resolvedChange
         let v = showDollar ? dollars : pct
         let c = v.map(pnlColor) ?? Alena.textDim
         return Button { showDollar.toggle() } label: {
@@ -368,6 +373,7 @@ struct HistoryRow: View {
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
+        .scrollPlace("history-\(e.id)")
         .accessibilityIdentifier("alena.history.row.\(e.id)")
     }
     private func assetColor(_ a: HistoryAssetClass) -> Color {

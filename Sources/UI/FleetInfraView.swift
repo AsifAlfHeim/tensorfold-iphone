@@ -141,7 +141,7 @@ struct FleetTopologyView: View {
                     )
                 }
 
-                let nodeByID = Dictionary(uniqueKeysWithValues: topology.nodes.map { ($0.id, $0) })
+                let nodeByID = Dictionary(topology.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
                 Canvas { context, size in
                     // Subtle grid background

@@ -27,7 +27,7 @@ struct MarketView: View {
         return store.snapshot.indicators.first { $0.symbol.uppercased() == s }
     }
     private var optionStrategies: [OptionStrategyView] {
-        OptionStrategyView.merge(positions: store.snapshot.positions, open: store.portfolio.openPositions)
+        store.exposure.options
     }
 
     /// Round 10: unified chart-mode segmented control (no competing "Single chart" button).
@@ -45,39 +45,42 @@ struct MarketView: View {
 
     var body: some View {
         TabScroll(tab: .market) {
-            MarketInternalsStripView(compact: layout.posture == .compact).id("internals")
-            tickerBar.id("picker")
-            splitToggle.id("splitToggle")
-            if splitCount != .one { MultiChartSplitView(count: splitCount).id("splitView") }
+            MarketInternalsStripView(compact: layout.posture == .compact).scrollPlace("internals")
+            tickerBar.scrollPlace("picker")
+            splitToggle.scrollPlace("splitToggle")
+            if splitCount != .one { MultiChartSplitView(count: splitCount).scrollPlace("splitView") }
             if let i = selected {
-                headerCard(i).id("header")
-                HStack(spacing: 8) { OptionsChainLauncher(symbol: i.symbol); Spacer(minLength: 0); AmbientOpenButton() }.id("optionsChain")
-                MarketChartView(symbol: i.symbol, compact: layout.posture == .tabletop || layout.posture == .compact).id("chart-\(i.symbol)")
+                headerCard(i).scrollPlace("header")
+                HStack(spacing: 8) { OptionsChainLauncher(symbol: i.symbol); Spacer(minLength: 0); AmbientOpenButton() }.scrollPlace("optionsChain")
+                MarketChartView(symbol: i.symbol, compact: layout.posture == .tabletop || layout.posture == .compact).scrollPlace("chart-\(i.symbol)")
                 AdaptiveGrid {
                     vwap(i); orb(i); ema(i); rvol(i); atr(i)
                     dayRange(i); volume(i); rsi(i); macd(i); trend(i)
-                }.id("indicators")
+                }.scrollPlace("indicators")
                 // Round 10: standalone Key Levels card spans the full width instead of a lone half-width cell.
-                levels(i).id("keyLevels")
+                levels(i).scrollPlace("keyLevels")
             } else if let s = selectedSymbol {
                 // Round 7: any custom ticker still gets a live price, its own chart and its options chain; the
                 // watcher's indicator grid simply joins once it publishes this symbol.
-                customHeader(s).id("header")
-                HStack(spacing: 8) { OptionsChainLauncher(symbol: s); Spacer(minLength: 0); AmbientOpenButton() }.id("optionsChain")
-                MarketChartView(symbol: s, compact: layout.posture == .tabletop || layout.posture == .compact).id("chart-\(s)")
+                customHeader(s).scrollPlace("header")
+                HStack(spacing: 8) { OptionsChainLauncher(symbol: s); Spacer(minLength: 0); AmbientOpenButton() }.scrollPlace("optionsChain")
+                MarketChartView(symbol: s, compact: layout.posture == .tabletop || layout.posture == .compact).scrollPlace("chart-\(s)")
             } else {
                 EmptyState(icon: "chart.xyaxis.line", title: "No market data yet",
-                           detail: "Indicators appear once the first snapshot arrives.").id("empty")
+                           detail: "Indicators appear once the first snapshot arrives.").scrollPlace("empty")
             }
-            CatalystCalendarView(limit: layout.posture == .compact ? 4 : 6).id("catalystCalendar")
-            optionsSection.id("options")
-            SectionTitle(text: MarketCopy.allPositionsHeading, trailing: "read-only").id("positions-title")
-            let equities = store.snapshot.positions.filter { !$0.isOption }
-            if equities.isEmpty {
-                EmptyState(icon: "eye", title: "No open positions").id("positions-empty")
+            CatalystCalendarView(limit: layout.posture == .compact ? 4 : 6).scrollPlace("catalystCalendar")
+            optionsSection.scrollPlace("options")
+            SectionTitle(text: "Open shares", trailing: "read-only").scrollPlace("positions-title")
+            let equities = store.exposure.equities
+            if let warning = store.exposure.warning {
+                Text(warning).foregroundStyle(Alena.amber).scrollPlace("positions-warning")
+            }
+            if equities.isEmpty && store.exposure.complete {
+                EmptyState(icon: "eye", title: "No open shares").scrollPlace("positions-empty")
             } else {
-                AdaptivePairGrid(items: equities, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { PositionCard(position: $0) }
-                    .id("positions")
+                AdaptivePairGrid(items: equities, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { PositionCard(position: $0).scrollPlace("share-\($0.id)") }
+                    .scrollPlace("positions")
             }
         }
         .tickerDetailSheet($route)
@@ -88,9 +91,12 @@ struct MarketView: View {
         let spark = store.sparkline(s)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(s).font(.system(size: 22, weight: .semibold, design: .monospaced)).foregroundStyle(Alena.text).lineLimit(1).fixedSize()
-            Text(Fmt.price(px)).font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(Alena.text)
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .priceTickFlash(px, enabled: MarketSession.at(Date()).isTrading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Fmt.price(px)).font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(Alena.text)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .priceTickFlash(px, enabled: MarketSession.at(Date()).isTrading)
+                if px != nil { QuoteAgeLabel(time: store.quoteTime(s)) }
+            }
             Spacer(minLength: 0)
             if let c = spark?.changePct {
                 Text(Fmt.signedPct(c)).font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit())
@@ -157,7 +163,8 @@ struct MarketView: View {
     // MARK: Header + indicators
 
     private func headerCard(_ i: MarketIndicators) -> some View {
-        HStack {
+        let quote = store.quoteSnapshot(i.symbol)
+        return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Button { route = TickerRoute(i.symbol) } label: {
@@ -176,16 +183,16 @@ struct MarketView: View {
                 }
                 ConfluenceBadgeView(symbol: i.symbol, result: store.confluence(for: i.symbol, focus: store.snapshot.focus.items.first { $0.symbol == i.symbol }))
                     .lineLimit(1).minimumScaleFactor(0.6)
-                Text("as of \(i.asOf.shortClock)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                QuoteAgeLabel(time: quote?.updatedAt)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 4) {
-                Text(Fmt.price(i.price)).font(.system(size: 28, weight: .semibold, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
+                Text(Fmt.price(quote?.price)).font(.system(size: 28, weight: .semibold, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.text)
                     .lineLimit(1).minimumScaleFactor(0.6)
-                    .priceTickFlash(i.price, enabled: MarketSession.at(Date()).isTrading)
-                Text("\(Fmt.signedPrice(i.dayChange))  \(Fmt.signedPct(i.dayChangePct))")
+                    .priceTickFlash(quote?.price, enabled: MarketSession.at(Date()).isTrading)
+                Text("\(Fmt.signedPrice(quote?.resolvedChange))  \(Fmt.signedPct(quote?.resolvedChangePct))")
                     .font(.system(.subheadline, design: .monospaced).monospacedDigit())
-                    .foregroundStyle(i.dayChange.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(quote?.resolvedChange.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.6)
                 Badge(text: i.regime.label, color: regimeColor(i.regime))
             }
         }
@@ -290,7 +297,7 @@ struct MarketView: View {
         let shown = forSel.isEmpty ? all : forSel
         if !all.isEmpty {
             SectionTitle(text: forSel.isEmpty ? "All open options" : MarketCopy.optionsHeading(symbol: sel ?? ""), trailing: "\(shown.count) active")
-            AdaptivePairGrid(items: shown, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { OptionStrategyCard(strategy: $0) }
+            AdaptivePairGrid(items: shown, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { OptionStrategyCard(strategy: $0).scrollPlace("option-\($0.id)") }
         }
     }
 }
@@ -310,6 +317,8 @@ struct OptionStrategyCard: View {
                     .foregroundStyle(s.livePnL.map(pnlColor) ?? Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
             }
             Text(AlenaUIFormat.humanize(s.strategyName)).font(.subheadline.weight(.semibold)).foregroundStyle(Alena.textMuted).lineLimit(2)
+            if s.livePnL != nil || s.legs.contains(where: { $0.markPrice != nil }) { QuoteAgeLabel(time: s.markAt) }
+            if let issue = s.valuationError { Text(issue).font(.caption).foregroundStyle(Alena.amber) }
             ForEach(Array(s.legs.enumerated()), id: \.offset) { _, leg in
                 HStack(spacing: 6) {
                     Text(leg.summary).foregroundStyle(leg.isBuy ? Alena.green : Alena.red).lineLimit(1).minimumScaleFactor(0.6)
@@ -344,11 +353,14 @@ struct PositionCard: View {
                 Text(p.symbol).font(.headline).foregroundStyle(Alena.text).lineLimit(1)
                 Badge(text: p.side.rawValue, color: p.side == .long ? Alena.green : Alena.red)
                 Spacer(minLength: 8)
-                Text(p.lastIsLive ? Fmt.money(p.unrealizedPnL) : "—").font(.system(.headline, design: .monospaced).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(p.lastIsLive ? pnlColor(p.unrealizedPnL) : Alena.textDim)
+                Text(Fmt.money(p.reportedPnL)).font(.system(.headline, design: .monospaced).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(p.reportedPnL.map(pnlColor) ?? Alena.textDim)
             }
+            if p.lastIsLive || p.reportedPnL != nil { QuoteAgeLabel(time: p.markAt) }
             VStack(spacing: 4) {
-                Meter(value: p.lastIsLive ? p.progress : 0, color: !p.lastIsLive ? Alena.textDim : (p.progress > 0.5 ? Alena.green : (p.progress < 0.2 ? Alena.red : Alena.amber)))
+                if p.stop != nil && p.target != nil {
+                    Meter(value: p.lastIsLive ? p.progress : 0, color: !p.lastIsLive ? Alena.textDim : (p.progress > 0.5 ? Alena.green : (p.progress < 0.2 ? Alena.red : Alena.amber)))
+                }
                 HStack {
                     Text("Stop \(Fmt.price(p.stop))").foregroundStyle(Alena.red)
                     Spacer()
@@ -361,7 +373,9 @@ struct PositionCard: View {
             }
             MetricRow(label: "To target", value: p.lastIsLive ? (Fmt.price(p.distanceToTarget) + (p.targetHit ? "  HIT" : "")) : "—")
             MetricRow(label: "To stop", value: p.lastIsLive ? (Fmt.price(p.distanceToStop) + (p.stopHit ? "  HIT" : "")) : "—")
-            MetricRow(label: "R multiple", value: p.lastIsLive ? String(format: "%+.2fR", p.rMultiple) : "—", color: p.lastIsLive ? pnlColor(p.rMultiple) : Alena.textDim)
+            let knownRisk = p.lastIsLive && (p.initialRiskUSD ?? 0) > 0
+            MetricRow(label: "R multiple", value: knownRisk ? String(format: "%+.2fR", p.rMultiple) : "—",
+                      color: knownRisk ? pnlColor(p.rMultiple) : Alena.textDim)
             Label("Monitor only", systemImage: "eye").font(.caption).foregroundStyle(Alena.textDim)
         }
         .alenaCard()

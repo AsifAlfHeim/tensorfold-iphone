@@ -101,22 +101,27 @@ public struct OptionLeg: Codable, Sendable, Equatable, Hashable {
         optionSymbol = c.flexString("option_symbol", "optionSymbol", "symbol")
         strike = c.flexDouble("strike") ?? 0
         expiry = c.flexString("expiry", "expiration", "exp", "expiration_date") ?? ""
-        let t = (c.flexString("option_type", "optionType", "type", "right", "kind") ?? "call").lowercased()
-        optionType = (t == "put" || t == "p" || t == "puts") ? "put" : "call"
-        let s = (c.flexString("side", "action") ?? "buy").lowercased()
-        side = (s == "sell" || s == "short" || s == "sell_to_open") ? "sell" : "buy"
-        qty = c.flexDouble("qty", "quantity") ?? 1
+        let t = (c.flexString("option_type", "optionType", "type", "right", "kind") ?? "").lowercased()
+        optionType = (t == "put" || t == "p" || t == "puts") ? "put" : (["call", "c", "calls"].contains(t) ? "call" : "")
+        let s = (c.flexString("side", "action") ?? "").lowercased()
+        side = (s == "sell" || s == "short" || s == "sell_to_open") ? "sell" : (["buy", "long", "buy_to_open"].contains(s) ? "buy" : "")
+        qty = c.flexDouble("qty", "quantity") ?? 0
         entryPrice = c.flexDouble("entry_price", "entryPrice", "entry", "avg_entry")
         markPrice = c.flexDouble("mark_price", "markPrice", "mark", "current_price", "last")
         iv = OptionIV.normalize(c.flexDouble("iv", "implied_volatility", "impliedVolatility"))
     }
 
+    public var isValidContract: Bool {
+        strike.isFinite && strike > 0 && qty.isFinite && qty >= 1 && qty.rounded() == qty &&
+        ["call", "put"].contains(optionType) && ["buy", "sell"].contains(side)
+    }
     public var isCall: Bool { optionType == "call" }
     public var isBuy: Bool { side == "buy" }
     /// "BUY 1 600C 2026-12-31"
     public var summary: String {
-        let q = qty == qty.rounded() ? String(Int(qty)) : String(format: "%.2f", qty)
-        let k = strike == strike.rounded() ? String(Int(strike)) : String(format: "%.2f", strike)
+        guard isValidContract else { return "Incomplete contract" }
+        let q = String(format: "%.0f", qty)
+        let k = strike == strike.rounded() ? String(format: "%.0f", strike) : String(format: "%.2f", strike)
         return "\(isBuy ? "BUY" : "SELL") \(q) \(k)\(isCall ? "C" : "P") \(expiry)"
     }
 }
@@ -124,6 +129,7 @@ public struct OptionLeg: Codable, Sendable, Equatable, Hashable {
 /// Shared option/strategy fields carried by both PositionMonitor and PortfolioOpenPosition.
 public struct OptionDetails: Codable, Sendable, Equatable {
     public var instrumentType: String?
+    public var dataError: String?
     public var underlying: String?
     public var strategyName: String?
     public var legs: [OptionLeg] = []
@@ -154,7 +160,15 @@ public struct OptionDetails: Codable, Sendable, Equatable {
         instrumentType = c.flexString("instrument_type", "instrumentType")?.lowercased()
         underlying = c.flexString("underlying", "underlying_symbol")
         strategyName = c.flexString("strategy_name", "strategyName")
+        dataError = c.flexString("data_error", "dataError")
         legs = c.flexArray(OptionLeg.self, "legs") ?? []
+        if legs.count == 1 {
+            if legs[0].qty == 0, let qty = c.flexDouble("qty", "quantity") { legs[0].qty = abs(qty) }
+            if legs[0].side.isEmpty, let side = c.flexString("side") {
+                if side == "long" { legs[0].side = "buy" }
+                if side == "short" { legs[0].side = "sell" }
+            }
+        }
         netDebitCredit = c.flexDouble("net_debit_credit", "netDebitCredit")
         netType = c.flexString("net_type", "netType")?.lowercased()
         targetPrice = c.flexDouble("target_price", "profit_target", "targetPrice")
@@ -169,6 +183,7 @@ public struct OptionDetails: Codable, Sendable, Equatable {
     }
 
     func encode(into c: inout KeyedEncodingContainer<FlexKey>) throws {
+        try c.encodeIfPresent(dataError, forKey: FlexKey("data_error"))
         try c.encodeIfPresent(instrumentType, forKey: FlexKey("instrument_type"))
         try c.encodeIfPresent(underlying, forKey: FlexKey("underlying"))
         try c.encodeIfPresent(strategyName, forKey: FlexKey("strategy_name"))
@@ -186,8 +201,7 @@ public struct OptionDetails: Codable, Sendable, Equatable {
 
     /// Option when flagged so, or whenever legs are present.
     public var isOption: Bool {
-        if let t = instrumentType { return t == "option" || t == "multi_leg_option" }
-        return !legs.isEmpty
+        !legs.isEmpty || instrumentType == "option" || instrumentType == "multi_leg_option"
     }
     public var isMultiLeg: Bool { instrumentType == "multi_leg_option" || legs.count > 1 }
 }
@@ -260,6 +274,9 @@ public struct OptionStrategyView: Sendable, Equatable, Identifiable {
     public var isMultiLeg: Bool
     /// Position-level IV (decimal) when the server sends one.
     public var iv: Double? = nil
+    public var dataError: String? = nil
+
+    public var markAt: Date? = nil
 
     /// Dedupe key: underlying + strategy + sorted leg summaries.
     var dedupeKey: String {
@@ -286,13 +303,14 @@ public struct OptionStrategyView: Sendable, Equatable, Identifiable {
             let d = p.options
             add(OptionStrategyView(id: "pos-\(p.id)", underlying: d.underlying ?? p.symbol, strategyName: d.strategyName ?? defaultName(d),
                                    legs: d.legs, quantity: p.quantity, netDebitCredit: d.netDebitCredit, netType: d.netType, dte: d.dte,
-                                   targetPrice: d.targetPrice, stopLoss: d.stopLoss, livePnL: d.livePnL, isMultiLeg: d.isMultiLeg, iv: d.iv))
+                                   targetPrice: d.targetPrice, stopLoss: d.stopLoss, livePnL: p.reportedPnL, isMultiLeg: d.isMultiLeg,
+                                   iv: d.iv, dataError: d.dataError, markAt: p.markAt))
         }
         for p in open where p.details.isOption {
             let d = p.details
             add(OptionStrategyView(id: "pf-\(p.id)", underlying: d.underlying ?? p.symbol, strategyName: d.strategyName ?? defaultName(d),
                                    legs: d.legs, quantity: p.quantity, netDebitCredit: d.netDebitCredit, netType: d.netType, dte: d.dte,
-                                   targetPrice: d.targetPrice, stopLoss: d.stopLoss, livePnL: d.livePnL, isMultiLeg: d.isMultiLeg, iv: d.iv))
+                                   targetPrice: d.targetPrice, stopLoss: d.stopLoss, livePnL: d.livePnL, isMultiLeg: d.isMultiLeg, iv: d.iv, dataError: d.dataError))
         }
         return out
     }
@@ -403,7 +421,8 @@ public enum OptionIV {
     /// Accepts decimal (0.18) or percent (18) IV; nil / non-positive stays nil.
     public static func normalize(_ v: Double?) -> Double? {
         guard let v, v.isFinite, v > 0 else { return nil }
-        return v > 3 ? v / 100 : v
+        let decimal = v > 3 ? v / 100 : v
+        return decimal > 0.01 ? decimal : nil
     }
     /// Leg IV, else position IV, else live VIX/100, else 0.20.
     public static func resolve(leg: Double? = nil, position: Double? = nil, vix: Double? = nil) -> Double {

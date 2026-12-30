@@ -1,0 +1,85 @@
+import XCTest
+@testable import MissionControl
+
+final class ExchangeSessionTests: XCTestCase {
+    private func instant(_ text: String) throws -> Date {
+        try XCTUnwrap(ISO8601DateFormatter().date(from: text))
+    }
+
+    func testHolidayAndNextSession() throws {
+        for date in ["2026-04-03", "2026-06-19", "2026-07-03", "2026-12-25", "2027-01-01"] {
+            let t = try instant(date + "T16:00:00Z")
+            XCTAssertEqual(FlatCloseoutClock.status(at: t), .marketClosed)
+            XCTAssertEqual(MarketSession.at(t), .closed)
+            XCTAssertEqual(SessionPhaseEngine.phase(at: t), .closed)
+        }
+        XCTAssertEqual(try CloseoutClock.nextOpen(after: instant("2026-12-24T18:00:00Z")), try instant("2026-12-28T14:30:00Z"))
+    }
+
+    func testEarlyCloseAndDST() throws {
+        let t = try instant("2026-11-27T17:30:00Z")
+        XCTAssertEqual(SessionPhaseEngine.phase(at: t), .closeout)
+        XCTAssertEqual(ZeroDTECloseout.state(at: t, zeroDTECount: 1), .pastDeadline(count: 1))
+        XCTAssertTrue(ZeroDTECloseout.title(at: t, zeroDTECount: 1).contains("12:20 PM ET"))
+        XCTAssertEqual(LiveActivityPreference.closeoutTarget(after: t), try instant("2026-11-27T17:20:00Z"))
+        XCTAssertEqual(try MarketSession.at(instant("2026-11-27T18:00:00Z")), .post)
+        XCTAssertEqual(try MarketSession.at(instant("2026-03-06T13:30:00Z")), .pre)
+        XCTAssertEqual(try MarketSession.at(instant("2026-03-09T13:30:00Z")), .regular)
+    }
+
+    func testHalfDayRulesAndMissingReplayTimes() throws {
+        let thanksgiving = try instant("2026-11-26T18:00:00Z")
+        let cutoff = ExchangeSession.currentOrNext(at: thanksgiving).cutoff
+        var ladder = PreservationLadderState.compute(equity: 1000, dailyLossUSD: 5, tradesCount: 1)
+        ladder.effectiveLimitPct = 12.5
+        let rules = ladder.rules(cutoff: cutoff).joined()
+        XCTAssertFalse(rules.contains(" 25%"))
+        XCTAssertTrue(rules.contains("12.5%"))
+        XCTAssertTrue(rules.contains("12:20 PM ET"))
+        let day = PortfolioCalendarDay(date: "2026-11-27", trades: [
+            CalendarTrade(id: "a", symbol: "SPY", entry: 1, exit: 2)])
+        let marker = try XCTUnwrap(TradeReplayMarker.markers(for: day).first)
+        XCTAssertTrue(marker.label.contains("time unavailable"))
+        XCTAssertEqual(marker.timestamp, try instant("2026-11-27T18:00:00Z"))
+    }
+
+    func testHealthRespectsCloseAndFirstSyncGrace() throws {
+        let close = try instant("2026-12-24T18:00:00Z")
+        let holiday = try instant("2026-12-25T17:00:00Z")
+        let open = try instant("2026-12-28T14:30:00Z")
+        XCTAssertEqual(ExchangeSession.syncLevel(at: close, now: holiday), .green)
+        XCTAssertEqual(ExchangeSession.syncLevel(at: close.addingTimeInterval(-10800), now: holiday), .red)
+        XCTAssertEqual(ExchangeSession.syncLevel(at: close, now: open), .green)
+        XCTAssertEqual(ExchangeSession.syncLevel(at: close, now: open.addingTimeInterval(1801)), .amber)
+        XCTAssertEqual(ExchangeSession.syncLevel(at: nil, now: open), .red)
+        XCTAssertEqual(ExchangeSession.syncLevel(at: open.addingTimeInterval(60), now: open), .red)
+    }
+
+    func testRiskRequiresCurrentCompleteFiguresAndHonorsTighterCap() throws {
+        let now = try instant("2026-12-30T20:45:00Z")
+        var hub = try MissionControlClient.decodePortfolio(Data("""
+        {"synced":true,"account":{"account_mask":"test","total_equity":850,"day_realized_pnl":-150,
+        "day_unrealized_pnl":0,"updated_at":"2026-12-30T20:44:00Z"},
+        "risk":{"available":true,"stale":false,"daily_loss_cap":{"pct":10,"cap_usd":100}}}
+        """.utf8))
+        let meters = try XCTUnwrap(hub.currentRisk(at: now))
+        let display = DailyRiskDisplay(dayStartEquity: 1000, netPnLUSD: -150, meters: meters)
+        XCTAssertTrue(meters.lossCapBreached)
+        XCTAssertTrue(display.breached)
+        XCTAssertEqual(display.hardFloorUSD, 900)
+        XCTAssertEqual(display.distanceToFloorUSD, 0)
+        hub.risk?.dailyLossCapUSD = 500
+        hub.risk?.dailyLossCapPct = 50
+        XCTAssertEqual(hub.currentRisk(at: now)?.dailyLossCapUSD, 250)
+        hub.risk?.available = false
+        XCTAssertNil(hub.currentRisk(at: now))
+        hub.risk?.available = true
+        hub.risk?.missingFields = ["day_realized_pnl"]
+        XCTAssertNil(hub.currentRisk(at: now))
+        hub.risk?.missingFields = []
+        hub.account?.updatedAt = now.addingTimeInterval(-3600)
+        XCTAssertNil(hub.currentRisk(at: now))
+        hub.account?.updatedAt = nil
+        XCTAssertNil(hub.currentRisk(at: now))
+    }
+}

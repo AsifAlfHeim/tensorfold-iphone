@@ -170,26 +170,20 @@ public enum CloseoutClock {
     private static var calendar: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = zone; return c }
 
     public static func status(at now: Date) -> Status {
-        let cal = calendar
-        let day = cal.startOfDay(for: now)
-        let open = cal.date(bySettingHour: 9, minute: 30, second: 0, of: day)!
-        let flat = cal.date(bySettingHour: closeoutHour, minute: closeoutMinute, second: 0, of: day)!
-        let close = cal.date(bySettingHour: 16, minute: 0, second: 0, of: day)!
-        let weekday = cal.component(.weekday, from: now)
-        let isWeekday = weekday >= 2 && weekday <= 6
-        if isWeekday && now >= open && now < flat { return .countingDown(remaining: flat.timeIntervalSince(now)) }
-        if isWeekday && now >= flat && now < close { return .pastCloseout }
-        return .closed(nextSessionOpen: nextOpen(after: now))
+        switch FlatCloseoutClock.status(at: now) {
+        case .countingDown(let remaining): return .countingDown(remaining: remaining)
+        case .flatWindow: return .pastCloseout
+        case .marketClosed: return .closed(nextSessionOpen: nextOpen(after: now))
+        }
     }
 
-    /// Next weekday 9:30 AM ET strictly after `now` (exchange holidays are not modelled).
+    /// Next exchange open strictly after now.
     public static func nextOpen(after now: Date) -> Date {
         let cal = calendar
         var day = cal.startOfDay(for: now)
         for _ in 0..<8 {
             let open = cal.date(bySettingHour: 9, minute: 30, second: 0, of: day)!
-            let wd = cal.component(.weekday, from: day)
-            if open > now && wd >= 2 && wd <= 6 { return open }
+            if open > now && ExchangeSession(day).isTradingDay { return open }
             day = cal.date(byAdding: .day, value: 1, to: day)!
         }
         return day
@@ -203,8 +197,8 @@ public enum CloseoutClock {
 
     public static func label(at now: Date) -> String {
         switch status(at: now) {
-        case .countingDown(let r): return "Flat by 3:20 PM ET · \(countdownText(r))"
-        case .pastCloseout: return "Past 3:20 PM ET · should be flat"
+        case .countingDown(let r): return "Flat by \(ExchangeSession(now).cutoff) · \(countdownText(r))"
+        case .pastCloseout: return "Past \(ExchangeSession(now).cutoff) · should be flat"
         case .closed(let next):
             let f = DateFormatter(); f.timeZone = zone; f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEE h:mm a"
             return "Market closed · next session \(f.string(from: next)) ET"

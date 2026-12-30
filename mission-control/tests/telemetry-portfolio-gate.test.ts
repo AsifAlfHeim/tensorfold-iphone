@@ -36,8 +36,10 @@ describe("US market-hours gate", () => {
   it.each([
     ["Sat", "2026-12-26T12:00:00", false], ["Sun", "2026-12-27T12:00:00", false],
     ["Mon 9:24", "2026-12-28T09:24:00", false], ["Mon 9:25", "2026-12-28T09:25:00", true],
-    ["Wed 12:00", "2026-12-30T12:00:00", true], ["Fri 15:30", "2027-01-01T15:30:00", true],
-    ["Fri 15:31", "2027-01-01T15:31:00", false],
+    ["Wed 12:00", "2026-12-30T12:00:00", true], ["Fri 15:30", "2027-01-08T15:30:59", true],
+    ["New Year", "2027-01-01T15:30:00", false], ["Christmas", "2026-12-25T12:00:00", false],
+    ["early last minute", "2026-11-27T12:30:59", true], ["early cutoff", "2026-11-27T12:31:00", false],
+    ["Fri 15:31", "2027-01-08T15:31:00", false],
   ])("%s", (_l, iso, open) => {
     expect(isUsMarketHours(ET(iso))).toBe(open);
     expect(shouldForwardToGrok("stop_loss", ET(iso))).toEqual({

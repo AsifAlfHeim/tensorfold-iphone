@@ -25,18 +25,15 @@ public enum MarketSession: String, Codable, Sendable, CaseIterable, Equatable {
     /// nights). Saturday and Sunday daytime are closed.
     public static func at(_ date: Date) -> MarketSession {
         let cal = calendar
-        let wd = cal.component(.weekday, from: date)   // 1 = Sun ... 7 = Sat
         let mins = cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)
-        let weekday = wd >= 2 && wd <= 6
-        if weekday {
-            if mins >= 240 && mins < 570 { return .pre }
-            if mins >= 570 && mins < 960 { return .regular }
-            if mins >= 960 && mins < 1200 { return .post }
-            if mins >= 1200 { return wd == 6 ? .closed : .overnight }   // Friday night -> weekend
-            return .overnight   // Mon-Fri 0:00-4:00 continues the prior night's session
+        if mins >= 1200, let next = cal.date(byAdding: .day, value: 1, to: date) {
+            return ExchangeSession(next).isTradingDay ? .overnight : .closed
         }
-        if wd == 1 && mins >= 1200 { return .overnight }   // Sunday 8 PM opens the overnight session
-        return .closed
+        let session = ExchangeSession(date)
+        guard session.isTradingDay else { return .closed }
+        if mins < 240 { return .overnight }
+        if mins < 570 { return .pre }
+        return date < session.close ? .regular : .post
     }
 
     /// Header pill text.
@@ -88,17 +85,15 @@ public extension MarketBarsResponse {
         return out
     }
 
-    /// 3:20 PM ET flat-deadline instants that fall inside the loaded bar range.
+    /// Exchange flat-deadline instants that fall inside the loaded bar range.
     var flatDeadlines: [Date] {
         guard let first = bars.first?.ts, let last = bars.last?.ts else { return [] }
         var cal = Calendar(identifier: .gregorian); cal.timeZone = FlatCloseoutClock.zone
         var out: [Date] = []
         var day = cal.startOfDay(for: first)
         while day <= last {
-            let wd = cal.component(.weekday, from: day)
-            if wd >= 2 && wd <= 6,
-               let d = cal.date(bySettingHour: FlatCloseoutClock.flatHour, minute: FlatCloseoutClock.flatMinute, second: 0, of: day),
-               d >= first && d <= last { out.append(d) }
+            let session = ExchangeSession(day)
+            if session.isTradingDay, session.deadline >= first, session.deadline <= last { out.append(session.deadline) }
             guard let next = cal.date(byAdding: .day, value: 1, to: day) else { break }
             day = next
         }

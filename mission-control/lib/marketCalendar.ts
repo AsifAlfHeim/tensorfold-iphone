@@ -119,5 +119,12 @@ export function isSnapshotStale(updatedAt: unknown, now: Date = new Date(), maxA
   if (!isRegularHours(now)) return false;
   if (updatedAt === null || updatedAt === undefined || updatedAt === "") return true;
   const t = new Date(updatedAt as string).getTime();
-  return !Number.isFinite(t) || now.getTime() - t > maxAgeMs;
+  return !Number.isFinite(t) || t > now.getTime() || now.getTime() - t > maxAgeMs;
+}
+
+/** An ingest or HTTP response timestamp is not evidence of a current price. */
+export function quoteTime(value: unknown, now = Date.now()): number | null {
+  if (!(value instanceof Date) && typeof value !== "string") return null;
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) && time <= now ? time : null;
 }

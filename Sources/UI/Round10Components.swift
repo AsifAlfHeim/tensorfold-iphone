@@ -25,9 +25,26 @@ struct AdaptivePairGrid<Item, Cell: View>: View {
     }
 }
 
+/// Show the age of the price beside it, even when the transport is polling normally.
+struct QuoteAgeLabel: View {
+    let time: Date?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 15)) { tick in
+            let valid = time.map { $0 > .distantPast && $0 <= tick.date } == true
+            let stale = HeaderIdentity.isStale(lastUpdate: time, now: tick.date)
+            Text(valid ? HeaderIdentity.freshness(lastUpdate: time, now: tick.date) : "Quote time unknown")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(stale ? Alena.amber : Alena.textDim)
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }
+    }
+}
+
 /// Round 10: persistent identity pill, separate from freshness. Demo is always amber `DEMO`, never green `LIVE`.
 struct DataIdentityPill: View {
     let isDemo: Bool
+    @EnvironmentObject private var store: MissionControlStore
     var lastUpdate: Date? = nil
     var compact = false
     /// Phone widths drop the "Updated " prefix so the tab title keeps its full width.
@@ -35,12 +52,13 @@ struct DataIdentityPill: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let id = HeaderIdentity.identity(isDemo: isDemo)
+            let identity = !isDemo && store.lastSuccessAt == nil ? (store.lastError == nil ? "CONNECTING" : "UNAVAILABLE") : id.label
             let stale = HeaderIdentity.isStale(lastUpdate: lastUpdate, now: ctx.date)
             let c: Color = isDemo ? Alena.amber : (stale ? Alena.amber : Alena.green)
             let freshness = HeaderIdentity.freshness(lastUpdate: lastUpdate, now: ctx.date)
             let shownFreshness = concise && freshness.hasPrefix("Updated ") ? String(freshness.dropFirst("Updated ".count)) : freshness
             HStack(spacing: 5) {
-                Text(id.label).font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(0.6)
+                Text(identity).font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(0.6)
                     .foregroundStyle(isDemo ? Color.black : c)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Capsule().fill(isDemo ? Alena.amber : c.opacity(0.18)))
@@ -52,7 +70,7 @@ struct DataIdentityPill: View {
             }
             .fixedSize()
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(HeaderIdentity.label(isDemo: isDemo, lastUpdate: lastUpdate, now: ctx.date))
+            .accessibilityLabel(identity + " · " + freshness)
             .accessibilityIdentifier("alena.header.identity")
         }
     }
@@ -77,33 +95,40 @@ struct DemoTag: View {
 /// open-position stress loss, plus the 0DTE-only 3:20 PM ET closeout driven by a single clock.
 struct AuthoritativeRiskView: View {
     let account: PortfolioAccount
-    let options: [OptionStrategyView]
-    var stressLossUSD: Double?
+    let meters: PortfolioRiskMeters?
+    let exposure: PortfolioExposure
     @State private var showAssumptions = false
 
     var body: some View {
         let net = account.dayRealizedPnL + account.dayUnrealizedPnL
-        let r = DailyRiskDisplay(dayStartEquity: account.totalEquity - net, netPnLUSD: net, stressLossUSD: stressLossUSD)
-        let zeroDTE = options.filter { $0.dte == 0 }.count
+        let r = DailyRiskDisplay(dayStartEquity: account.totalEquity - net, netPnLUSD: net, stressLossUSD: exposure.stressLoss, meters: meters)
+        let zeroDTE = exposure.zeroDTECount
         let color: Color = r.breached ? Alena.red : (r.usedFraction >= 0.75 ? Alena.amber : Alena.green)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                SectionTitle(text: "Daily risk", trailing: "25% equity-loss limit")
+                SectionTitle(text: "Daily risk", trailing: meters.map { PortfolioView.pct($0.dailyLossCapPct) + " equity-loss limit" })
                 InfoPopoverButton(topicID: "risk_daily_loss_cap")
             }
-            row("Day-start equity", DailyRiskDisplay.usd(r.dayStartEquity))
-            row("25% daily loss limit", DailyRiskDisplay.usd(r.dailyLossLimitUSD))
-            row("Hard equity floor (75%)", DailyRiskDisplay.usd(r.hardFloorUSD))
-            row("Today's net P&L", Fmt.money(r.netPnLUSD), pnlColor(r.netPnLUSD))
-            HStack {
-                Text("Distance to floor").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
-                Spacer(minLength: 8)
-                Text(DailyRiskDisplay.usd(r.distanceToFloorUSD))
-                    .font(.system(.headline, design: .monospaced).monospacedDigit()).foregroundStyle(color).lineLimit(1)
+            if meters != nil {
+                row("Day-start equity", DailyRiskDisplay.usd(r.dayStartEquity))
+                row("Daily loss limit", DailyRiskDisplay.usd(r.dailyLossLimitUSD))
+                row("Hard equity floor", DailyRiskDisplay.usd(r.hardFloorUSD))
+                row("Today's net P&L", Fmt.money(r.netPnLUSD), pnlColor(r.netPnLUSD))
+                HStack {
+                    Text("Distance to floor").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
+                    Spacer(minLength: 8)
+                    Text(DailyRiskDisplay.usd(r.distanceToFloorUSD))
+                        .font(.system(.headline, design: .monospaced).monospacedDigit()).foregroundStyle(color).lineLimit(1)
+                }
+                Meter(value: 1 - r.usedFraction, color: color)
+                    .accessibilityLabel("Daily loss buffer \(Int(((1 - r.usedFraction) * 100).rounded())) percent remaining")
+            } else {
+                Text("Risk unavailable").foregroundStyle(Alena.amber)
             }
-            Meter(value: 1 - r.usedFraction, color: color)
-                .accessibilityLabel("Daily loss buffer \(Int(((1 - r.usedFraction) * 100).rounded())) percent remaining")
-            if let label = r.stressLabel {
+            if !exposure.positions.isEmpty && exposure.stressLoss == nil {
+                Text("Stress loss unknown or unlimited").font(.caption).foregroundStyle(Alena.amber)
+            }
+            if let label = r.stressLabel, meters != nil {
                 Rectangle().fill(Alena.hairline).frame(height: 1)
                 Button { showAssumptions.toggle() } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -117,38 +142,43 @@ struct AuthoritativeRiskView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("alena.risk.stress")
                 if showAssumptions {
-                    Text("Scenario, not realized: every equity hits its stop and every option leg goes to max loss. It does not count against the 25% daily limit until realized.")
+                    Text("This scenario assumes each share position hits its stop and each option strategy reaches maximum loss. Daily loss includes realized and unrealized P&L.")
                         .font(.caption2).foregroundStyle(Alena.textDim).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Rectangle().fill(Alena.hairline).frame(height: 1)
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                let st = ZeroDTECloseout.state(at: ctx.date, zeroDTECount: zeroDTE)
-                let c: Color = {
-                    switch st {
-                    case .due(let rem, _): return rem < 15 * 60 ? Alena.red : Alena.cyan
-                    case .pastDeadline: return Alena.red
-                    case .noneDue: return Alena.green
-                    case .marketClosed: return Alena.textMuted
+            if !exposure.expiryCoverageKnown {
+                Text("Expiry coverage incomplete").font(.caption).foregroundStyle(Alena.amber)
+            }
+            if zeroDTE > 0 || exposure.expiryCoverageKnown {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    let st = ZeroDTECloseout.state(at: ctx.date, zeroDTECount: zeroDTE)
+                    let c: Color = {
+                        switch st {
+                        case .due(let rem, _): return rem < 15 * 60 ? Alena.red : Alena.cyan
+                        case .pastDeadline: return Alena.red
+                        case .noneDue: return Alena.green
+                        case .marketClosed: return Alena.textMuted
+                        }
+                    }()
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "clock").foregroundStyle(c)
+                            Text(ZeroDTECloseout.title(at: ctx.date, zeroDTECount: zeroDTE))
+                                .font(.system(.footnote, design: .monospaced).weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        if let d = ZeroDTECloseout.detail(at: ctx.date, zeroDTECount: zeroDTE) {
+                            Text(d).font(.caption).foregroundStyle(c)
+                        }
+                        Text("Non-0DTE swings: \(ZeroDTECloseout.overnightEligible.lowercased())").font(.caption2).foregroundStyle(Alena.textDim)
                     }
-                }()
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "clock").foregroundStyle(c)
-                        Text(ZeroDTECloseout.title(at: ctx.date, zeroDTECount: zeroDTE))
-                            .font(.system(.footnote, design: .monospaced).weight(.semibold).monospacedDigit())
-                            .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    if let d = ZeroDTECloseout.detail(at: ctx.date, zeroDTECount: zeroDTE) {
-                        Text(d).font(.caption).foregroundStyle(c)
-                    }
-                    Text("Non-0DTE swings: \(ZeroDTECloseout.overnightEligible.lowercased())").font(.caption2).foregroundStyle(Alena.textDim)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("alena.portfolio.closeout")
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("alena.portfolio.closeout")
             }
         }
-        .alenaCard(tint: r.breached ? Alena.red : nil)
+        .alenaCard(tint: meters != nil && r.breached ? Alena.red : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.dailyRisk")
     }

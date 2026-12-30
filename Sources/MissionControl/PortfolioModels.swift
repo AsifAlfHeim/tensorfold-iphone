@@ -7,12 +7,14 @@ import Foundation
 
 public struct PortfolioAccount: Codable, Sendable, Equatable {
     public var accountMask: String
+    public var missingRiskFields: [String] = []
     public var totalEquity: Double
     public var cash: Double
     public var buyingPower: Double
     public var dayRealizedPnL: Double
     public var dayUnrealizedPnL: Double
     public var openPositionsCount: Int
+    public var countReported = true
     public var dailyTradesCount: Int
     public var dailyTradesLimit: Int
     public var updatedAt: Date?
@@ -28,6 +30,7 @@ public struct PortfolioAccount: Codable, Sendable, Equatable {
 
     /// "••••0642" whatever form the server sends ("0642", "****0642", "••••0642").
     public var maskedDisplay: String {
+        guard !accountMask.isEmpty else { return "—" }
         let digits = accountMask.filter(\.isNumber)
         return "••••" + String(digits.suffix(4).isEmpty ? Substring(accountMask) : digits.suffix(4))
     }
@@ -65,6 +68,9 @@ public struct PreservationLadder: Codable, Sendable, Equatable {
 }
 
 public struct PortfolioRiskMeters: Codable, Sendable, Equatable {
+    public var available = true
+    public var stale = false
+    public var missingFields: [String] = []
     public var maxRiskPerTradePct: Double
     public var maxRiskPerTradeUSD: Double
     public var dailyLossCapPct: Double
@@ -203,7 +209,10 @@ public struct PortfolioHub: Codable, Sendable, Equatable {
     public var predictionScorecard: [PredictionScoreItem]
     /// Open positions (equity, single-leg and multi-leg options). Empty for older servers.
     public var openPositions: [PortfolioOpenPosition] = []
+    public var unreadablePositions = 0
+    public var positionsReported = true
     /// Spot quotes for every open-position underlying (including tickers outside the watchlist, e.g. SOXL), keyed by uppercase symbol.
+    public var underlyingQuoteDates: [String: Date] = [:]
     public var underlyingQuotes: [String: Double] = [:]
     /// Server-computed Grok bot trade P&L (`grok_bot_pnl`). nil for older servers; use `effectiveGrokBotPnL`.
     public var grokBotPnL: GrokBotPnL? = nil
@@ -216,6 +225,23 @@ public struct PortfolioHub: Codable, Sendable, Equatable {
         self.grokBotPnL = grokBotPnL
         self.synced = synced; self.account = account; self.risk = risk; self.trades = trades; self.strategies = strategies
         self.realVsShadow = realVsShadow; self.predictionScorecard = predictionScorecard
+    }
+
+    /// Older servers may omit availability. Never infer healthy risk from defaulted zeros.
+    public func currentRisk(at now: Date) -> PortfolioRiskMeters? {
+        guard isLive, let account, var meters = risk, meters.available, !meters.stale,
+              meters.missingFields.isEmpty, account.missingRiskFields.isEmpty,
+              ExchangeSession.syncLevel(at: account.updatedAt, now: now, allowOpeningGrace: false) == .green,
+              meters.dailyLossCapUSD > 0, meters.dailyLossCapPct > 0 else { return nil }
+        let start = account.totalEquity - account.dayPnL
+        guard start > 0 else { return nil }
+        let percent = min(DailyRiskDisplay.lossLimitPct, meters.dailyLossCapPct)
+        meters.dailyLossCapUSD = min(meters.dailyLossCapUSD, DailyRiskDisplay.cents(start * percent / 100))
+        guard meters.dailyLossCapUSD > 0 else { return nil }
+        meters.dailyLossCapPct = min(percent, meters.dailyLossCapUSD / start * 100)
+        meters.dailyDrawdownUSD = max(meters.dailyDrawdownUSD, -account.dayPnL, 0)
+        meters.dailyLossUsedPct = min(100, meters.dailyDrawdownUSD / meters.dailyLossCapUSD * 100)
+        return meters
     }
 
     /// No data, no numbers. Used before the first sync and whenever /api/portfolio fails.
@@ -365,7 +391,10 @@ public extension PositionMonitor {
         return (last - entry) / entry * 100 * (side == .long ? 1 : -1)
     }
     /// Dollars at risk if the stop is hit from entry.
-    var initialRiskUSD: Double { max(0, (entry - stop) * (side == .long ? 1 : -1)) * quantity }
+    var initialRiskUSD: Double? {
+        guard !isOption, let stop, stop > 0, entry > 0, quantity > 0 else { return nil }
+        return max(0, (entry - stop) * (side == .long ? 1 : -1)) * quantity
+    }
     /// At or beyond +1R: the scale-out ("house money") trigger.
     var isHouseMoney: Bool { lastIsLive && rMultiple >= 1 }
 }

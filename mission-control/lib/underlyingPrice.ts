@@ -1,3 +1,4 @@
+import { quoteTime } from "./marketCalendar";
 import { sql } from "./db";
 import { num } from "./http";
 import { fetchLiveQuote } from "./marketBars";
@@ -28,11 +29,16 @@ const liveCache = new Map<string, { at: number; q: UnderlyingQuote | null }>();
 
 async function yahooQuote(symbol: string, fetcher: typeof fetch, now: number): Promise<UnderlyingQuote | null> {
   const hit = liveCache.get(symbol);
-  if (hit && now - hit.at < QUOTE_TTL_MS) return hit.q;
+  if (hit && now >= hit.at && now - hit.at < QUOTE_TTL_MS) {
+    const time = quoteTime(hit.q?.at, now);
+    return hit.q && { ...hit.q, live: time !== null && now - time <= SNAPSHOT_FRESH_MS };
+  }
   let q: UnderlyingQuote | null = null;
   try {
     const live = await Promise.race([fetchLiveQuote(symbol, fetcher), new Promise<null>((res) => setTimeout(() => res(null), 4000))]);
-    if (live?.price && live.price > 0) q = { symbol, price: live.price, source: "yahoo", at: live.quote_as_of ?? new Date(now).toISOString(), live: true };
+    const time = quoteTime(live?.quote_as_of, now);
+    if (live?.price && live.price > 0) q = { symbol, price: live.price, source: "yahoo",
+      at: time === null ? null : new Date(time).toISOString(), live: time !== null && now - time <= SNAPSHOT_FRESH_MS };
   } catch { q = null; }
   liveCache.set(symbol, { at: now, q });
   return q;
@@ -54,9 +60,9 @@ export async function underlyingQuotes(positions: Row[], opts: { fetcher?: typeo
   if (!syms.length) return out;
   const snaps = new Map<string, { price: number; at: number | null }>();
   try {
-    for (const r of ((await sql()`SELECT symbol, price, updated_at FROM market_snapshots WHERE UPPER(symbol) = ANY(${syms}::text[])`) ?? []) as Row[]) {
-      const p = num(r.price), t = r.updated_at ? new Date(r.updated_at as string).getTime() : NaN;
-      if (p !== null && p > 0 && r.symbol) snaps.set(String(r.symbol).toUpperCase(), { price: p, at: Number.isFinite(t) ? t : null });
+    for (const r of ((await sql()`SELECT symbol, price, quote_as_of FROM market_snapshots WHERE UPPER(symbol) = ANY(${syms}::text[])`) ?? []) as Row[]) {
+      const p = num(r.price), t = quoteTime(r.quote_as_of, now);
+      if (p !== null && p > 0 && r.symbol) snaps.set(String(r.symbol).toUpperCase(), { price: p, at: t });
     }
   } catch (e) { console.error("[underlying-price]", e instanceof Error ? e.message : "query failed"); }
   const needLive: string[] = [];
@@ -65,7 +71,11 @@ export async function underlyingQuotes(positions: Row[], opts: { fetcher?: typeo
     if (sn && sn.at !== null && now - sn.at <= SNAPSHOT_FRESH_MS) out[s] = { symbol: s, price: sn.price, source: "snapshot", at: new Date(sn.at).toISOString(), live: true };
     else needLive.push(s);
   }
-  await Promise.all(needLive.map(async (s) => { const q = await yahooQuote(s, fetcher, now); if (q) out[s] = q; }));
+  await Promise.all(needLive.map(async (s) => {
+    const q = await yahooQuote(s, fetcher, now);
+    const at = snaps.get(s)?.at;
+    if (q && (at == null || (quoteTime(q.at, now) ?? 0) >= at)) out[s] = q;
+  }));
   const missing = syms.filter((s) => !out[s]);
   const last = missing.length ? await lastCloses(missing.filter((s) => !snaps.has(s))) : new Map<string, LastClose>();
   for (const s of missing) {
@@ -83,7 +93,7 @@ export async function withUnderlyingPrices<T extends Row>(positions: T[], opts: 
   return positions.map((p) => {
     const q = quotes[underlyingSymbol(p)];
     if (!q) return isOptionPosition(p as Record<string, any>) ? { ...p, underlying_price: null, underlying_price_source: null, underlying_price_at: null } : p;
-    return { ...p, underlying_price: q.price, underlying_price_source: q.source, underlying_price_at: q.source === "snapshot" && q.live ? null : q.at };
+    return { ...p, underlying_price: q.price, underlying_price_source: q.source, underlying_price_at: q.at };
   });
 }
 
@@ -93,7 +103,7 @@ export async function withUnderlyingQuotes<T extends Row>(positions: T[], opts: 
   const rows = positions.map((p) => {
     const q = quotes[underlyingSymbol(p)];
     if (!q) return isOptionPosition(p as Record<string, any>) ? { ...p, underlying_price: null, underlying_price_source: null, underlying_price_at: null } : p;
-    return { ...p, underlying_price: q.price, underlying_price_source: q.source, underlying_price_at: q.source === "snapshot" && q.live ? null : q.at };
+    return { ...p, underlying_price: q.price, underlying_price_source: q.source, underlying_price_at: q.at };
   });
   return { positions: rows, underlying_quotes: quotes };
 }

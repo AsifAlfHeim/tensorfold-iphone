@@ -61,7 +61,7 @@ import { vi } from "vitest";
 vi.mock("@/lib/db", () => ({
   sql: () => (strings: TemplateStringsArray) => {
     const t = strings.join("?");
-    if (/FROM market_snapshots/.test(t)) return Promise.resolve([{ symbol: "SPY", price: 737, updated_at: new Date().toISOString() }]);
+    if (/FROM market_snapshots/.test(t)) return Promise.resolve([{ symbol: "SPY", price: 737, quote_as_of: new Date().toISOString() }]);
     return Promise.resolve([]);
   },
 }));
@@ -69,7 +69,7 @@ vi.mock("@/lib/db", () => ({
 describe("underlying_quotes auto-fetch for open-position underlyings", () => {
   it("fetches a live Yahoo spot for SOXL when it is not in the watchlist snapshots", async () => {
     const { withUnderlyingQuotes } = await import("@/lib/underlyingPrice");
-    const fetcher = vi.fn(async (u: string) => new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: 31.42, chartPreviousClose: 30, regularMarketTime: 1798470000 }, timestamp: [], indicators: { quote: [{}] } }] } }), { status: 200 })) as unknown as typeof fetch;
+    const fetcher = vi.fn(async (u: string) => new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: 31.42, chartPreviousClose: 30, regularMarketTime: Math.floor(Date.now() / 1000) }, timestamp: [], indicators: { quote: [{}] } }] } }), { status: 200 })) as unknown as typeof fetch;
     const r = await withUnderlyingQuotes([{ symbol: "SOXL 2027-01-08 44/46 CALL DEBIT SPREAD", underlying: "SOXL", instrument_type: "multi_leg_option", status: "open" }], { fetcher });
     expect(r.underlying_quotes.SOXL).toMatchObject({ symbol: "SOXL", price: 31.42, source: "yahoo", live: true });
     expect(r.positions[0]).toMatchObject({ underlying_price: 31.42, underlying_price_source: "yahoo" });

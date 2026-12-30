@@ -10,10 +10,10 @@ struct ShadowLabView: View {
         let ranked = store.shadowStrategies
         TabScroll(tab: .shadow) {
             Text("What-if paper strategies (ORB, EMA 9/20 Trend, VWAP Reclaim) on SPY and QQQ only. Nothing here places an order.")
-                .font(.footnote).foregroundStyle(Alena.textMuted).frame(maxWidth: .infinity, alignment: .leading).id("intro")
+                .font(.footnote).foregroundStyle(Alena.textMuted).frame(maxWidth: .infinity, alignment: .leading).scrollPlace("intro")
             if ranked.isEmpty {
                 EmptyState(icon: "waveform.path.ecg", title: "No shadow strategies reporting",
-                           detail: "Strategies appear here once the shadow runner posts results.").id("empty")
+                           detail: "Strategies appear here once the shadow runner posts results.").scrollPlace("empty")
             } else {
                 AdaptiveGrid(columns: min(layout.posture.columns, 2, max(1, ranked.count))) {
                     ForEach(Array(ranked.enumerated()), id: \.element.id) { idx, s in
@@ -21,9 +21,9 @@ struct ShadowLabView: View {
                             withAnimation(.easeOut(duration: 0.2)) {
                                 if ui.expandedStrategies.contains(s.id) { ui.expandedStrategies.remove(s.id) } else { ui.expandedStrategies.insert(s.id) }
                             }
-                        }
+                        }.scrollPlace("strategy-\(s.id)")
                     }
-                }.id("leaderboard")
+                }.scrollPlace("leaderboard")
             }
             // Round 2: live playbook vs. parked shadow comparison (same feed as the Portfolio scorecard).
             VStack(alignment: .leading, spacing: 10) {
@@ -34,7 +34,7 @@ struct ShadowLabView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("alena.shadow.livevsshadow")
             .task(id: "\(store.isDemo)|\(store.lastSuccessAt?.timeIntervalSince1970 ?? 0)") { await store.loadStrategyScorecard() }
-            .id("liveVsShadow")
+            .scrollPlace("liveVsShadow")
         }
     }
 }

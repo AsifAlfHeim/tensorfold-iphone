@@ -15,8 +15,9 @@ struct EquityCurveView: View {
     @State private var showCashflowSheet = false
 
     var body: some View {
-        let h = store.portfolioHistory
-        let point = scrubbed ?? h.points.last
+        let h = store.portfolioHistory.range == range ? store.portfolioHistory : PortfolioHistoryResponse.empty
+        let selected = scrubbed.flatMap { selected in h.points.first { $0.id == selected.id } }
+        let point = selected ?? h.points.last
         let start = h.points.first?.totalEquity ?? h.startEquity
         let ret = (point?.totalEquity ?? h.endEquity) - start
         let pct = start > 0 ? ret / start * 100 : 0
@@ -24,18 +25,24 @@ struct EquityCurveView: View {
         let color = hasReturn ? pnlColor(ret) : Alena.textDim
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(text: "Equity curve", trailing: h.accountMask.map { "••••\($0.suffix(4))" })
-            Text(PortfolioView.usdOrDash(point?.totalEquity)).font(.system(size: compact ? 26 : 32, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.6)
-                .accessibilityIdentifier("alena.portfolio.equity.value")
-            HStack(spacing: 6) {
-                Text(hasReturn ? "\(Fmt.money(ret)) (\(Fmt.signedPct(pct)))" : AlenaFormatting.missing).font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit())
-                    .foregroundStyle(color).padding(.horizontal, 8).padding(.vertical, 2)
-                    .background(Capsule().fill(color.opacity(0.14)))
-                Text(scrubbed.map { $0.recordedAt.formatted(date: .abbreviated, time: .shortened) } ?? range.label)
-                    .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+            if store.historyLoading || (store.portfolioHistory.range != range && store.historyError == nil) {
+                ProgressView("Loading equity history…")
+            } else if let message = store.historyError {
+                Button("\(message) Retry") { Task { await store.loadPortfolioHistory(range: range) } }
+            } else {
+                Text(PortfolioView.usdOrDash(point?.totalEquity)).font(.system(size: compact ? 26 : 32, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(Alena.text).lineLimit(1).minimumScaleFactor(0.6)
+                    .accessibilityIdentifier("alena.portfolio.equity.value")
+                HStack(spacing: 6) {
+                    Text(hasReturn ? "\(Fmt.money(ret)) (\(Fmt.signedPct(pct)))" : AlenaFormatting.missing).font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit())
+                        .foregroundStyle(color).padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Capsule().fill(color.opacity(0.14)))
+                    Text(selected.map { $0.recordedAt.formatted(date: .abbreviated, time: .shortened) } ?? range.label)
+                        .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                }
+                cashflowRow
+                if mode == .tradingReturn && store.canAdjustHistory { tradingChart() } else { chart(h, color) }
             }
-            cashflowRow
-            if mode == .tradingReturn { tradingChart() } else { chart(h, color) }
             HStack(spacing: 6) {
                 ForEach(EquityRange.allCases) { r in
                     Button { range = r; scrubbed = nil } label: {
@@ -57,7 +64,10 @@ struct EquityCurveView: View {
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.equity")
-        .task(id: "\(range.rawValue)|\(store.isDemo)") { await store.loadPortfolioHistory(range: range) }
+        .task(id: "\(range.rawValue)|\(store.isDemo)|\(store.portfolio.account?.accountMask ?? "")") {
+            scrubbed = nil
+            await store.loadPortfolioHistory(range: range)
+        }
         .sheet(isPresented: $showCashflowSheet) { CashflowSheetView().environmentObject(store) }
     }
 
@@ -70,6 +80,7 @@ struct EquityCurveView: View {
                     ForEach(EquityDisplayMode.allCases) { m in Text(m.label).tag(m) }
                 }
                 .pickerStyle(.segmented)
+                .disabled(!store.canAdjustHistory)
                 .accessibilityIdentifier("alena.equity.modeToggle")
                 Button { showCashflowSheet = true } label: {
                     Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Alena.cyan).frame(minWidth: 36, minHeight: 32)
@@ -78,9 +89,15 @@ struct EquityCurveView: View {
                 .accessibilityLabel("Log deposit or withdrawal")
                 .accessibilityIdentifier("alena.equity.addCashflow")
             }
-            Text("Trading \(alenaMoney(adj.tradingPnlUsd)) (\(Fmt.signedPct(adj.tradingReturnPct))) · net cash \(alenaMoney(adj.netCashflowUsd))")
-                .font(.caption.monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.7)
-                .accessibilityIdentifier("alena.equity.tradingPnl")
+            if store.canAdjustHistory && store.portfolioHistory.points.count > 1 {
+                Text("Trading \(alenaMoney(adj.tradingPnlUsd)) (\(Fmt.signedPct(adj.tradingReturnPct)) time-weighted) · net cash \(alenaMoney(adj.netCashflowUsd))")
+                    .font(.caption.monospacedDigit()).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("alena.equity.tradingPnl")
+            } else if !store.canAdjustHistory && !store.portfolioHistory.points.isEmpty {
+                Button("Raw equity only · cashflow history incomplete. Retry") {
+                    Task { await store.loadCashflows() }
+                }.font(.caption)
+            }
         }
     }
 
@@ -221,7 +238,8 @@ struct CashflowSheetView: View {
                     if let e = store.cashflowError { Text(e).font(.footnote).foregroundStyle(Alena.red) }
                 }
                 Section("Recent") {
-                    if store.cashflows.cashflows.isEmpty { Text("No cashflows logged").foregroundStyle(Alena.textDim) }
+                    if !store.cashflowsLoaded { Text("Cashflow refresh unavailable") }
+                    else if store.cashflows.cashflows.isEmpty { Text("No cashflows logged").foregroundStyle(Alena.textDim) }
                     ForEach(store.cashflows.cashflows) { f in
                         HStack {
                             Text(f.flowType.label).foregroundStyle(f.flowType == .deposit ? Alena.green : Alena.amber)

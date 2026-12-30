@@ -85,7 +85,7 @@ export function TickerDetailClient({ initial }: { initial: TickerDetail }) {
             {s && Number(s.price)>0 ? (<div className="tk-px"><span className="px">{n(s.price)}</span>
               <span className={`chgpill ${pnlCls(s.day_change_pct) || "flat"}`}>{s.day_change === null || Number(s.prev_close)<=0 ? "—" : `${s.day_change > 0 ? "+" : ""}${n(s.day_change)}`} {Number(s.prev_close)>0?`(${pct(s.day_change_pct)})`:""}</span></div>)
               : lastBar?<div className="tk-px"><b className="px">{metric(lastBar.close)}</b><small>Last close · {new Date(lastBar.ts).toLocaleString("en-US",{timeZone:"America/New_York"})} ET</small></div>: <div className="dim small">No {sym} snapshot yet. Live price appears after the watcher&apos;s next quote.</div>}
-            {s && <div className="dim small">{s.regime ? `${formatLabel(s.regime)} · ` : ""}Updated {ago(s.updated_at)}</div>}
+            {s && <div className="dim small">{s.regime ? `${formatLabel(s.regime)} · ` : ""}Updated {ago(s.quote_as_of)}</div>}
           </div>
           {d.is_core ? <span className="chip ok core-badge" title="Core symbols are always watched">Core</span> : (
             <button className={`wl-btn ${inList ? "on" : ""}`} disabled={busy} onClick={() => void toggle()}>

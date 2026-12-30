@@ -16,8 +16,14 @@ struct PortfolioCalendarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            summary
-            grid
+            if let message = store.calendarError {
+                Button("\(message) Retry") { Task { await store.fetchPortfolioCalendar(month: month) } }
+            } else if cal.month == month {
+                summary
+                grid
+            } else {
+                ProgressView("Loading month…")
+            }
         }
         .monospacedDigit()
         .alenaCard()
@@ -41,8 +47,10 @@ struct PortfolioCalendarView: View {
             VStack(spacing: 2) {
                 Text(CalendarMonth.title(month)).font(.headline).foregroundStyle(Alena.text)
                     .accessibilityIdentifier("portfolio-calendar-title")
-                Text(Fmt.money(cal.summary.netPnL)).font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit())
-                    .foregroundStyle(pnlColor(cal.summary.netPnL))
+                if cal.month == month, store.calendarError == nil {
+                    Text(Fmt.money(cal.summary.netPnL)).font(.system(.subheadline, design: .monospaced).weight(.bold).monospacedDigit())
+                        .foregroundStyle(pnlColor(cal.summary.netPnL))
+                }
             }
             Spacer(minLength: 0)
             Button { month = CalendarMonth.shift(month, by: 1) } label: {

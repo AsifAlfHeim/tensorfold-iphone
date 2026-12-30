@@ -40,8 +40,18 @@ struct AlenaPalette: Equatable {
     }
 }
 
-/// Owns the active Pro theme (persisted under `alena.theme`). RootView observes it and re-keys the tree on change, so
-/// every view that reads the static `Alena.*` tokens re-renders immediately.
+private struct ActiveThemeKey: EnvironmentKey {
+    static let defaultValue: AlenaProTheme = .oled
+}
+
+extension EnvironmentValues {
+    var alenaTheme: AlenaProTheme {
+        get { self[ActiveThemeKey.self] }
+        set { self[ActiveThemeKey.self] = newValue }
+    }
+}
+
+/// Publish palette changes without replacing the navigation tree.
 @MainActor
 final class ThemeManager: ObservableObject {
     static let shared = ThemeManager()
@@ -226,29 +236,6 @@ enum AlenaUIFormat {
         return f.string(from: date) + " ET"
     }
 
-    /// Estimates max dollar risk for an active option strategy (credit spread width - credit, or debit paid).
-    static func optionMaxRisk(_ strategy: OptionStrategyView) -> Double {
-        let qty = max(1, abs(strategy.quantity ?? strategy.legs.map(\.qty).min() ?? 1))
-        let isCredit = (strategy.netType ?? "").lowercased().contains("credit") || (strategy.netDebitCredit ?? 0) < 0
-        let net = abs(strategy.netDebitCredit ?? 0)
-        if strategy.legs.count >= 2 {
-            let calls = strategy.legs.filter(\.isCall)
-            let puts = strategy.legs.filter { !$0.isCall }
-            let callWidth = calls.count >= 2 ? abs((calls.map(\.strike).max() ?? 0) - (calls.map(\.strike).min() ?? 0)) : 0
-            let putWidth = puts.count >= 2 ? abs((puts.map(\.strike).max() ?? 0) - (puts.map(\.strike).min() ?? 0)) : 0
-            let width = max(callWidth, putWidth)
-            if isCredit && width > 0 {
-                return max(0, width - net) * qty * 100
-            }
-        }
-        if net > 0 {
-            return net * qty * 100
-        }
-        if let stop = strategy.stopLoss, let entry = strategy.netDebitCredit {
-            return abs(entry - stop) * qty * 100
-        }
-        return 0
-    }
 }
 
 struct Badge: View {
@@ -356,6 +343,8 @@ extension EnvironmentValues {
 struct TabScroll<Content: View>: View {
     @EnvironmentObject private var layout: LayoutCoordinator
     @EnvironmentObject private var store: MissionControlStore
+    @Environment(\.alenaTheme) private var theme
+    @State private var place = ScrollPlaceTracker()
     let tab: MissionControlTab
     @ViewBuilder var content: () -> Content
 
@@ -364,21 +353,27 @@ struct TabScroll<Content: View>: View {
             get: { layout.scrollAnchor(for: tab) },
             set: { layout.setScrollAnchor($0, for: tab) })
         GeometryReader { geo in
+            let _ = theme
             let viewport = max(0, geo.size.width)
             let inset = LayoutMetrics.horizontalInset(width: viewport)
             let maxColumn: CGFloat = layout.posture == .portrait ? 900 : .infinity
             let column = max(0, min(viewport, maxColumn) - inset * 2)
             ScrollView(.vertical) {
                 VStack(spacing: CGFloat(store.displayPreferences.density.sectionSpacing)) {
-                    StatusBanner().id("status")
+                    StatusBanner().scrollPlace("status")
                     content()
                 }
                 .scrollTargetLayout()
+                .background(ScrollContainerProbe(tracker: place))
                 .frame(width: column, alignment: .top)       // hard clamp: children can never exceed the viewport
                 .clipped()
                 .padding(.vertical, 12)
                 .frame(width: viewport)                      // centred column, equal insets on both edges
                 .environment(\.alenaViewportWidth, column)
+            }
+            .coordinateSpace(name: ScrollPlaceFrames.space)
+            .onPreferenceChange(ScrollPlaceFrames.self) { frames in
+                place.observe(frames: frames, size: geo.size, posture: layout.posture)
             }
             .scrollPosition(id: anchor, anchor: .top)
             .refreshable { await store.refresh() }

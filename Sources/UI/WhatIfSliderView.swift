@@ -85,7 +85,11 @@ struct PositionWhatIfDisclosure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                PreFlightBadgeView(report: .forPosition(position, hub: store.portfolio))
+                if let report = PreFlightReport.forPosition(position, account: store.portfolio.account, risk: store.currentRisk) {
+                    PreFlightBadgeView(report: report)
+                } else {
+                    Text("Pre-flight unavailable · risk unknown or unlimited").font(.caption).foregroundStyle(Alena.amber)
+                }
                 Spacer(minLength: 0)
                 Button { withAnimation(.easeInOut(duration: 0.2)) { open.toggle() } } label: {
                     Label("What-if", systemImage: open ? "chevron.up" : "slider.horizontal.3").font(.caption.weight(.semibold))

@@ -12,7 +12,6 @@ struct FleetReviewView: View {
     @ObservedObject var fm: FleetManagerViewModel
     @EnvironmentObject private var layout: LayoutCoordinator
 
-    @State private var selectedSessionID: String? = nil
     @State private var activeTool: String = "pen" // "pen" | "highlight" | "box"
     @State private var activeColorHex: String = "#FF453A"
     @State private var activeLineWidth: Double = 3.0
@@ -35,8 +34,8 @@ struct FleetReviewView: View {
     ]
 
     private var activeSession: FleetReviewSession? {
-        if let id = selectedSessionID, let hit = fm.snapshot.reviews.first(where: { $0.id == id }) {
-            return hit
+        if fm.selectedReviewID != nil {
+            return fm.selectedReview
         }
         return fm.snapshot.reviews.first
     }
@@ -55,15 +54,14 @@ struct FleetReviewView: View {
             }
         }
         .monospacedDigit()
-        .onAppear { syncFromActiveSession() }
-        .onChange(of: selectedSessionID) { _, _ in syncFromActiveSession() }
+        .onChange(of: activeSession?.id, initial: true) { _, _ in syncFromActiveSession() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.fm.review")
     }
 
     private func syncFromActiveSession() {
         guard let session = activeSession else { return }
-        if selectedSessionID == nil { selectedSessionID = session.id }
+        if fm.selectedReviewID == nil { fm.selectedReviewID = session.id }
         strokes = session.strokes
         notes = session.notes
         sessionStatus = session.status
@@ -157,7 +155,7 @@ struct FleetReviewView: View {
                     ForEach(fm.snapshot.reviews) { session in
                         let sel = activeSession?.id == session.id
                         Button {
-                            selectedSessionID = session.id
+                            fm.selectedReviewID = session.id
                         } label: {
                             HStack(spacing: 6) {
                                 Circle().fill(reviewStatusColor(session.status)).frame(width: 7, height: 7)
@@ -187,7 +185,7 @@ struct FleetReviewView: View {
                 ForEach(fm.snapshot.reviews) { session in
                     let sel = activeSession?.id == session.id
                     Button {
-                        selectedSessionID = session.id
+                        fm.selectedReviewID = session.id
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
@@ -237,7 +235,7 @@ struct FleetReviewView: View {
         .padding(3)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("alena.fm.review.diffBar")
+        .accessibilityIdentifier("alena.fm.review.diffBar").scrollPlace("review-diffBar")
     }
 
     // MARK: - Interactive SwiftUI Canvas Markup Surface
@@ -337,7 +335,7 @@ struct FleetReviewView: View {
         }
         .alenaCard()
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("alena.fm.review.canvas")
+        .accessibilityIdentifier("alena.fm.review.canvas").scrollPlace("review-canvas")
     }
 
     private func screenshotPlaceholder(label: String, accent: Color, badge: String) -> some View {
@@ -448,7 +446,7 @@ struct FleetReviewView: View {
         }
         .alenaCard()
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("alena.fm.review.toolbar")
+        .accessibilityIdentifier("alena.fm.review.toolbar").scrollPlace("review-toolbar")
     }
 
     private func toolButton(_ title: String, tool: String, icon: String) -> some View {
@@ -493,7 +491,7 @@ struct FleetReviewView: View {
                 .padding(8)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Alena.hairline, lineWidth: 1))
-                .accessibilityIdentifier("alena.fm.review.notes")
+                .accessibilityIdentifier("alena.fm.review.notes").scrollPlace("review-notes")
 
             HStack(spacing: 8) {
                 if let msg = statusBanner {
@@ -530,9 +528,9 @@ struct FleetReviewView: View {
         updated.updatedAt = Date()
         isSaving = true
         Task {
-            await fm.saveReview(updated)
+            let saved = await fm.saveReview(updated)
             isSaving = false
-            statusBanner = "Saved \(Date().shortClock)"
+            statusBanner = saved ? "Saved \(Date().shortClock)" : "Unsaved · \(fm.statusMessage ?? "Try again")"
         }
     }
 
