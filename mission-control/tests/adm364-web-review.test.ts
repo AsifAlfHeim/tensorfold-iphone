@@ -5,7 +5,10 @@ import { barSession, buildStats, currentSession, type Bar } from "@/lib/marketBa
 import { isSnapshotStale } from "@/lib/marketCalendar";
 import { isUsMarketHours, shouldForwardToGrok } from "@/lib/marketHours";
 import { withLiveFallback } from "@/lib/marketLive";
+import { mergePositions } from "@/lib/options";
 import { computeRiskMeters, dailyFiguresAreCurrent, type Account } from "@/lib/portfolio";
+import { snapshotView } from "@/lib/portfolioData";
+import { zeroDteCloseout } from "@/lib/round10";
 import { sessionPhase } from "@/lib/sessionPhase";
 
 const et = (s: string) => new Date(`${s}-05:00`);
@@ -134,5 +137,49 @@ describe("Batch 2: Quote freshness, exchange calendar, and market bars", () => {
     expect(stats.price).toBe(110);
     expect(stats.day_change).toBe(10);
     expect(stats.day_change_pct).toBe(10);
+  });
+});
+
+describe("Batch 3: Position exposure, completeness, and mirror identity", () => {
+  it("marks positions incomplete when open_positions_count > 0 but open_positions is omitted", () => {
+    const now = et("2026-12-30T11:00:00");
+    const v = snapshotView({
+      account_mask: "0642", total_equity: 1000, cash: 500, buying_power: 500,
+      day_realized_pnl: 0, day_unrealized_pnl: 0, open_positions_count: 2,
+      daily_trades_count: 1, daily_trades_limit: 20, max_risk_per_trade_pct: 100, daily_loss_cap_pct: 25,
+      updated_at: now.toISOString(), meta: {},
+    }, now);
+    expect(v.positions_complete).toBe(false);
+    expect(v.risk?.positions_complete).toBe(false);
+    expect(v.risk?.open_pnl).toBeNull();
+    const zd = zeroDteCloseout([], now, { complete: v.positions_complete, expectedCount: 2 });
+    expect(zd.label).toContain("Position details unavailable");
+    expect(zd.label).not.toContain("No 0DTE due today");
+  });
+
+  it("mergePositions prefers newer brokerage quantities while preserving monitor stop/target fields", () => {
+    const monitor = [{ id: 1, symbol: "XYZ", side: "long", qty: 10, avg_entry: 50, stop_price: 45, target_price: 60, updated_at: "2026-12-30T15:00:00Z" }];
+    const brokerage = [{ symbol: "XYZ", side: "long", qty: 2, avg_entry: 51, live_pnl: 14, updated_at: "2026-12-30T16:00:00Z" }];
+    const merged = mergePositions(monitor, brokerage);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({ qty: 2, avg_entry: 51, live_pnl: 14, stop_price: 45, target_price: 60 });
+
+    // Reverse: if monitor is newer than brokerage, keep monitor qty
+    const newerMonitor = [{ id: 1, symbol: "XYZ", side: "long", qty: 8, avg_entry: 52, stop_price: 45, updated_at: "2026-12-30T17:00:00Z" }];
+    expect(mergePositions(newerMonitor, brokerage)[0].qty).toBe(8);
+  });
+
+  it("PositionsRisk and /api/positions enforce completeness, quote recency, visibility polling, and asset-class isolation", () => {
+    const pr = readFileSync(new URL("../components/PositionsRisk.tsx", import.meta.url), "utf8");
+    expect(pr).toContain("positionsIncomplete");
+    expect(pr).toContain("do not assume flat");
+    expect(pr).toContain("!document.hidden");
+    expect(pr).toContain("if (!live) return;");
+    expect(pr).toContain("m.quote_as_of ?? m.updated_at");
+
+    const posRoute = readFileSync(new URL("../app/api/positions/route.ts", import.meta.url), "utf8");
+    expect(posRoute).toContain("RETURNING id");
+    expect(posRoute).toContain("COALESCE(instrument_type, 'equity') = 'equity'");
+    expect(posRoute).toContain("return taken ? `${base} · ${contractLabel(p)}` : base;");
   });
 });

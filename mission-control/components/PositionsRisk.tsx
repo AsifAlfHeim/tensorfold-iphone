@@ -28,11 +28,13 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
   const [uq,setUq]=useState<Record<string,Row>>(initialUnderlyingQuotes);
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
+    let live = true;
     setNow(new Date());
     const tick = setInterval(() => setNow(new Date()), 1000);
     const load = async () => {
       try {
         const [p, pf, m] = await Promise.all(["/api/positions", "/api/portfolio", "/api/market"].map((u) => fetch(u, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(()=>null)));
+        if (!live) return;
         setDelayed(!p||!pf||!m);
         if (p?.positions) setPositions(p.positions);
         if (pf && "risk" in pf) setRisk(pf.risk);
@@ -43,21 +45,35 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
       } catch { /* keep last good data */ }
     };
     void load();
-    const poll = setInterval(load, 15000);
-    return () => { clearInterval(tick); clearInterval(poll); };
+    const poll = setInterval(() => { if (!document.hidden) void load(); }, 15000);
+    return () => { live = false; clearInterval(tick); clearInterval(poll); };
   }, []);
-  const px = new Map<string, number | null>(market.map((m) => [String(m.symbol).toUpperCase(), Number(m.price)>0?Number(m.price):null]));
-  // Server-fetched underlying quotes fill any open-position ticker the market feed does not carry; per-row underlying_price is the last resort.
-  for (const [sym, q] of Object.entries(uq)) { const k = sym.toUpperCase(), v = Number(q?.price); if (v > 0 && !(Number(px.get(k)) > 0)) px.set(k, v); }
+  const px = new Map<string, number | null>();
+  const pxAt = new Map<string, number>();
+  const setPx = (sym: string, val: number, rawAt: unknown) => {
+    if (!(val > 0)) return;
+    const t = rawAt ? Date.parse(String(rawAt)) : NaN;
+    const prevAt = pxAt.get(sym);
+    if (!px.has(sym) || (Number.isFinite(t) && (prevAt === undefined || t >= prevAt))) {
+      px.set(sym, val);
+      if (Number.isFinite(t)) pxAt.set(sym, t);
+    }
+  };
+  for (const m of market) setPx(String(m.symbol).toUpperCase(), Number(m.price), m.quote_as_of ?? m.updated_at);
+  // Server-fetched underlying quotes fill missing tickers or beat an older market snapshot; per-row underlying_price is the last resort.
+  for (const [sym, q] of Object.entries(uq)) setPx(sym.toUpperCase(), Number(q?.price), q?.at);
   for (const row of [...positions, ...openPositions] as Row[]) {
     const k = underlyingOf(row), v = Number(row?.underlying_price);
     if (k && v > 0 && !(Number(px.get(k)) > 0)) px.set(k, v);
   }
   const uqSource = (u: string) => (uq[u]?.source as string | undefined) ?? ([...positions, ...openPositions] as Row[]).find((r) => underlyingOf(r) === u)?.underlying_price_source ?? null;
   const cd = now ? flatCloseoutCountdown(now) : null;
-  const equities:Row[] = mergePositions(positions,openPositions).filter((p) => !isOptionPosition(p));
+  const merged = mergePositions(positions, openPositions);
+  const equities:Row[] = merged.filter((p) => !isOptionPosition(p));
   const options = activeOptionStrategies(positions, openPositions);
-  const zd = now ? zeroDteCloseout(mergePositions(positions,openPositions) as never[], now) : null; void cd;
+  const expectedCount = Number(account?.open_positions_count ?? 0);
+  const positionsIncomplete = risk?.positions_complete === false || (equities.length === 0 && options.length === 0 && expectedCount > 0);
+  const zd = now ? zeroDteCloseout(merged as never[], now, { complete: !positionsIncomplete, expectedCount }) : null; void cd;
   return (
     <section className="card" id={sectionId}><h2>Live Open Positions &amp; Risk</h2>
       {delayed&&<div className="amber" role="status">Refresh delayed · showing last available positions and quotes</div>}
@@ -67,7 +83,11 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
         <div><small className="dim">Daily equity loss (25% cap) <InfoPopover topicId="daily"/></small><b className={risk.daily_loss_cap.breached ? "down" : ""}>{usd(risk.daily_loss_cap.drawdown_usd)} / {usd(risk.daily_loss_cap.cap_usd)}</b></div>
         <div><small className="dim">Trades today <InfoPopover topicId="slots"/></small><b>{tradesTodayLabel(risk.daily_trades.count)}</b></div>
       </div>)}
-      {!equities.length && !options.length ? <div className="banner">No open positions. Flat.</div> : (
+      {!equities.length && !options.length ? (
+        positionsIncomplete ? <div className="banner amber">{expectedCount} open position{expectedCount === 1 ? "" : "s"} reported, but position details are unavailable — do not assume flat.</div>
+          : !account ? <div className="banner">Account not synced — position status unknown.</div>
+          : <div className="banner">No open positions. Flat.</div>
+      ) : (
         <div className="pos">{equities.map((p) => {
           const r = positionRisk(p, px.get(String(p.symbol).toUpperCase()) ?? null);
           return (<div className="pc" key={p.id ?? `${p.symbol}:${formatLabel(p.side)}`}>

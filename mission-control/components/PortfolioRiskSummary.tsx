@@ -13,7 +13,7 @@ export function PortfolioRiskSummary({ initialAccount, initialRisk, initialPosit
   const start = cap?.session_open_equity ?? cap?.day_start_equity ?? a?.day_start_equity ?? (a?.total_equity != null ? Number(a.total_equity) - Number(dayPnl ?? 0) : null);
   const s = unavailable ? null : riskSummary({ dayStartEquity: start == null ? null : Number(start), equity: a?.total_equity ?? null, netPnl: dayPnl,
     openStressLoss: initialRisk?.open_stress_loss_usd ?? null });
-  const z = now ? zeroDteCloseout(initialPositions as never[], now) : null;
+  const z = now ? zeroDteCloseout(initialPositions as never[], now, { complete: initialRisk?.positions_complete !== false, expectedCount: Number(a?.open_positions_count ?? 0) }) : null;
   const unavailableReason = initialRisk?.stale
     ? "Risk unavailable — sync stale"
     : Array.isArray(initialRisk?.missing_fields) && initialRisk.missing_fields.length > 0

@@ -46,14 +46,23 @@ export async function POST(req: Request) {
   const hasCt = hm.contracts_trimmed !== undefined, ct = hm.contracts_trimmed ?? null;
   await ensurePositionsSchema();
   const db = sql();
-  const symbol = isOption && opt.legs.length ? await resolveOptionSymbol(baseSymbol, side, { ...opt, symbol: baseSymbol }) : baseSymbol;
+  const symbol = isOption && opt.legs.length ? await resolveOptionSymbol(baseSymbol, side, { ...opt, symbol: baseSymbol }, status !== "open") : baseSymbol;
   if (status !== "open") {
-    await db`UPDATE position_monitors SET status = ${status}, live_pnl = COALESCE(${opt.live_pnl}, live_pnl),
+    const updated = (isOption
+      ? await db`UPDATE position_monitors SET status = ${status}, live_pnl = COALESCE(${opt.live_pnl}, live_pnl),
              scaled_out = COALESCE(${so}::boolean, scaled_out), initial_cost_recovered = COALESCE(${icr}::boolean, initial_cost_recovered),
              contracts_trimmed = CASE WHEN ${hasCt}::boolean THEN ${ct}::integer ELSE contracts_trimmed END,
              thought_process = COALESCE(${tp}::jsonb, thought_process), updated_at = now()
-             WHERE symbol = ${symbol} AND side = ${side} AND status = 'open'`;
-    if (status === "stopped" || status === "target_hit") {
+             WHERE symbol = ${symbol} AND side = ${side} AND status = 'open' AND COALESCE(instrument_type, 'equity') <> 'equity'
+             RETURNING id`
+      : await db`UPDATE position_monitors SET status = ${status}, live_pnl = COALESCE(${opt.live_pnl}, live_pnl),
+             scaled_out = COALESCE(${so}::boolean, scaled_out), initial_cost_recovered = COALESCE(${icr}::boolean, initial_cost_recovered),
+             contracts_trimmed = CASE WHEN ${hasCt}::boolean THEN ${ct}::integer ELSE contracts_trimmed END,
+             thought_process = COALESCE(${tp}::jsonb, thought_process), updated_at = now()
+             WHERE symbol = ${symbol} AND side = ${side} AND status = 'open' AND COALESCE(instrument_type, 'equity') = 'equity'
+             RETURNING id`) as Record<string, unknown>[];
+    const closed = Array.isArray(updated) && updated.length > 0;
+    if (closed && (status === "stopped" || status === "target_hit")) {
       const label = status === "target_hit" ? "Target Hit" : "Stop Triggered";
       const what = opt.strategy_name ? `${opt.strategy_name} ` : "";
       await sendApnsAlert({
@@ -63,10 +72,12 @@ export async function POST(req: Request) {
         data: { event_type: "position", symbol, side, status, instrument_type: opt.instrument_type },
       }).catch(() => null);
     }
-  await safeRecord([{ symbol: isOption ? (opt.underlying ?? baseSymbol) : baseSymbol, event_type: "traded", source: "positions",
-    asset_class: inferAssetClass(baseSymbol, { legs: opt.legs, instrumentType: opt.instrument_type }), legs: opt.legs,
-    display_label: opt.strategy_name ? `${opt.underlying ?? baseSymbol} ${opt.strategy_name}` : isOption ? symbol : null, price: entry || null }]);
-    return NextResponse.json({ ok: true, closed: true });
+    if (closed) {
+      await safeRecord([{ symbol: isOption ? (opt.underlying ?? baseSymbol) : baseSymbol, event_type: "traded", source: "positions",
+        asset_class: inferAssetClass(baseSymbol, { legs: opt.legs, instrumentType: opt.instrument_type }), legs: opt.legs,
+        display_label: opt.strategy_name ? `${opt.underlying ?? baseSymbol} ${opt.strategy_name}` : isOption ? symbol : null, price: entry || null }]);
+    }
+    return NextResponse.json({ ok: true, closed });
   }
   await db`
     INSERT INTO position_monitors (symbol, side, qty, avg_entry, target_price, stop_price, trailing_stop, status,
@@ -93,16 +104,18 @@ export async function POST(req: Request) {
 }
 
 /** The stored key for this contract: the open row already holding the same legs, else the base symbol,
- *  suffixed with the contract when that symbol is taken by a different strike or expiry. */
-async function resolveOptionSymbol(base: string, side: string, p: Record<string, unknown>): Promise<string> {
+ *  suffixed with the contract when that symbol is taken by any other open row (equity shares or a different strike/expiry),
+ *  or when closing an option whose contract is not currently open (so a close never hits shares at base). */
+async function resolveOptionSymbol(base: string, side: string, p: Record<string, unknown>, closing = false): Promise<string> {
   const key = contractKey(p);
   if (!key) return base;
-  const open = ((await sql()`SELECT symbol, underlying, legs FROM position_monitors WHERE status = 'open' AND side = ${side}
+  const open = ((await sql()`SELECT symbol, underlying, legs, instrument_type FROM position_monitors WHERE status = 'open' AND side = ${side}
     AND (symbol = ${base} OR symbol LIKE ${`${base} · %`} OR underlying = ${p.underlying ?? null})`) ?? []) as Record<string, unknown>[];
   const same = open.find((r) => contractKey(r) === key);
   if (same) return String(same.symbol);
+  if (closing) return `${base} · ${contractLabel(p)}`;
   const taken = open.find((r) => r.symbol === base);
-  return taken && contractKey(taken) ? `${base} · ${contractLabel(p)}` : base;
+  return taken ? `${base} · ${contractLabel(p)}` : base;
 }
 
 /** Trim/update callers may use PATCH; semantics are identical to POST. */
