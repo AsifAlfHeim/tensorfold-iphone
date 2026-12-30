@@ -276,6 +276,8 @@ public struct OptionStrategyView: Sendable, Equatable, Identifiable {
     public var iv: Double? = nil
     public var dataError: String? = nil
 
+    public var markAt: Date? = nil
+
     /// Dedupe key: underlying + strategy + sorted leg summaries.
     var dedupeKey: String {
         ([underlying.uppercased(), strategyName.lowercased()] + legs.map(\.summary).sorted()).joined(separator: "|")
@@ -301,7 +303,8 @@ public struct OptionStrategyView: Sendable, Equatable, Identifiable {
             let d = p.options
             add(OptionStrategyView(id: "pos-\(p.id)", underlying: d.underlying ?? p.symbol, strategyName: d.strategyName ?? defaultName(d),
                                    legs: d.legs, quantity: p.quantity, netDebitCredit: d.netDebitCredit, netType: d.netType, dte: d.dte,
-                                   targetPrice: d.targetPrice, stopLoss: d.stopLoss, livePnL: d.livePnL, isMultiLeg: d.isMultiLeg, iv: d.iv, dataError: d.dataError))
+                                   targetPrice: d.targetPrice, stopLoss: d.stopLoss, livePnL: p.reportedPnL, isMultiLeg: d.isMultiLeg,
+                                   iv: d.iv, dataError: d.dataError, markAt: p.markAt))
         }
         for p in open where p.details.isOption {
             let d = p.details

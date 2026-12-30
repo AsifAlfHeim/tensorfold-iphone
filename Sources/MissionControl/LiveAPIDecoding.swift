@@ -229,8 +229,12 @@ extension PositionMonitor {
         target = c.flexDouble("target", "target_price", "targetPrice", "profit_target")
         stop = c.flexDouble("stop", "stop_price", "stopPrice", "trailing_stop", "stop_loss")
         updatedAt = c.flexDate("updated_at", "updatedAt")
-        markAt = c.flexDate("quote_as_of", "mark_at", "markAt") ?? (lastIsLive ? updatedAt : nil)
         options = OptionDetails(c)
+        if c.contains(FlexKey("quote_as_of")) {
+            markAt = c.flexDate("quote_as_of")
+        } else {
+            markAt = c.flexDate("mark_at", "markAt") ?? (lastIsLive || options.livePnL != nil ? updatedAt : nil)
+        }
         if let u = options.underlying, c.flexString("symbol") == nil { symbol = u }
         thoughtProcess = TradeThoughtProcess.from(c)
     }

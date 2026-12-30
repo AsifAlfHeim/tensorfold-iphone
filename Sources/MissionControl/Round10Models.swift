@@ -30,7 +30,7 @@ public enum HeaderIdentity {
 
     /// `Updated 8s ago`, `Stale 2m`, or `Awaiting data`.
     public static func freshness(lastUpdate: Date?, now: Date, staleAfter: TimeInterval = staleAfter) -> String {
-        guard let lastUpdate, lastUpdate > .distantPast else { return "Awaiting data" }
+        guard let lastUpdate, lastUpdate > .distantPast, lastUpdate <= now else { return "Awaiting data" }
         let age = max(0, now.timeIntervalSince(lastUpdate))
         if age > staleAfter { return "Stale \(QuoteFreshness.age(age).replacingOccurrences(of: " ago", with: ""))" }
         return "Updated \(QuoteFreshness.age(age))"
@@ -42,7 +42,7 @@ public enum HeaderIdentity {
     }
 
     public static func isStale(lastUpdate: Date?, now: Date, staleAfter: TimeInterval = staleAfter) -> Bool {
-        guard let lastUpdate, lastUpdate > .distantPast else { return true }
+        guard let lastUpdate, lastUpdate > .distantPast, lastUpdate <= now else { return true }
         return now.timeIntervalSince(lastUpdate) > staleAfter
     }
 }

@@ -121,9 +121,8 @@ public final class MissionControlStore: ObservableObject {
     @Published public var liveActivityEnabled: Bool = false {
         didSet { defaults.set(liveActivityEnabled, forKey: LiveActivityPreference.key) }
     }
-    /// Preservation ladder from the live hub; nil until the MCP syncs.
     public var exposure: PortfolioExposure {
-        PortfolioExposure(monitors: snapshot.positions, hub: portfolio, now: clock(),
+        PortfolioExposure(monitors: portfolioDenied ? [] : snapshot.positions, hub: portfolio, now: clock(),
                           delayed: portfolioError != nil || lastError != nil)
     }
 
@@ -175,6 +174,7 @@ public final class MissionControlStore: ObservableObject {
 
     /// Underlyings of every open option position (positions + portfolio), so quotes are fetched even when not on the watchlist.
     public var openPositionUnderlyings: [String] {
+        guard !portfolioDenied else { return [] }
         var out: [String] = []
         for p in snapshot.positions where p.options.isOption {
             let u = (p.options.underlying ?? p.symbol).uppercased()
@@ -406,9 +406,7 @@ public final class MissionControlStore: ObservableObject {
             observeTrades(snap.positions)
             switch p {
             case .success(let hub):
-                portfolio = hub.isLive ? hub : .unsynced
-                portfolioError = nil
-                portfolioDenied = false
+                acceptPortfolio(hub, now: now)
             case .failure(let error):
                 if Self.denied(error) { denyPortfolio() }
                 else if !portfolioDenied { portfolioError = "Portfolio refresh failed · data may be stale" }
@@ -437,6 +435,31 @@ public final class MissionControlStore: ObservableObject {
         }
     }
 
+    private func acceptPortfolio(_ incoming: PortfolioHub, now: Date) {
+        portfolioDenied = false
+        portfolioError = nil
+        guard incoming.isLive else { portfolio = .unsynced; return }
+        var hub = incoming
+        if portfolio.isLive, portfolio.account?.accountMask == incoming.account?.accountMask {
+            if let previous = portfolio.account?.updatedAt, previous <= now,
+               let stamp = incoming.account?.updatedAt, stamp < previous {
+                portfolioError = "Delayed portfolio snapshot · showing last known holdings"
+                return
+            }
+            // A new account snapshot can include older quotes. Never carry removed symbols forward.
+            for symbol in incoming.underlyingQuotes.keys {
+                guard let previous = portfolio.underlyingQuoteDates[symbol], previous <= now,
+                      let price = portfolio.underlyingQuotes[symbol], price > 0 else { continue }
+                let stamp = incoming.underlyingQuoteDates[symbol] ?? .distantPast
+                if stamp < previous || stamp > now {
+                    hub.underlyingQuotes[symbol] = price
+                    hub.underlyingQuoteDates[symbol] = previous
+                }
+            }
+        }
+        portfolio = hub
+    }
+
     private static func denied(_ error: Error) -> Bool {
         guard let failure = error as? MissionControlError else { return false }
         return [.unauthorized, .missingAPIKey, .http(401), .http(403)].contains(failure)
@@ -446,6 +469,8 @@ public final class MissionControlStore: ObservableObject {
         portfolioDenied = true
         portfolioError = "Portfolio access denied · reconnect in Settings"
         portfolio = .unsynced
+        snapshot.positions = []
+        for symbol in tickerDetails.keys { tickerDetails[symbol]?.positions = [] }
         historyRequest += 1
         calendarRequest += 1
         historyLoading = false
@@ -856,6 +881,13 @@ public final class MissionControlStore: ObservableObject {
         return sparklines[s]?.points.last
     }
 
+    /// Match the fallback order of quotePrice. A sparkline or an untimed spot has no known quote age.
+    public func quoteTime(_ symbol: String) -> Date? {
+        let s = symbol.uppercased()
+        if livePrice(s) != nil { return markTime(s) }
+        return marketBars[Self.barsKey(s, .oneDay)]?.bars.last?.ts
+    }
+
     /// The pulse describes the whole feed. A fresh transport or one fast symbol cannot hide stale data.
     public var lastQuoteAt: Date? {
         let now = clock()
@@ -890,8 +922,10 @@ public final class MissionControlStore: ObservableObject {
         return await fetchExtra({ try await $0.fetchTickerDetail(symbol: sym) }) { response in
             guard response.symbol == sym else { return }
             var next = response
+            if self.portfolioDenied { next.positions = [] }
             if let previous = self.tickerDetails[sym]?.snapshot, let at = previous.updatedAt, at <= self.clock(),
-               (next.snapshot?.updatedAt ?? .distantPast) < at || (next.snapshot?.price ?? 0) <= 0 {
+               (next.snapshot?.updatedAt ?? .distantPast) < at || (next.snapshot?.updatedAt ?? .distantPast) > self.clock() ||
+                (next.snapshot?.price ?? 0) <= 0 {
                 next.snapshot = previous
             }
             self.tickerDetails[sym] = next

@@ -33,6 +33,55 @@ final class RefreshRegressionTests: XCTestCase {
         XCTAssertEqual(undated.asOf, .distantPast)
     }
 
+    func testDelayedHubAndOlderUnderlyingCannotRollBackSameAccount() async {
+        var hub = PortfolioHub(synced: true, account: PortfolioAccount(accountMask: "A", totalEquity: 400, cash: 0, buyingPower: 0))
+        hub.account?.updatedAt = t0
+        hub.underlyingQuotes = ["ABC": 33]
+        hub.underlyingQuoteDates = ["ABC": t0]
+        service.portfolioResult = .success(hub)
+        await store.refresh()
+        hub.underlyingQuotes = ["ABC": 12]
+        hub.underlyingQuoteDates = ["ABC": t0.addingTimeInterval(-300)]
+        service.portfolioResult = .success(hub)
+        await store.refresh()
+        XCTAssertEqual(store.livePrice("ABC"), 33)
+        XCTAssertEqual(store.quoteTime("ABC"), t0)
+        hub.account?.updatedAt = t0.addingTimeInterval(-300)
+        hub.account?.totalEquity = 100
+        service.portfolioResult = .success(hub)
+        await store.refresh()
+        XCTAssertEqual(store.portfolio.account?.totalEquity, 400)
+        XCTAssertNotNil(store.portfolioError)
+        hub.account?.accountMask = "B"
+        service.portfolioResult = .success(hub)
+        await store.refresh()
+        XCTAssertEqual(store.livePrice("ABC"), 12)
+        XCTAssertEqual(store.portfolio.account?.totalEquity, 100)
+    }
+
+    func testOpenUnderlyingRepollsAfterExpiryAndDenialHidesPositions() async throws {
+        let monitor = try MissionControlCoding.decoder().decode(PositionMonitor.self, from: Data(
+            #"{"symbol":"ABC","instrument_type":"option","qty":1,"last":2,"quote_as_of":null,"updated_at":"2026-12-28T15:00:00Z"}"#.utf8))
+        XCTAssertNil(monitor.markAt)
+        service.monitors = [monitor]
+        store.tickerDetails["ABC"] = TickerDetailResponse(symbol: "ABC",
+            snapshot: TickerSnapshot(symbol: "ABC", price: 10, updatedAt: t0.addingTimeInterval(-61)))
+        service.tickerResult = TickerDetailResponse(symbol: "ABC",
+            snapshot: TickerSnapshot(symbol: "ABC", price: 20, updatedAt: t0), positions: [monitor])
+        await store.refresh()
+        await store.refreshOpenPositionQuotes()
+        XCTAssertEqual(service.tickerRequests, 1)
+        XCTAssertEqual(store.livePrice("ABC"), 20)
+        service.portfolioResult = .failure(MissionControlError.unauthorized)
+        await store.refresh()
+        XCTAssertTrue(store.exposure.positions.isEmpty)
+        XCTAssertTrue(store.openPositionUnderlyings.isEmpty)
+        XCTAssertEqual(store.tickerDetails["ABC"]?.positions.count, 0)
+        let future = t0.addingTimeInterval(5)
+        XCTAssertTrue(HeaderIdentity.isStale(lastUpdate: future, now: t0))
+        XCTAssertEqual(HeaderIdentity.freshness(lastUpdate: future, now: t0), "Awaiting data")
+    }
+
     func testPortfolioOutageDenialAndFirstSyncAreDistinct() async {
         let hub = PortfolioHub(synced: true, account: PortfolioAccount(accountMask: "test", totalEquity: 400, cash: 100, buyingPower: 100))
         service.portfolioResult = .success(hub)

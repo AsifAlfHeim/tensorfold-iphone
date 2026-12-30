@@ -355,13 +355,13 @@ public enum WhatIfPreset: String, CaseIterable, Identifiable, Sendable {
 
 extension OptionLeg {
     var expiration: Date? {
-        guard expiry.count >= 10 else { return nil }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = FlatCloseoutClock.zone
-        f.dateFormat = "yyyy-MM-dd"
-        let day = String(expiry.prefix(10))
-        guard let date = f.date(from: day), f.string(from: date) == day else { return nil }
+        let parts = expiry.prefix(10).split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
+        let calendar = SessionPhaseEngine.cal
+        let components = DateComponents(year: y, month: m, day: d)
+        guard let date = calendar.date(from: components),
+              calendar.dateComponents([.year, .month, .day], from: date) == components else { return nil }
         return ExchangeSession(date).close
     }
 }
