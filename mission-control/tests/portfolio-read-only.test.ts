@@ -111,6 +111,8 @@ describe("Robinhood snapshot boundary", () => {
   it.each([
     ["POST", "open", 0], ["PATCH", "open", 0], ["POST", "closed", 0], ["POST", "stopped", 1], ["PATCH", "target_hit", 1],
   ] as const)("mirrors a position through %s as %s without telling any broker", async (method, status, notices) => {
+    // The open row exists, so a stop or target really closes something.
+    db.mockImplementation(async (parts) => (/UPDATE position_monitors SET/.test(parts.join("?")) ? [{ id: 1 }] : []));
     const response = await positionsRoute[method](send("positions", method, { symbol: "SPY", side: "long", qty: 2, avg_entry: 100, stop_price: 95, status }));
     expect(response.status).toBe(200);
     expect(written()).toEqual(["position_monitors", "ticker_history"]);
