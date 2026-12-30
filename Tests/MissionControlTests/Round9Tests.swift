@@ -284,7 +284,7 @@ final class Round9Tests: XCTestCase {
         let mm = Dictionary(uniqueKeysWithValues: mid.checks.map { ($0.kind, $0.status) })
         XCTAssertEqual(mm[.sessionWindow], .warn); XCTAssertEqual(mm[.spreadLiquidity], .warn)
         XCTAssertEqual(mm[.riskSizing], .pass); XCTAssertEqual(mm[.pdtBuyingPower], .pass)
-        XCTAssertEqual(PreFlightCheckKind.sessionWindow.title, "Session Window / 3:20 PM Closeout")
+        XCTAssertEqual(PreFlightCheckKind.sessionWindow.title, "Session Window")
     }
 
     // MARK: Session phase

@@ -550,7 +550,7 @@ public enum PreFlightCheckKind: String, Sendable, CaseIterable, Identifiable {
         switch self {
         case .riskSizing: return "Sizing / Buying Power"
         case .dailyLoss: return "Daily Loss Limit"
-        case .sessionWindow: return "Session Window / 3:20 PM Closeout"
+        case .sessionWindow: return "Session Window"
         case .spreadLiquidity: return "Spread / Liquidity"
         case .pdtBuyingPower: return "Buying Power"
         }

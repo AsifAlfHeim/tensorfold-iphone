@@ -27,11 +27,11 @@ struct RiskPreservationLadderView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(s.rules, id: \.self) { r in
+                ForEach(s.rules(cutoff: ExchangeSession.currentOrNext(at: Date()).cutoff), id: \.self) { r in
                     HStack(spacing: 4) {
                         Label(r, systemImage: "checkmark.shield").font(.caption).foregroundStyle(Alena.textMuted)
                             .fixedSize(horizontal: false, vertical: true)
-                        if r.contains(AlenaFormatting.closeoutTimeText) { InfoPopoverButton(topicID: "closeout") }
+                        if r.hasPrefix("0DTE") { InfoPopoverButton(topicID: "closeout") }
                     }
                 }
             }

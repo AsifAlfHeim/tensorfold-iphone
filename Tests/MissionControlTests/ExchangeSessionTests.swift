@@ -27,6 +27,22 @@ final class ExchangeSessionTests: XCTestCase {
         XCTAssertEqual(try MarketSession.at(instant("2026-03-09T13:30:00Z")), .regular)
     }
 
+    func testHalfDayRulesAndMissingReplayTimes() throws {
+        let thanksgiving = try instant("2026-11-26T18:00:00Z")
+        let cutoff = ExchangeSession.currentOrNext(at: thanksgiving).cutoff
+        var ladder = PreservationLadderState.compute(equity: 1000, dailyLossUSD: 5, tradesCount: 1)
+        ladder.effectiveLimitPct = 12.5
+        let rules = ladder.rules(cutoff: cutoff).joined()
+        XCTAssertFalse(rules.contains(" 25%"))
+        XCTAssertTrue(rules.contains("12.5%"))
+        XCTAssertTrue(rules.contains("12:20 PM ET"))
+        let day = PortfolioCalendarDay(date: "2026-11-27", trades: [
+            CalendarTrade(id: "a", symbol: "SPY", entry: 1, exit: 2)])
+        let marker = try XCTUnwrap(TradeReplayMarker.markers(for: day).first)
+        XCTAssertTrue(marker.label.contains("time unavailable"))
+        XCTAssertEqual(marker.timestamp, try instant("2026-11-27T18:00:00Z"))
+    }
+
     func testHealthRespectsCloseAndFirstSyncGrace() throws {
         let close = try instant("2026-12-24T18:00:00Z")
         let holiday = try instant("2026-12-25T17:00:00Z")

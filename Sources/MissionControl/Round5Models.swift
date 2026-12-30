@@ -412,8 +412,7 @@ public enum LiveActivityPreference {
 
     /// Keep today's deadline even when overdue. On a holiday show the next session.
     public static func closeoutTarget(after now: Date = Date()) -> Date {
-        let session = ExchangeSession(now)
-        return session.isTradingDay ? session.deadline : ExchangeSession(CloseoutClock.nextOpen(after: now)).deadline
+        ExchangeSession.currentOrNext(at: now).deadline
     }
 }
 
@@ -440,12 +439,13 @@ extension TradeReplayMarker {
 }
 
 extension TradeReplayMarker {
-    /// Replay markers for a calendar day, from real fill timestamps only. A missing time is anchored at the 4:00 PM ET
+    /// Replay markers for a calendar day, from real fill timestamps only. A missing time is anchored at the scheduled
     /// close of that day and labelled "(time unavailable)" so it is never mistaken for a fill time.
     public static func markers(for day: PortfolioCalendarDay) -> [TradeReplayMarker] {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
         let parts = day.date.split(separator: "-").compactMap { Int($0) }
-        let close = parts.count == 3 ? cal.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 16)) : nil
+        let date = parts.count == 3 ? cal.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) : nil
+        let close = date.map { ExchangeSession($0).close }
         return day.trades.flatMap { t -> [TradeReplayMarker] in
             markers(entryAt: t.openedAt ?? close, entryPrice: t.entry, exitAt: t.closedAt ?? close, exitPrice: t.exit, pnl: t.pnl)
                 .map { m in

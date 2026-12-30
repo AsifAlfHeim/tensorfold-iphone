@@ -32,8 +32,10 @@ struct OptionsPayoffView: View {
         store.portfolio.account?.totalEquity ?? (isWhatIf ? WhatIfPreset.defaultEquity : 0)
     }
 
+    private var selectedPosition: OptionStrategyView? { positions.first { $0.id == selectedID } ?? positions.first }
+
     private func liveStrategy() -> OptionsStrategy? {
-        let p = positions.first { $0.id == selectedID } ?? positions.first
+        let p = selectedPosition
         guard let p, p.valuationError == nil, let spot = store.livePrice(p.underlying) else { return nil }
         return p.payoffStrategy(spot: spot, vix: vix)
     }
@@ -43,7 +45,7 @@ struct OptionsPayoffView: View {
         if isWhatIf {
             return HouseMoneyScaleOut(quantity: contracts, avgEntry: abs(s.netPremium), markPrice: abs(s.netPremium), isOption: true)
         }
-        let p = positions.first { $0.id == selectedID } ?? positions.first
+        let p = selectedPosition
         guard let p, let q = p.quantity, let e = p.netDebitCredit else { return nil }
         let mark = p.livePnL.map { abs(e) + $0 / (q * 100) }
         return HouseMoneyScaleOut(quantity: q, avgEntry: e, markPrice: mark, isOption: true)
@@ -146,20 +148,20 @@ struct OptionsPayoffView: View {
                 if s == nil { InfoPopoverButton(topicID: "greeks", label: "Greeks") }
             }
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                let days = isWhatIf ? s.map { Int($0.dte.rounded()) } : selectedPosition?.dte
                 let st = FlatCloseoutClock.status(at: ctx.date)
                 let c: Color = { switch st { case .countingDown(let r): return r < 900 ? Alena.amber : Alena.cyan; case .flatWindow: return Alena.red; case .marketClosed: return Alena.textMuted } }()
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { dteBadge(s); flatBadge(ctx.date, c); Spacer(minLength: 0) }
-                    VStack(alignment: .leading, spacing: 6) { dteBadge(s); flatBadge(ctx.date, c) }
+                    HStack(spacing: 6) { dteBadge(days); if days == 0 { flatBadge(ctx.date, c) }; Spacer(minLength: 0) }
+                    VStack(alignment: .leading, spacing: 6) { dteBadge(days); if days == 0 { flatBadge(ctx.date, c) } }
                 }
             }
         }
     }
 
-    @ViewBuilder private func dteBadge(_ s: OptionsStrategy?) -> some View {
-        if let s {
-            let d = s.dte
-            Badge(text: d < 1 ? "0DTE" : "\(Int(d.rounded())) DTE", color: d < 1 ? Alena.amber : Alena.violet)
+    @ViewBuilder private func dteBadge(_ days: Int?) -> some View {
+        if let days {
+            Badge(text: days < 0 ? "Expired" : days == 0 ? "0DTE" : "\(days) DTE", color: days <= 0 ? Alena.amber : Alena.violet)
                 .accessibilityIdentifier("alena.options.payoff.dte")
         }
     }

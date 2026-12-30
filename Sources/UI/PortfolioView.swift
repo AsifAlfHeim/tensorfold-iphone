@@ -203,7 +203,7 @@ struct PortfolioView: View {
             HStack(spacing: 6) {
                 SectionTitle(text: "Work glance")
                 InfoPopoverButton(topicID: "risk_daily_loss_cap", label: "Risk rules")
-                    .accessibilityLabel("Help: 25% daily loss limit and 0DTE closeout")
+                    .accessibilityLabel("Help: Daily loss limit and 0DTE closeout")
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 glanceTile(

@@ -107,7 +107,7 @@ struct DailyBriefsView: View {
             .accessibilityIdentifier("daily.briefs.postclose")
         } else {
             EmptyState(icon: "moon.haze", title: BriefType.postClose.waitingText,
-                       detail: "The replay posts after positions are flat at 3:20 PM ET.")
+                       detail: "The replay posts after the session closes.")
                 .accessibilityIdentifier("daily.briefs.postclose.empty")
         }
     }

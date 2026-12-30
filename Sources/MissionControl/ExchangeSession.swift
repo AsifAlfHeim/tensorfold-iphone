@@ -39,6 +39,11 @@ public struct ExchangeSession: Sendable {
         close = cal.date(bySettingHour: isEarlyClose ? 13 : 16, minute: 0, second: 0, of: date) ?? date
     }
 
+    public static func currentOrNext(at date: Date) -> Self {
+        let session = Self(date)
+        return session.isTradingDay ? session : Self(CloseoutClock.nextOpen(after: date))
+    }
+
     /// Outside regular hours the last completed close is the reference, including half-days.
     public static func latestClose(at now: Date) -> Date {
         var day = now
