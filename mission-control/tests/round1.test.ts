@@ -176,7 +176,7 @@ describe("portfolio history", () => {
     expect(h[0].values).toEqual([null, "••••0642", 254.09, 254.09, 254.09, 3, 0]);
   });
 
-  it("auto-seeds exactly one real point from the live account when history is empty", async () => {
+  it("shows one point at the account's own sync time when history is empty, without writing on GET", async () => {
     respond = (t) => (t.includes("FROM portfolio_snapshots") ? [{ id: 1, ...acct, day_realized_pnl: 0, day_unrealized_pnl: 0, updated_at: "2026-12-26T20:00:00Z" }] : []);
     const { GET } = await import("@/app/api/portfolio/history/route");
     const j = await (await GET(req("/api/portfolio/history"))).json();
@@ -186,7 +186,8 @@ describe("portfolio history", () => {
       { label: "$1,000 milestone", value: 1000, risk_label: "$1K milestone" },
       { label: "$5,000 (preservation tier)", value: 5000, risk_label: "2-5% preservation" },
     ]);
-    expect(find(/INSERT INTO portfolio_history/)).toHaveLength(1);
+    expect(j.points[0].recorded_at).toBe("2026-12-26T20:00:00.000Z");
+    expect(find(/INSERT|UPDATE|DELETE/)).toHaveLength(0);
   });
 
   it("returns empty curve with no account, computes returns from points, validates range", async () => {
