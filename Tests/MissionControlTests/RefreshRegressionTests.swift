@@ -147,6 +147,24 @@ final class RefreshRegressionTests: XCTestCase {
         XCTAssertNotNil(store.historyError)
     }
 
+    func testChangedAccountInvalidatesCachedHistoryAndRejectsAnotherMask() async {
+        var hub = PortfolioHub(synced: true, account: PortfolioAccount(accountMask: "A", totalEquity: 400, cash: 0, buyingPower: 0))
+        service.portfolioResult = .success(hub)
+        service.historyResult = PortfolioHistoryResponse(range: .all, accountMask: "A", points: [
+            PortfolioHistoryPoint(id: "a", recordedAt: t0, totalEquity: 400)
+        ])
+        await store.refresh()
+        await store.loadPortfolioHistory(range: .all)
+        XCTAssertEqual(store.portfolioHistory.points.count, 1)
+        hub.account?.accountMask = "B"
+        service.portfolioResult = .success(hub)
+        await store.refresh()
+        XCTAssertTrue(store.portfolioHistory.points.isEmpty)
+        await store.loadPortfolioHistory(range: .all)
+        XCTAssertNotNil(store.historyError)
+        XCTAssertTrue(store.portfolioHistory.points.isEmpty)
+    }
+
     func testPanesShareRequestsAndRejectDailySubstitutes() async throws {
         let one = MarketBar(ts: t0, open: 1, high: 2, low: 1, close: 2)
         service.barsResult = MarketBarsResponse(symbol: "SPY", range: .oneDay, bars: [one])

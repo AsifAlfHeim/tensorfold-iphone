@@ -16,7 +16,8 @@ struct EquityCurveView: View {
 
     var body: some View {
         let h = store.portfolioHistory.range == range ? store.portfolioHistory : PortfolioHistoryResponse.empty
-        let point = scrubbed ?? h.points.last
+        let selected = scrubbed.flatMap { selected in h.points.first { $0.id == selected.id } }
+        let point = selected ?? h.points.last
         let start = h.points.first?.totalEquity ?? h.startEquity
         let ret = (point?.totalEquity ?? h.endEquity) - start
         let pct = start > 0 ? ret / start * 100 : 0
@@ -36,7 +37,7 @@ struct EquityCurveView: View {
                     Text(hasReturn ? "\(Fmt.money(ret)) (\(Fmt.signedPct(pct)))" : AlenaFormatting.missing).font(.system(.subheadline, design: .monospaced).weight(.semibold).monospacedDigit())
                         .foregroundStyle(color).padding(.horizontal, 8).padding(.vertical, 2)
                         .background(Capsule().fill(color.opacity(0.14)))
-                    Text(scrubbed.map { $0.recordedAt.formatted(date: .abbreviated, time: .shortened) } ?? range.label)
+                    Text(selected.map { $0.recordedAt.formatted(date: .abbreviated, time: .shortened) } ?? range.label)
                         .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
                 }
                 cashflowRow
@@ -63,7 +64,10 @@ struct EquityCurveView: View {
         .alenaCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.portfolio.equity")
-        .task(id: "\(range.rawValue)|\(store.isDemo)") { await store.loadPortfolioHistory(range: range) }
+        .task(id: "\(range.rawValue)|\(store.isDemo)|\(store.portfolio.account?.accountMask ?? "")") {
+            scrubbed = nil
+            await store.loadPortfolioHistory(range: range)
+        }
         .sheet(isPresented: $showCashflowSheet) { CashflowSheetView().environmentObject(store) }
     }
 
@@ -85,11 +89,11 @@ struct EquityCurveView: View {
                 .accessibilityLabel("Log deposit or withdrawal")
                 .accessibilityIdentifier("alena.equity.addCashflow")
             }
-            if store.canAdjustHistory {
-                Text("Trading \(alenaMoney(adj.tradingPnlUsd)) (\(Fmt.signedPct(adj.tradingReturnPct))) · net cash \(alenaMoney(adj.netCashflowUsd))")
-                .font(.caption.monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.7)
-                .accessibilityIdentifier("alena.equity.tradingPnl")
-            } else if !store.portfolioHistory.points.isEmpty {
+            if store.canAdjustHistory && store.portfolioHistory.points.count > 1 {
+                Text("Trading \(alenaMoney(adj.tradingPnlUsd)) (\(Fmt.signedPct(adj.tradingReturnPct)) time-weighted) · net cash \(alenaMoney(adj.netCashflowUsd))")
+                    .font(.caption.monospacedDigit()).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("alena.equity.tradingPnl")
+            } else if !store.canAdjustHistory && !store.portfolioHistory.points.isEmpty {
                 Button("Raw equity only · cashflow history incomplete. Retry") {
                     Task { await store.loadCashflows() }
                 }.font(.caption)

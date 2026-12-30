@@ -349,6 +349,12 @@ public final class MissionControlStore: ObservableObject {
             historyError = "Equity history unavailable for this range."
             return false
         }
+        // A conflicting mask proves a mismatch. Matching masks alone cannot establish identity.
+        if let expected = portfolio.account?.accountMask, !expected.isEmpty,
+           let actual = result.accountMask, !actual.isEmpty, actual != expected {
+            historyError = "History belongs to a different account."
+            return false
+        }
         portfolioHistory = result
         return true
     }
@@ -438,6 +444,9 @@ public final class MissionControlStore: ObservableObject {
     private func acceptPortfolio(_ incoming: PortfolioHub, now: Date) {
         portfolioDenied = false
         portfolioError = nil
+        if portfolio.isLive && (!incoming.isLive || portfolio.account?.accountMask != incoming.account?.accountMask) {
+            clearPortfolioHistory()
+        }
         guard incoming.isLive else { portfolio = .unsynced; return }
         var hub = incoming
         if portfolio.isLive, portfolio.account?.accountMask == incoming.account?.accountMask {
@@ -470,8 +479,18 @@ public final class MissionControlStore: ObservableObject {
         portfolioError = "Portfolio access denied · reconnect in Settings"
         portfolio = .unsynced
         snapshot.positions = []
+        clearPortfolioHistory()
+    }
+
+    private func clearPortfolioHistory() {
         for symbol in tickerDetails.keys { tickerDetails[symbol]?.positions = [] }
         historyRequest += 1
+        ledgerRequest += 1
+        historyError = nil
+        calendarError = nil
+        analyticsBreakdown = .empty
+        weeklyScorecard = .empty
+        blotter = .empty
         calendarRequest += 1
         historyLoading = false
         calendarLoading = false

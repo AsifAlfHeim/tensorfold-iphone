@@ -71,6 +71,17 @@ final class Round9Tests: XCTestCase {
         XCTAssertEqual(s.drawdownFromHwmPct, 0)
     }
 
+    func testTradingHeadlineMatchesLinkedChartAfterLateCashflow() throws {
+        for (type, end) in [(CashflowType.deposit, 210.0), (.withdrawal, 10.0)] {
+            let points = [pt(0, -2, 100), pt(1, -1, 110), pt(2, 0, end)]
+            let flows = [PortfolioCashflow(id: "f", occurredAt: now.addingTimeInterval(-43_200), amount: 100, flowType: type)]
+            let summary = CashflowMath.summary(points: points, cashflows: flows)
+            let endpoint = try XCTUnwrap(CashflowMath.tradingSeries(points: points, cashflows: flows).last)
+            XCTAssertEqual(summary.tradingReturnPct, endpoint.tradingReturnPct, accuracy: 1e-9)
+            XCTAssertEqual(summary.tradingReturnPct, 10, accuracy: 1e-9)
+        }
+    }
+
     func testWithdrawalIsNotTradingLossAndFlowsOutsideWindowIgnored() {
         let pts = [pt(0, -2, 600), pt(1, -1, 550), pt(2, 0, 560)]
         let flows = [PortfolioCashflow(id: "w", occurredAt: now.addingTimeInterval(-1.2 * 86_400), amount: 50, flowType: .withdrawal),
