@@ -114,10 +114,14 @@ export function isRegularHours(now: Date = new Date()): boolean {
   return isTradingDay(date) && secs >= OPEN_SECS && secs < closeSecs(date);
 }
 
-/** True when it is regular market hours AND the snapshot timestamp is missing, invalid, or older than maxAgeMs. */
+/** True when the snapshot timestamp is missing/invalid, older than maxAgeMs during regular hours, or predates the latest session's close (with 15m grace) outside regular hours. */
 export function isSnapshotStale(updatedAt: unknown, now: Date = new Date(), maxAgeMs = 60_000): boolean {
-  if (!isRegularHours(now)) return false;
   if (updatedAt === null || updatedAt === undefined || updatedAt === "") return true;
   const t = new Date(updatedAt as string).getTime();
-  return !Number.isFinite(t) || now.getTime() - t > maxAgeMs;
+  if (!Number.isFinite(t)) return true;
+  if (isRegularHours(now)) return now.getTime() - t > maxAgeMs;
+  const session = latestSession(now);
+  const closeMs = etInstant(session, closeSecs(session));
+  // Outside regular hours (post-close, overnight, weekend, holiday): a quote from well before the latest close is stale.
+  return t < closeMs - 15 * 60_000;
 }

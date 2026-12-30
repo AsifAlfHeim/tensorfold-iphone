@@ -1,4 +1,4 @@
-import { etClock, flatSecs, isTradingDay, closeSecs } from "./marketCalendar";
+import { etClock, flatLabel, flatSecs, isTradingDay, closeSecs } from "./marketCalendar";
 
 export type PhaseId = "pre" | "open_drive" | "prime" | "midday" | "closeout" | "after" | "closed";
 export const PHASES: { id: Exclude<PhaseId, "closed">; label: string }[] = [
@@ -21,11 +21,13 @@ export function sessionPhase(now: Date): SessionPhase {
   const start = b[0][1], end = b[b.length - 1][2];
   const day = Math.max(0, Math.min(100, ((secs - start) / (end - start)) * 100));
   if (secs < start) return { id: "closed", label: "Overnight", index: -1, progressPct: 0, secondsToNext: Math.round(start - secs), nextLabel: "Pre-Market", dayProgressPct: 0 };
+  const closeoutLabel = `${flatLabel(date).replace(" ET", "")} Closeout`;
+  const phaseLabel = (i: number) => (PHASES[i]?.id === "closeout" ? closeoutLabel : PHASES[i]?.label);
   for (let i = 0; i < b.length; i++) {
     const [id, s, e] = b[i];
     if (secs >= s && secs < e) return {
-      id, label: PHASES[i].label, index: i, progressPct: Math.round(((secs - s) / (e - s)) * 1000) / 10,
-      secondsToNext: Math.ceil(e - secs), nextLabel: PHASES[i + 1]?.label ?? "Closed", dayProgressPct: Math.round(day * 10) / 10,
+      id, label: phaseLabel(i)!, index: i, progressPct: Math.round(((secs - s) / (e - s)) * 1000) / 10,
+      secondsToNext: Math.ceil(e - secs), nextLabel: phaseLabel(i + 1) ?? "Closed", dayProgressPct: Math.round(day * 10) / 10,
     };
   }
   return { id: "closed", label: "Closed", index: PHASES.length, progressPct: 100, secondsToNext: null, nextLabel: null, dayProgressPct: 100 };

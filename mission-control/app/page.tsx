@@ -13,6 +13,7 @@ import { normalizePositionRow,mergePositions } from "@/lib/options";
 import { watchlistSymbols } from "@/lib/watchlist";
 import { loadWatchlist } from "@/lib/watchlistData";
 import { etClock } from "@/lib/marketCalendar";
+import { withLiveFallback } from "@/lib/marketLive";
 import { isStalePositionRow, loadPortfolio, snapshotView } from "@/lib/portfolioData";
 import { CopyButtons } from "@/components/CopyButtons";
 import { FleetCards } from "@/components/FleetCards";
@@ -83,13 +84,14 @@ async function Sections() {
     db`SELECT strategy_id,symbol,side,qty,entry_price,exit_price,pnl,closed_at FROM shadow_trades WHERE UPPER(symbol) IN ('SPY','QQQ') AND closed_at IS NOT NULL ORDER BY closed_at,id`.catch(()=>null),
     db`SELECT DISTINCT ON (symbol) symbol,close,ts FROM market_bars WHERE close>0 ORDER BY symbol,ts DESC`.catch(()=>[])
   ]);
-  const [beats, market, rawPositions, board, packets, catalysts, focus] = (await Promise.all([
+  const [beats, rawMarket, rawPositions, board, packets, catalysts, focus] = (await Promise.all([
     db`SELECT * FROM machine_heartbeats`, db`SELECT * FROM market_snapshots ORDER BY symbol`,
     db`SELECT * FROM position_monitors WHERE status = 'open' ORDER BY symbol`, leaderboardQuery(),
     db`SELECT id, title, symbol, packet_json, packet_md, created_at FROM event_packets ORDER BY created_at DESC LIMIT 10`,
     db`SELECT * FROM news_catalysts ORDER BY published_at DESC LIMIT 12`,
     db`SELECT * FROM focus_items ORDER BY updated_at DESC LIMIT 100`,
   ])) as Row[][];
+  const market = await withLiveFallback(rawMarket).catch(() => rawMarket);
   const positions = rawPositions.filter(row=>!isStalePositionRow(row,etClock(new Date()).date)).map(row=>normalizePositionRow(row));
   const fo = computeFailover(beats as never[]);
   const focusItems = orderFocus(focus.map(toFocusItem));

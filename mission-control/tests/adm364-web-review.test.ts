@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { robinhoodSyncPillar, toAccount } from "@/lib/aiFleet";
+import { barSession, buildStats, currentSession, type Bar } from "@/lib/marketBars";
+import { isSnapshotStale } from "@/lib/marketCalendar";
+import { isUsMarketHours, shouldForwardToGrok } from "@/lib/marketHours";
+import { withLiveFallback } from "@/lib/marketLive";
 import { computeRiskMeters, dailyFiguresAreCurrent, type Account } from "@/lib/portfolio";
+import { sessionPhase } from "@/lib/sessionPhase";
 
 const et = (s: string) => new Date(`${s}-05:00`);
 
@@ -73,5 +78,61 @@ describe("Batch 1: Stale risk/P&L and Robinhood sync health", () => {
     const summary = readFileSync(new URL("../components/PortfolioRiskSummary.tsx", import.meta.url), "utf8");
     expect(summary).toContain("initialRisk.available === false");
     expect(summary).toContain("initialRisk.stale === true");
+  });
+});
+
+describe("Batch 2: Quote freshness, exchange calendar, and market bars", () => {
+  it("isSnapshotStale flags mid-session quotes after close while keeping close-time quotes fresh", () => {
+    // 10:15 AM quote on Dec 28 checked at 5:00 PM Dec 28 and 8:00 AM Dec 29 -> stale (Claude M4)
+    expect(isSnapshotStale(et("2026-12-28T10:15:00").toISOString(), et("2026-12-28T17:00:00"))).toBe(true);
+    expect(isSnapshotStale(et("2026-12-28T10:15:00").toISOString(), et("2026-12-29T08:00:00"))).toBe(true);
+    // 3:50 PM quote on Dec 28 checked at 5:00 PM Dec 28 -> fresh
+    expect(isSnapshotStale(et("2026-12-28T15:50:00").toISOString(), et("2026-12-28T17:00:00"))).toBe(false);
+    // Half-day (Dec 24, 1:00 PM close): 12:50 PM fresh at 2:00 PM, 10:15 AM stale
+    expect(isSnapshotStale(et("2026-12-24T12:50:00").toISOString(), et("2026-12-24T14:00:00"))).toBe(false);
+    expect(isSnapshotStale(et("2026-12-24T10:15:00").toISOString(), et("2026-12-24T14:00:00"))).toBe(true);
+  });
+
+  it("withLiveFallback prefers quote_as_of over recent updated_at and rejects older fallback quotes", async () => {
+    const now = et("2026-12-30T11:00:00");
+    const yahooRes = (price: number, epochSec: number) =>
+      new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: price, chartPreviousClose: 100, regularMarketTime: epochSec }, timestamp: [], indicators: { quote: [{}] } }] } }), { status: 200 });
+    // Recent updated_at (10s ago) but yesterday's quote_as_of -> triggers fallback (Astra M4)
+    const staleByQuote = [{ symbol: "SPY", price: 500, updated_at: new Date(now.getTime() - 10_000).toISOString(), quote_as_of: et("2026-12-29T15:00:00").toISOString() }];
+    const [fresh] = await withLiveFallback(staleByQuote, now, (async () => yahooRes(605, Math.floor(now.getTime() / 1000))) as unknown as typeof fetch);
+    expect(fresh.price).toBe(605);
+    expect(fresh.quote_source).toBe("live_fallback");
+    // Older fallback quote must not replace a newer stored quote
+    const storedNewer = [{ symbol: "SPY", price: 605, updated_at: et("2026-12-30T10:50:00").toISOString(), quote_as_of: et("2026-12-30T10:50:00").toISOString() }];
+    const [kept] = await withLiveFallback(storedNewer, now, (async () => yahooRes(590, Math.floor(et("2026-12-30T10:00:00").getTime() / 1000))) as unknown as typeof fetch);
+    expect(kept.price).toBe(605);
+  });
+
+  it("isUsMarketHours and sessionPhase honor NYSE holidays and early-close half-days", () => {
+    expect(isUsMarketHours(et("2026-12-25T12:00:00"))).toBe(false); // Christmas
+    expect(isUsMarketHours(et("2027-01-01T11:00:00"))).toBe(false); // New Year's Day
+    expect(shouldForwardToGrok("test", et("2026-12-25T12:00:00")).allowed).toBe(true); // test bypass preserved
+    expect(isUsMarketHours(et("2026-11-27T12:25:00"))).toBe(true); // Black Friday before 12:30 cutoff
+    expect(isUsMarketHours(et("2026-11-27T12:31:00"))).toBe(false); // Black Friday past 12:30 cutoff
+    expect(isUsMarketHours(et("2026-11-27T14:00:00"))).toBe(false); // Black Friday after 1:00 PM close
+    expect(sessionPhase(et("2026-11-27T12:30:00"))).toMatchObject({ id: "closeout", label: "12:20 PM Closeout" });
+    expect(sessionPhase(et("2026-12-30T15:30:00"))).toMatchObject({ id: "closeout", label: "3:20 PM Closeout" });
+  });
+
+  it("barSession and currentSession classify early-close after-hours bars as post, not regular", () => {
+    expect(barSession(et("2026-11-27T12:59:00"))).toBe("regular");
+    expect(barSession(et("2026-11-27T13:00:00"))).toBe("post");
+    expect(barSession(et("2026-11-27T14:00:00"))).toBe("post");
+    expect(currentSession(et("2026-11-27T14:00:00"))).toBe("post");
+  });
+
+  it("buildStats ignores an older prior-day snapshot in favor of coherent fresh bar stats", () => {
+    const bar = (ts: string, close: number): Bar => ({ ts, open: close, high: close, low: close, close, volume: 100, vwap: null, ema9: null, ema20: null, rsi14: null, session: "regular" });
+    const bars = [bar(et("2026-12-28T15:55:00").toISOString(), 100), bar(et("2026-12-29T10:00:00").toISOString(), 110)];
+    const staleSnap = { price: 90, day_change: -10, day_change_pct: -10, quote_as_of: et("2026-12-28T15:55:00").toISOString(), updated_at: et("2026-12-28T15:55:00").toISOString() };
+    const stats = buildStats(bars, staleSnap, "5m");
+    expect(stats.price).toBe(110);
+    expect(stats.day_change).toBe(10);
+    expect(stats.day_change_pct).toBe(10);
   });
 });

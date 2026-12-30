@@ -54,8 +54,10 @@ export async function underlyingQuotes(positions: Row[], opts: { fetcher?: typeo
   if (!syms.length) return out;
   const snaps = new Map<string, { price: number; at: number | null }>();
   try {
-    for (const r of ((await sql()`SELECT symbol, price, updated_at FROM market_snapshots WHERE UPPER(symbol) = ANY(${syms}::text[])`) ?? []) as Row[]) {
-      const p = num(r.price), t = r.updated_at ? new Date(r.updated_at as string).getTime() : NaN;
+    for (const r of ((await sql()`SELECT symbol, price, quote_as_of, updated_at FROM market_snapshots WHERE UPPER(symbol) = ANY(${syms}::text[])`) ?? []) as Row[]) {
+      const p = num(r.price);
+      const rawAt = r.quote_as_of ?? r.updated_at;
+      const t = rawAt ? new Date(rawAt as string).getTime() : NaN;
       if (p !== null && p > 0 && r.symbol) snaps.set(String(r.symbol).toUpperCase(), { price: p, at: Number.isFinite(t) ? t : null });
     }
   } catch (e) { console.error("[underlying-price]", e instanceof Error ? e.message : "query failed"); }
@@ -65,7 +67,14 @@ export async function underlyingQuotes(positions: Row[], opts: { fetcher?: typeo
     if (sn && sn.at !== null && now - sn.at <= SNAPSHOT_FRESH_MS) out[s] = { symbol: s, price: sn.price, source: "snapshot", at: new Date(sn.at).toISOString(), live: true };
     else needLive.push(s);
   }
-  await Promise.all(needLive.map(async (s) => { const q = await yahooQuote(s, fetcher, now); if (q) out[s] = q; }));
+  await Promise.all(needLive.map(async (s) => {
+    const q = await yahooQuote(s, fetcher, now);
+    const sn = snaps.get(s);
+    if (!q) return;
+    const qMs = q.at ? Date.parse(q.at) : NaN;
+    if (sn && sn.at !== null && Number.isFinite(qMs) && qMs < sn.at) return;
+    out[s] = q;
+  }));
   const missing = syms.filter((s) => !out[s]);
   const last = missing.length ? await lastCloses(missing.filter((s) => !snaps.has(s))) : new Map<string, LastClose>();
   for (const s of missing) {
