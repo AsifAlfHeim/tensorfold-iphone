@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { POST as loginPost, resetLoginRateLimits } from "@/app/api/login/route";
 import { robinhoodSyncPillar, toAccount } from "@/lib/aiFleet";
+import { verifySession } from "@/lib/auth";
 import { annotatePoints, cashflowPerformance, type Cashflow } from "@/lib/cashflows";
 import { barSession, buildStats, currentSession, type Bar } from "@/lib/marketBars";
 import { isSnapshotStale } from "@/lib/marketCalendar";
@@ -221,5 +223,42 @@ describe("Batch 4: Portfolio history, cashflows, account partitioning, and Equit
     expect(ec).toContain("data?.range === range");
     expect(ec).toContain("!document.hidden");
     expect(ec).toContain("cashflows_available === false");
+  });
+});
+
+describe("Batch 5: Login rate limiting, malformed body handling, and auth hardening", () => {
+  it("rate-limits repeated failed login attempts and returns 400 on malformed non-form bodies", async () => {
+    resetLoginRateLimits();
+    process.env.DASHBOARD_PASSWORD = "correct-horse-battery";
+    process.env.SESSION_SECRET = "test-session-secret";
+    const badForm = () => {
+      const fd = new FormData();
+      fd.set("password", "wrong");
+      return new Request("https://alena.test/api/login", { method: "POST", body: fd, headers: { "x-forwarded-for": "203.0.113.10" } });
+    };
+    for (let i = 0; i < 5; i++) {
+      const res = await loginPost(badForm());
+      expect(res.status).toBe(303);
+    }
+    const blocked = await loginPost(badForm());
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("retry-after")).toBe("60");
+
+    // Non-form JSON body returns 400 instead of throwing
+    resetLoginRateLimits();
+    const jsonReq = new Request("https://alena.test/api/login", {
+      method: "POST",
+      body: JSON.stringify({ password: "wrong" }),
+      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.11" },
+    });
+    const badRes = await loginPost(jsonReq);
+    expect(badRes.status).toBe(400);
+    resetLoginRateLimits();
+  });
+
+  it("verifySession rejects non-numeric expiry values", () => {
+    process.env.SESSION_SECRET = "test-session-secret";
+    expect(verifySession("NaN.deadbeef")).toBe(false);
+    expect(verifySession("Infinity.deadbeef")).toBe(false);
   });
 });
