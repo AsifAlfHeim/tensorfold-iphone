@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { addDays, etClock, isTradingDay, OPEN_SECS } from "@/lib/marketCalendar";
+import { addDays, closeSecs, etClock, isTradingDay, OPEN_SECS } from "@/lib/marketCalendar";
 import { freshnessLabel } from "@/lib/round7";
 
 export type Session = "pre" | "regular" | "post" | "overnight" | "closed";
 /** Client-safe mirror of lib/marketBars currentSession (that module pulls in the DB client). */
 export function sessionAt(now: Date): Session {
   const { date, secs } = etClock(now);
-  const s = secs >= 4 * 3600 && secs < OPEN_SECS ? "pre" : secs >= OPEN_SECS && secs < 16 * 3600 ? "regular" : secs >= 16 * 3600 && secs < 20 * 3600 ? "post" : "overnight";
+  const close = closeSecs(date);
+  const s = secs >= 4 * 3600 && secs < OPEN_SECS ? "pre" : secs >= OPEN_SECS && secs < close ? "regular" : secs >= close && secs < 20 * 3600 ? "post" : "overnight";
   if (s === "overnight") return isTradingDay(secs >= 20 * 3600 ? addDays(date, 1) : date) ? "overnight" : "closed";
   return isTradingDay(date) ? s : "closed";
 }

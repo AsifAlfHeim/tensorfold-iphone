@@ -1,7 +1,7 @@
 import { fetchLiveQuote } from "./marketBars";
 import { isSnapshotStale, quoteTime } from "./marketCalendar";
 
-/** During regular hours, any snapshot older than 60s is overlaid with a live quote (failures keep the stored row). */
+/** Any stale snapshot (older than 60s during regular hours, or predating latest close off-hours) is overlaid with a fresher live quote. */
 export async function withLiveFallback<T extends Record<string, unknown>>(snapshots: T[], now = new Date(), fetcher: typeof fetch = fetch): Promise<T[]> {
   return Promise.all(snapshots.map(async (row) => {
     if (!isSnapshotStale(row.quote_as_of, now) || typeof row.symbol !== "string") return row;

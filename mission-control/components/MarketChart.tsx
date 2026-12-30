@@ -88,7 +88,7 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest, e
   }, [symbol, range,replayDate]);
 
   const expected=replayDate?"5m":range==="1m"?"1d":range==="5d"?"15m":"5m";
-  const data=payload?.symbol===symbol && payload.range===range && payload.timeframe===expected?payload:null;
+  const data=payload?.symbol===symbol && payload.range===range && ((payload.requested_timeframe ?? payload.timeframe)===expected)?payload:null;
   const allBars = data?.symbol === symbol ? data.bars : [];
   const bars = useMemo(() => (replayDate && data?.timeframe !== "1d" ? allBars.filter((b) => etDate(b.ts) === replayDate) : allBars), [allBars, replayDate, data?.timeframe]);
   const ov: Row = replayDate?{}:data?.overlays ?? {};
@@ -199,9 +199,11 @@ export function MarketChart({ symbol, tradeMarkers = [], replayDate, onLatest, e
         {!daily && marks.length > 0 && <button className={`pill ${showMarks ? "on" : ""}`} aria-pressed={showMarks} onClick={() => { setShowMarks((v) => !v); setMSel(null); }}>
           <i style={{ background: MK.entry.color }} />Trade Markers<span className="cnt">{marks.length}</span></button>}</div>
       {err&&bars.length>0&&<div className="amber">Refresh delayed · last bar {last?tsFmt(last.ts,daily):"—"}</div>}
+      {!err&&data?.fallback==="1mo-daily"&&range!=="1m"&&bars.length>0&&<div className="amber">Intraday bars unavailable · showing daily fallback ({data.timeframe})</div>}
+      {!err&&data?.is_stale&&bars.length>0&&<div className="amber">Bars delayed · last bar {last?tsFmt(last.ts,daily):"—"}</div>}
       {err && !bars.length ? <div className="banner">{err}</div>
         : loading && !bars.length ? <div className="banner">Loading {symbol} chart…</div>
-        : !bars.length || !geo ? <div className="banner">{replayDate ? `No matching 5m bars for ${symbol} on ${replayDate}.` : `No bars for ${symbol} yet.`}</div> : (<>
+        : !bars.length || !geo ? <div className="banner">{data?.note ?? (replayDate ? `No matching 5m bars for ${symbol} on ${replayDate}.` : `No bars for ${symbol} yet.`)}</div> : (<>
         {!daily && <SessionLegend bars={bars} />}
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label={`${symbol} price chart`}
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}

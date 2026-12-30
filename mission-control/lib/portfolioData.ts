@@ -72,15 +72,15 @@ export function snapshotView(snap: Row | null | undefined, now = new Date()) {
   const open_positions = (reported ? meta.open_positions as unknown[] : []).flatMap((p: unknown, i: number): Record<string, unknown>[] => {
     if (isStalePositionRow(p, today)) return [];
     const v = normalizeOpenPosition(p, i, now);
-    if (typeof v !== "string") return [v];
+    if (typeof v !== "string") return [{ ...v, updated_at: (v as Row).updated_at ?? account?.updated_at ?? null }];
     const raw = p && typeof p === "object" && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
     invalid_positions.push({ index: i, symbol: raw?.symbol ? String(raw.symbol) : null, reason: v });
-    return raw ? [{ ...normalizePositionRow(raw, now), data_error: v }] : [];
+    return raw ? [{ ...normalizePositionRow(raw, now), updated_at: raw.updated_at ?? account?.updated_at ?? null, data_error: v }] : [];
   });
   // Positions are held but the sync did not list them: their P&L is unknown, not $0.
   const unlisted = !reported && Number(account?.open_positions_count ?? 0) > 0;
-  const risk = account ? { ...computeRiskMeters(account, now), open_pnl: unlisted ? null : openPositionsPnl(open_positions) } : null;
-  return { account, risk, open_positions, invalid_positions };
+  const risk = account ? { ...computeRiskMeters(account, now), open_pnl: unlisted ? null : openPositionsPnl(open_positions), positions_complete: !unlisted } : null;
+  return { account, risk, open_positions, invalid_positions, positions_complete: !unlisted };
 }
 
 export async function loadPortfolio(opts: { decisions?: boolean; now?: Date } = {}) {
@@ -117,9 +117,7 @@ export async function loadPortfolio(opts: { decisions?: boolean; now?: Date } = 
     : null;
   const grok_bot_pnl = computeGrokBotPnL({ aggregate, trades: tradeRows, open_positions: open_positions as Row[], account });
   const decisions = opts.decisions ? (await loadDecisions({ limit: 30 }).catch(() => null))?.decisions ?? [] : undefined;
-  const closed = tradeRows.filter((t) => t.closed_at && t.pnl !== null);
-  const realClosed = Math.round(closed.reduce((s, t) => s + (t.pnl as number), 0) * 100) / 100;
-  const wins = closed.filter((t) => (t.pnl as number) > 0).length;
+  const realClosed = grok_bot_pnl.realized_pnl;
   const shadow = (board ?? []) as Row[];
   const shadowPnl = Math.round(shadow.reduce((s, x) => s + Number(x.pnl ?? 0), 0) * 100) / 100;
   const shadowTrades = shadow.reduce((s, x) => s + Number(x.trades ?? 0), 0);
@@ -135,8 +133,8 @@ export async function loadPortfolio(opts: { decisions?: boolean; now?: Date } = 
     strategies: (strategies ?? []).map((s) => ({ ...s, rating: f(s.rating), weight_pct: f(s.weight_pct) })),
     real_vs_shadow: {
       real: {
-        closed_trades: closed.length, closed_pnl: realClosed,
-        win_rate_pct: closed.length ? Math.round((wins / closed.length) * 10000) / 100 : null,
+        closed_trades: grok_bot_pnl.closed_trades_count, closed_pnl: realClosed,
+        win_rate_pct: grok_bot_pnl.win_rate_pct,
         day_realized_pnl: account ? account.day_realized_pnl : null,
         day_unrealized_pnl: account ? account.day_unrealized_pnl : null,
       },
