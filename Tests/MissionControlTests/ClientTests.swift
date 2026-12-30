@@ -99,7 +99,7 @@ final class ClientTests: XCTestCase {
         XCTAssertNil(s.read()); try s.write("abc"); XCTAssertEqual(s.read(), "abc"); try s.write(nil); XCTAssertNil(s.read())
     }
 
-    @MainActor func testStoreFallsBackToDemoWithoutURLAndKeepsDataOnFailure() async throws {
+    @MainActor func testLiveFailureNeverRetainsDemoData() async throws {
         let defaults = UserDefaults(suiteName: "alena.tests.\(UUID())")!
         let store = MissionControlStore(defaults: defaults, secrets: InMemorySecretStore())
         XCTAssertTrue(store.isDemo)
@@ -107,11 +107,12 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(store.snapshot.heartbeats.count, 3)
         XCTAssertEqual(store.fleet.leader, .studio)
 
-        // Live requested but no key: error surfaces, previous data stays.
+        // Live requested but no key: error surfaces and demo data disappears immediately.
         store.settings = MissionControlSettings(endpoint: "https://alena.example.com", refreshSeconds: 15, mode: .live)
         await store.refresh()
         XCTAssertEqual(store.lastError, MissionControlError.missingAPIKey.errorDescription)
-        XCTAssertEqual(store.snapshot.heartbeats.count, 3)
+        XCTAssertTrue(store.snapshot.heartbeats.isEmpty)
+        XCTAssertNil(store.lastSuccessAt)
 
         // Settings persist.
         let again = MissionControlStore(defaults: defaults, secrets: InMemorySecretStore())

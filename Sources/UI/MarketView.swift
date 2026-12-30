@@ -176,7 +176,7 @@ struct MarketView: View {
                 }
                 ConfluenceBadgeView(symbol: i.symbol, result: store.confluence(for: i.symbol, focus: store.snapshot.focus.items.first { $0.symbol == i.symbol }))
                     .lineLimit(1).minimumScaleFactor(0.6)
-                Text("as of \(i.asOf.shortClock)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                Text(i.asOf == .distantPast ? "Quote time unknown" : "as of \(i.asOf.shortClock)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 4) {

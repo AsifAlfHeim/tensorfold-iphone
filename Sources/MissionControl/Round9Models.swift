@@ -83,7 +83,9 @@ public struct CashflowsResponse: Decodable, Sendable, Equatable {
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: R8Key.self)
-        let flows = c.r8([PortfolioCashflow].self, "cashflows", "items") ?? []
+        guard let flows = c.r8([PortfolioCashflow].self, "cashflows", "items") else {
+            throw MissionControlError.decoding("Missing or invalid cashflows")
+        }
         self.init(cashflows: flows, summary: c.r8(CashflowSummary.self, "summary"))
     }
     public static let empty = CashflowsResponse(cashflows: [])

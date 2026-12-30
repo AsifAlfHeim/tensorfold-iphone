@@ -19,17 +19,24 @@ struct PortfolioView: View {
         }
         let pane = layout.nav.portfolioPane
         VStack(spacing: 0) {
-            // Round 10: Live | Analytics | Journal pinned above scroll so switching never requires scrolling back up.
-            // Selection lives in LayoutCoordinator.nav (persisted, above posture switch) so Duo fold/rotation preserves it.
-            paneSwitcher(pane)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 6)
-                .id("portfolioPanes")
-            TabScroll(tab: .portfolio) {
-                // Round 7: user-ordered, user-hideable sections (Settings > Dashboard Sections), filtered per sub-view.
-                ForEach(store.displayPreferences.visibleSections.filter { $0.portfolioPanes.contains(pane) }) { sec in
-                    section(sec, pane: pane, hub: hub, equities: equities, options: options, hasExposure: hasExposure, scaleOuts: scaleOuts)
+            if let error = store.portfolioError {
+                Text("\(error) · \(hub.account?.updatedAt.map { "Last sync " + $0.formatted() } ?? "Sync unavailable")")
+                    .font(.caption).foregroundStyle(Alena.amber)
+                Button("Retry") { Task { await store.refresh() } }
+            }
+            if !store.portfolioDenied {
+                // Round 10: Live | Analytics | Journal pinned above scroll so switching never requires scrolling back up.
+                // Selection lives in LayoutCoordinator.nav (persisted, above posture switch) so Duo fold/rotation preserves it.
+                paneSwitcher(pane)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
+                    .id("portfolioPanes")
+                TabScroll(tab: .portfolio) {
+                    // Round 7: user-ordered, user-hideable sections (Settings > Dashboard Sections), filtered per sub-view.
+                    ForEach(store.displayPreferences.visibleSections.filter { $0.portfolioPanes.contains(pane) }) { sec in
+                        section(sec, pane: pane, hub: hub, equities: equities, options: options, hasExposure: hasExposure, scaleOuts: scaleOuts)
+                    }
                 }
             }
         }
@@ -112,7 +119,7 @@ struct PortfolioView: View {
             if hub.isLive, let account = hub.account {
                 if pane == .analytics { analyticsPane(hub: hub, account: account) }
                 else { journalPane(hub: hub, hasExposure: hasExposure) }
-            } else {
+            } else if store.portfolioError == nil && store.lastSuccessAt != nil {
                 awaitingSync.id("awaiting")
             }
         case .payoff: OptionsPayoffView(positions: options).id("payoff")
@@ -360,7 +367,7 @@ struct PortfolioView: View {
 
     private var awaitingSync: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "Robinhood MCP", trailing: "••••0642")
+            SectionTitle(text: "Robinhood MCP")
             HStack(spacing: 10) {
                 Image(systemName: "arrow.triangle.2.circlepath").font(.title2).foregroundStyle(Alena.amber)
                 Text("Awaiting live Robinhood MCP sync").font(.headline).foregroundStyle(Alena.text)

@@ -28,6 +28,7 @@ public struct PortfolioAccount: Codable, Sendable, Equatable {
 
     /// "••••0642" whatever form the server sends ("0642", "****0642", "••••0642").
     public var maskedDisplay: String {
+        guard !accountMask.isEmpty else { return "—" }
         let digits = accountMask.filter(\.isNumber)
         return "••••" + String(digits.suffix(4).isEmpty ? Substring(accountMask) : digits.suffix(4))
     }
@@ -204,6 +205,7 @@ public struct PortfolioHub: Codable, Sendable, Equatable {
     /// Open positions (equity, single-leg and multi-leg options). Empty for older servers.
     public var openPositions: [PortfolioOpenPosition] = []
     /// Spot quotes for every open-position underlying (including tickers outside the watchlist, e.g. SOXL), keyed by uppercase symbol.
+    public var underlyingQuoteDates: [String: Date] = [:]
     public var underlyingQuotes: [String: Double] = [:]
     /// Server-computed Grok bot trade P&L (`grok_bot_pnl`). nil for older servers; use `effectiveGrokBotPnL`.
     public var grokBotPnL: GrokBotPnL? = nil

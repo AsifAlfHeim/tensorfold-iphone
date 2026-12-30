@@ -197,7 +197,8 @@ extension MarketIndicators {
                                            ("ema9", ["ema9"]), ("ema20", ["ema20"]), ("rvol", ["rvol"]), ("atr", ["atr"])]
         let sent = Set(names.filter { c.flexDouble($0.1) != nil }.map(\.0))
         reportedFields = sent.count == names.count ? nil : sent
-        asOf = c.flexDate("asOf", "updated_at", "updatedAt", "as_of") ?? Date()
+        asOf = (c.contains(FlexKey("quote_as_of")) ? c.flexDate("quote_as_of")
+            : c.flexDate("asOf", "as_of", "updated_at", "updatedAt")) ?? .distantPast
         dayChange = c.flexDouble("day_change", "dayChange")
         dayChangePct = c.flexDouble("day_change_pct", "dayChangePct")
         dayHigh = c.flexDouble("day_high", "dayHigh")
@@ -403,7 +404,7 @@ extension EventPacket {
 extension PortfolioAccount {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: FlexKey.self)
-        guard let mask = c.flexString("accountMask", "account_mask") else { throw c.missing("account_mask", String.self) }
+        let mask = c.flexString("accountMask", "account_mask") ?? ""
         guard let eq = c.flexDouble("totalEquity", "total_equity") else { throw c.missing("total_equity", Double.self) }
         accountMask = mask
         totalEquity = eq
@@ -570,6 +571,9 @@ extension PortfolioHub {
             return nil
         }
         account = opt(PortfolioAccount.self, "account")
+        if account == nil, c.flexNested("account") != nil, c.flexBool("synced") != false {
+            throw MissionControlError.decoding("Invalid portfolio account")
+        }
         synced = (c.flexBool("synced") ?? (account != nil)) && account != nil
         risk = synced ? opt(PortfolioRiskMeters.self, "risk") : nil
         trades = c.flexArray(PortfolioTrade.self, "trades") ?? []
@@ -580,7 +584,10 @@ extension PortfolioHub {
             for key in uq.allKeys {
                 let sym = key.stringValue.uppercased()
                 if let px = uq.flexDouble(key.stringValue), px > 0 { underlyingQuotes[sym] = px }
-                else if let nested = uq.flexNested(key.stringValue), let px = nested.flexDouble("price"), px > 0 { underlyingQuotes[sym] = px }
+                else if let nested = uq.flexNested(key.stringValue), let px = nested.flexDouble("price"), px > 0 {
+                    underlyingQuotes[sym] = px
+                    underlyingQuoteDates[sym] = nested.flexDate("at")
+                }
             }
         }
         realVsShadow = opt(RealVsShadowComparison.self, "realVsShadow", "real_vs_shadow")
