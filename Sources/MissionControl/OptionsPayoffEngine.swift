@@ -12,7 +12,7 @@ public enum BlackScholes {
         isCall ? max(0, spot - strike) : max(0, strike - spot)
     }
 
-    public static func price(spot: Double, strike: Double, years t: Double, vol: Double, rate r: Double = 0.045, isCall: Bool) -> Double {
+    public static func price(spot: Double, strike: Double, years t: Double, vol: Double, rate r: Double = 0.04, isCall: Bool) -> Double {
         guard spot > 0, strike > 0, t > 1e-9, vol > 1e-9, spot.isFinite, strike.isFinite, t.isFinite, vol.isFinite else { return intrinsic(spot: spot, strike: strike, isCall: isCall) }
         let sq = vol * t.squareRoot()
         let d1 = (log(spot / strike) + (r + 0.5 * vol * vol) * t) / sq
@@ -22,14 +22,14 @@ public enum BlackScholes {
         return strike * disc * normCDF(-d2) - spot * normCDF(-d1)
     }
 
-    public static func call(spot: Double, strike: Double, years: Double, vol: Double, rate: Double = 0.045) -> Double {
+    public static func call(spot: Double, strike: Double, years: Double, vol: Double, rate: Double = 0.04) -> Double {
         price(spot: spot, strike: strike, years: years, vol: vol, rate: rate, isCall: true)
     }
-    public static func put(spot: Double, strike: Double, years: Double, vol: Double, rate: Double = 0.045) -> Double {
+    public static func put(spot: Double, strike: Double, years: Double, vol: Double, rate: Double = 0.04) -> Double {
         price(spot: spot, strike: strike, years: years, vol: vol, rate: rate, isCall: false)
     }
     /// Delta of one long option.
-    public static func delta(spot: Double, strike: Double, years t: Double, vol: Double, rate r: Double = 0.045, isCall: Bool) -> Double {
+    public static func delta(spot: Double, strike: Double, years t: Double, vol: Double, rate r: Double = 0.04, isCall: Bool) -> Double {
         guard spot > 0, strike > 0, t > 1e-9, vol > 1e-9 else {
             return isCall ? (spot > strike ? 1 : 0) : (spot < strike ? -1 : 0)
         }
@@ -58,7 +58,7 @@ public struct OptionsStrategy: Sendable, Equatable {
     public static let multiplier = 100.0
 
     public init(name: String, underlying: String, legs: [OptionLeg], spot: Double, dte: Double, defaultIV: Double = 0.20,
-                rate: Double = 0.045, contracts: Double = 1, netPremiumOverride: Double? = nil) {
+                rate: Double = 0.04, contracts: Double = 1, netPremiumOverride: Double? = nil) {
         self.name = name; self.underlying = underlying; self.legs = legs
         self.spot = spot.isFinite ? max(0, spot) : 0; self.dte = dte.isFinite ? max(0, dte) : 0
         self.defaultIV = defaultIV.isFinite && defaultIV > 0 ? defaultIV : 0.20; self.rate = rate; self.contracts = contracts; self.netPremiumOverride = netPremiumOverride
@@ -240,12 +240,12 @@ public enum OptionsPayoffEngine {
                               maxLoss: m.maxLoss, riskRewardRatio: rr, heatmap: heatmap(s, rows: heatRows))
     }
 
-    /// Calendar days from `now` to the expiry date's 4:00 PM ET close (0 when past). Accepts yyyy-MM-dd.
+    /// Calendar days from `now` to the expiry date's exchange close (0 when past). Accepts yyyy-MM-dd.
     public static func dte(expiry: String, now: Date = Date()) -> Double? {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = FlatCloseoutClock.zone
         f.dateFormat = "yyyy-MM-dd"
         guard let d = f.date(from: String(expiry.prefix(10))) else { return nil }
-        let close = d.addingTimeInterval(16 * 3600)
+        let close = ExchangeSession(d).close
         return max(0, close.timeIntervalSince(now) / 86_400)
     }
 }
@@ -271,10 +271,9 @@ public enum FlatCloseoutClock {
         let cal = calendar
         let day = cal.startOfDay(for: now)
         let open = cal.date(bySettingHour: 9, minute: 30, second: 0, of: day)!
-        let flat = cal.date(bySettingHour: flatHour, minute: flatMinute, second: 0, of: day)!
-        let close = cal.date(bySettingHour: 16, minute: 0, second: 0, of: day)!
-        let wd = cal.component(.weekday, from: now)
-        guard wd >= 2 && wd <= 6, now >= open, now < close else { return .marketClosed }
+        let session = ExchangeSession(now)
+        guard session.isTradingDay, now >= open, now < session.close else { return .marketClosed }
+        let flat = session.deadline
         return now < flat ? .countingDown(remaining: flat.timeIntervalSince(now)) : .flatWindow
     }
 
@@ -284,9 +283,9 @@ public enum FlatCloseoutClock {
 
     public static func label(at now: Date) -> String {
         switch status(at: now) {
-        case .countingDown(let r): return "Flat by 3:20 PM ET in \(countdown(r))"
-        case .flatWindow: return "Flat now · past 3:20 PM ET"
-        case .marketClosed: return "Market Closed · Next 3:20 PM ET Flat"
+        case .countingDown(let r): return "Flat by \(ExchangeSession(now).cutoff) in \(countdown(r))"
+        case .flatWindow: return "Flat now · past \(ExchangeSession(now).cutoff)"
+        case .marketClosed: return "Market Closed · Next \(ExchangeSession(CloseoutClock.nextOpen(after: now)).cutoff) Flat"
         }
     }
 }
@@ -354,7 +353,39 @@ public enum WhatIfPreset: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+extension OptionLeg {
+    var expiration: Date? {
+        let parts = expiry.prefix(10).split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+              let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
+        let calendar = SessionPhaseEngine.cal
+        let components = DateComponents(year: y, month: m, day: d)
+        guard let date = calendar.date(from: components),
+              calendar.dateComponents([.year, .month, .day], from: date) == components else { return nil }
+        return ExchangeSession(date).close
+    }
+}
+
 public extension OptionStrategyView {
+    /// Real positions must have known contracts and cost. Model premiums are for the sandbox only.
+    var valuationError: String? {
+        if let dataError { return dataError }
+        guard !legs.isEmpty else { return "No contract legs" }
+        for (i, leg) in legs.enumerated() where !leg.isValidContract || leg.expiration == nil {
+            return "Leg \(i + 1) has incomplete contract details"
+        }
+        guard Set(legs.map { $0.expiry.prefix(10) }).count == 1 else { return "Different expirations are unsupported" }
+        guard netDebitCredit?.isFinite == true || legs.allSatisfy({ ($0.entryPrice ?? -1) >= 0 }) else { return "Entry price missing" }
+        return nil
+    }
+
+    var maximumRisk: Double? {
+        guard valuationError == nil, let strike = legs.first?.strike else { return nil }
+        // Expiration extremes depend on strikes and premium, independently of today's spot.
+        let strategy = payoffStrategy(spot: strike, vix: nil)
+        return OptionsPayoffEngine.extremes(strategy).maxLoss.map { max(0, -$0) }
+    }
+
     /// Payoff-ready strategy from a live position. `spot` = live underlying, `vix` = live VIX level.
     func payoffStrategy(spot: Double, vix: Double?, now: Date = Date()) -> OptionsStrategy {
         let d = legs.compactMap { OptionsPayoffEngine.dte(expiry: $0.expiry, now: now) }.min() ?? dte.map(Double.init) ?? 0
@@ -364,7 +395,7 @@ public extension OptionStrategyView {
         let unit = whole ? max(1, legs.reduce(0) { gcd($0, Int($1.qty)) }) : 1
         let unitLegs = legs.map { l -> OptionLeg in var l = l; l.qty /= Double(unit); return l }
         let net = netDebitCredit.map { v -> Double in
-            let credit = (netType ?? (v < 0 ? "credit" : "debit")).contains("credit")
+            let credit = netType.map { $0.contains("credit") } ?? (legs.count == 1 ? !legs[0].isBuy : v < 0)
             return credit ? -abs(v) : abs(v)
         }
         return OptionsStrategy(name: strategyName, underlying: underlying, legs: unitLegs, spot: spot, dte: d,
@@ -393,7 +424,7 @@ public struct LiveGreeksSnapshot: Codable, Sendable, Equatable {
 
 extension BlackScholes {
     /// Per-share Greeks for one long option: (gamma, vega per 1 vol point, theta per calendar day).
-    public static func greeks(spot: Double, strike: Double, years t: Double, vol: Double, rate r: Double = 0.045,
+    public static func greeks(spot: Double, strike: Double, years t: Double, vol: Double, rate r: Double = 0.04,
                               isCall: Bool) -> (delta: Double, gamma: Double, vega: Double, thetaPerDay: Double) {
         let d = delta(spot: spot, strike: strike, years: t, vol: vol, rate: r, isCall: isCall)
         guard spot > 0, strike > 0, t > 1e-9, vol > 1e-9 else { return (d, 0, 0, 0) }
@@ -412,39 +443,43 @@ extension BlackScholes {
 extension OptionsPayoffEngine {
     static func round2(_ x: Double) -> Double { (x * 100).rounded() / 100 }
 
-    /// Live position Greeks. `ivFallback` (decimal) is used for legs without IV; `dteDays` defaults to the nearest
-    /// leg expiry (min 1 trading hour so 0DTE theta stays finite). thetaPerHour = thetaPerDay / 6.5.
+    /// Live dates use the exchange close. Explicit time overrides are for hypothetical contracts.
     public static func computePositionGreeks(legs: [OptionLeg], underlying: Double, ivFallback: Double? = nil,
-                                             dteDays: Double? = nil, rate: Double = 0.045, now: Date = Date(), vix: Double? = nil) -> LiveGreeksSnapshot {
-        guard underlying.isFinite, underlying > 0 else { return .zero }
-        let fallback: Double = ivFallback.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? OptionIV.resolve(vix: vix)
-        let dte = max(dteDays ?? legs.compactMap { Self.daysUntil($0.expiry, now: now) }.min() ?? 0, 1.0 / 24)
+                                             dteDays: Double? = nil, rate: Double = 0.04, now: Date = Date(), vix: Double? = nil) -> LiveGreeksSnapshot {
+        guard underlying.isFinite, underlying > 0, !legs.isEmpty, legs.allSatisfy(\.isValidContract) else { return .zero }
+        let fallback = OptionIV.resolve(position: ivFallback, vix: vix)
         var dl = 0.0, g = 0.0, v = 0.0, th = 0.0, ivSum = 0.0
-        var hourly = 0.0
-        for l in legs where l.strike.isFinite && l.strike > 0 && l.qty.isFinite {
-            let iv = l.iv.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? fallback
+        var hourly = 0.0, dte = Double.infinity
+        var active = 0
+        for l in legs {
+            let days = dteDays ?? daysUntil(l.expiry, now: now) ?? 0
+            guard days > 0 else { continue }
+            active += 1
+            dte = min(dte, days)
+            let iv = OptionIV.normalize(l.iv) ?? fallback
             ivSum += iv
-            // Each leg keeps its own expiry unless the caller pins one.
-            let legDays = dteDays == nil ? max(Self.daysUntil(l.expiry, now: now) ?? dte, 1.0 / 24) : dte
-            let k = BlackScholes.greeks(spot: underlying, strike: l.strike, years: legDays / 365, vol: iv, rate: rate, isCall: l.isCall)
+            let k = BlackScholes.greeks(spot: underlying, strike: l.strike, years: days / 365, vol: iv, rate: rate, isCall: l.isCall)
             let m = (l.isBuy ? 1.0 : -1.0) * l.qty * OptionsStrategy.multiplier
-            dl += k.delta * m; g += k.gamma * m; v += k.vega * m; th += k.thetaPerDay * m
-            // Under one day the calendar-day theta overstates decay: reprice one hour ahead instead.
-            let nowValue = BlackScholes.price(spot: underlying, strike: l.strike, years: legDays / 365, vol: iv, rate: rate, isCall: l.isCall)
-            let later = BlackScholes.price(spot: underlying, strike: l.strike, years: max(0, legDays - 1.0 / 24) / 365, vol: iv, rate: rate, isCall: l.isCall)
-            hourly += legDays < 1 ? (later - nowValue) * m : k.thetaPerDay * m / 6.5
+            dl += k.delta * m; g += k.gamma * m; v += k.vega * m
+            func price(_ d: Double) -> Double {
+                BlackScholes.price(spot: underlying, strike: l.strike, years: max(0, d) / 365, vol: iv, rate: rate, isCall: l.isCall)
+            }
+            let current = price(days)
+            th += (days <= 1 ? price(0) - current : k.thetaPerDay) * m
+            hourly += (price(days - 1.0 / 24) - current) * m
         }
-        let perDay = round2(th), perHour = round2(hourly)
+        guard active > 0 else { return .zero }
+        let perHour = round2(hourly)
         let dir: ThetaDirection = perHour > 0.01 ? .for : (perHour < -0.01 ? .against : .neutral)
         return LiveGreeksSnapshot(delta: round2(dl), gamma: (g * 10000).rounded() / 10000, vega: round2(v),
-                                  thetaPerDay: perDay, thetaPerHour: perHour, thetaDirection: dir,
-                                  ivUsed: legs.isEmpty ? fallback : ivSum / Double(legs.count), dteDays: round2(dte))
+                                  thetaPerDay: round2(th), thetaPerHour: perHour, thetaDirection: dir,
+                                  ivUsed: ivSum / Double(active), dteDays: round2(dte))
     }
 
     static func daysUntil(_ expiry: String, now: Date) -> Double? {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
         f.timeZone = TimeZone(identifier: "America/New_York")
         guard let d = f.date(from: String(expiry.prefix(10))) else { return nil }
-        return max(0, d.addingTimeInterval(16 * 3600).timeIntervalSince(now) / 86400)
+        return max(0, ExchangeSession(d).close.timeIntervalSince(now) / 86400)
     }
 }

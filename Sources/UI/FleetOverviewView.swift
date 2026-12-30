@@ -473,7 +473,7 @@ struct FleetOverviewView: View {
                 SectionTitle(text: "Topology Map", trailing: "\(fm.snapshot.topology.nodes.count) nodes")
                 Canvas { context, size in
                     let nodes = fm.snapshot.topology.nodes
-                    let nodeByID = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0) })
+                    let nodeByID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                     let pad: CGFloat = 24
                     let w = max(1, size.width - pad * 2)
                     let h = max(1, size.height - pad * 2)

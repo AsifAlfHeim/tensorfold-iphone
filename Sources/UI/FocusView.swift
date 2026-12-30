@@ -36,37 +36,28 @@ struct FocusView: View {
     var body: some View {
         let feed = store.focus
         TabScroll(tab: .focus) {
-            SessionPhaseBarView(compact: layout.posture == .compact).id("sessionPhase")
-            MarketInternalsStripView(compact: layout.posture == .compact).id("internals")
+            SessionPhaseBarView(compact: layout.posture == .compact).scrollPlace("sessionPhase")
+            MarketInternalsStripView(compact: layout.posture == .compact).scrollPlace("internals")
             // Round 3: daily control + briefs sit above the board so the day's plan is one glance away.
-            DailyControlPanelView().id("dailyControl")
-            DailyBriefsView().id("dailyBriefs")
-            CatalystCalendarView(limit: layout.posture == .compact ? 4 : 6).id("catalystCalendar")
+            DailyControlPanelView().scrollPlace("dailyControl")
+            DailyBriefsView().scrollPlace("dailyBriefs")
+            CatalystCalendarView(limit: layout.posture == .compact ? 4 : 6).scrollPlace("catalystCalendar")
             HStack(spacing: 6) {
                 SectionTitle(text: "Focus board", trailing: feed.updatedAt.map { "updated \($0.shortClock)" })
                 InfoPopoverButton(topicID: "confluence")
-            }.id("title")
+            }.scrollPlace("title")
             if feed.items.isEmpty {
                 EmptyState(icon: "scope", title: "No focus candidates yet",
                            detail: "SPY, QQQ and catalyst tickers appear once the watcher or Brokerage Manager posts to /api/focus.")
-                    .id("empty")
+                    .scrollPlace("empty")
             } else {
-                switch layout.posture {
-                case .compact, .portrait:
-                    AdaptiveGrid(columns: layout.posture == .compact ? 1 : 2) {
-                        ForEach(feed.items) { i in FocusCard(item: i, wide: false) { route = TickerRoute(i.symbol) } }
-                    }.id("items")
-                case .landscape:
-                    // 2-column landscape cards stay vertical (`wide: false`) so the levels grid never crushes the left column.
-                    AdaptiveGrid(columns: 2) {
-                        ForEach(feed.items) { i in FocusCard(item: i, wide: false) { route = TickerRoute(i.symbol) } }
-                    }.id("items")
-                case .tabletop:
-                    // Single-column wide rows: identity + catalyst on the left, levels grid on the right.
-                    AdaptiveGrid(columns: 1) {
-                        ForEach(feed.items) { i in FocusCard(item: i, wide: true) { route = TickerRoute(i.symbol) } }
-                    }.id("items")
-                }
+                let wide = layout.posture == .tabletop
+                AdaptiveGrid(columns: wide || layout.posture == .compact ? 1 : 2) {
+                    ForEach(feed.items) { item in
+                        FocusCard(item: item, wide: wide) { route = TickerRoute(item.symbol) }
+                            .scrollPlace("focus-\(item.id)")
+                    }
+                }.scrollPlace("items")
             }
         }
         .tickerDetailSheet($route)

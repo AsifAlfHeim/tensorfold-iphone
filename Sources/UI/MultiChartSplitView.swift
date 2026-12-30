@@ -27,7 +27,7 @@ struct MultiChartSplitView: View {
     @EnvironmentObject private var layout: LayoutCoordinator
     /// Round 10: driven by MarketView's single chart-mode control.
     var count: SplitChartCount = .two
-    @State private var selected: String?
+    @State private var selected: Int?
     @State private var symbols: [String] = SplitChartLayout.defaultSymbols
     @State private var crosshair: Date?
 
@@ -40,8 +40,9 @@ struct MultiChartSplitView: View {
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: grid.columns), spacing: 8) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { i, s in
-                    SplitChartPane(symbol: s, crosshair: $crosshair, height: paneHeight(grid), isActive: selected == s) { new in symbols[i] = new }
-                        .simultaneousGesture(TapGesture().onEnded { selected = s })
+                    SplitChartPane(slot: i, symbol: s, crosshair: $crosshair, height: paneHeight(grid), isActive: selected == i) { new in symbols[i] = new; selected = i }
+                        .simultaneousGesture(TapGesture().onEnded { selected = i })
+                        .accessibilityAction(named: "Select pane") { selected = i }
                 }
             }
         }
@@ -57,6 +58,7 @@ struct MultiChartSplitView: View {
 
 struct SplitChartPane: View {
     @EnvironmentObject private var store: MissionControlStore
+    let slot: Int
     let symbol: String
     @Binding var crosshair: Date?
     let height: CGFloat
@@ -64,7 +66,9 @@ struct SplitChartPane: View {
     let onPick: (String) -> Void
 
     var body: some View {
-        let bars = store.bars(for: symbol, range: .oneDay)?.bars ?? []
+        let series = store.bars(for: symbol, range: .oneDay)
+        let bars = series?.bars ?? []
+        let error = store.barErrors[MissionControlStore.barsKey(symbol, .oneDay)]
         let bar = crosshair.flatMap { SplitChartLayout.nearest(bars, to: $0) } ?? bars.last
         let em = store.expectedMove(for: symbol, reference: bars.first?.open)
         VStack(alignment: .leading, spacing: 4) {
@@ -74,17 +78,20 @@ struct SplitChartPane: View {
                 } label: {
                     Text(symbol).font(.caption.weight(.heavy)).foregroundStyle(Alena.cyan).frame(minHeight: 28)
                 }
-                .accessibilityIdentifier("alena.market.splitView.pick.\(symbol)")
+                .accessibilityIdentifier("alena.market.splitView.pick.\(slot)")
                 if let pct = MarketCopy.sessionPct(open: bars.first?.open, last: bars.last?.close) {
                     Text(pct).font(.caption2.monospacedDigit().weight(.bold))
                         .foregroundStyle((bars.last?.close ?? 0) >= (bars.first?.open ?? 0) ? Alena.green : Alena.red).lineLimit(1)
-                        .accessibilityIdentifier("alena.market.splitView.pct.\(symbol)")
+                        .accessibilityIdentifier("alena.market.splitView.pct.\(slot)")
                 }
                 Spacer(minLength: 2)
                 Text(bar.map { Fmt.price($0.close) } ?? "—").font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(Alena.text)
-                    .lineLimit(1).accessibilityIdentifier("alena.market.splitView.readout.\(symbol)")
+                    .lineLimit(1).accessibilityIdentifier("alena.market.splitView.readout.\(slot)")
             }
-            if let em { ExpectedMoveTag(move: em) }
+            ChartFeedStatus(series: series, error: error) {
+                Task { await store.loadMarketBars(symbol: symbol, range: .oneDay) }
+            }
+            if let em, !bars.isEmpty { ExpectedMoveTag(move: em) }
             #if canImport(Charts)
             if bars.count > 1 {
                 let lo = min(bars.map(\.low).min() ?? 0, em?.lower ?? .greatestFiniteMagnitude)
@@ -120,6 +127,11 @@ struct SplitChartPane: View {
                     }
                 }
                 .frame(height: height)
+            } else if let bar {
+                Text("One bar · " + Fmt.price(bar.close)).font(.caption).frame(minHeight: height)
+            } else if series != nil || error != nil {
+                Text(error == nil ? "No bars for this session" : "Chart unavailable")
+                    .font(.caption).frame(minHeight: height)
             } else {
                 ProgressView().tint(Alena.cyan).frame(maxWidth: .infinity, minHeight: height)
             }
@@ -130,8 +142,9 @@ struct SplitChartPane: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isActive ? Alena.cyan : Color.clear, lineWidth: 1.5))
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("alena.market.splitView.pane.\(symbol)")
-        .task(id: "\(symbol)|\(store.isDemo)") { _ = await store.loadMarketBars(symbol: symbol, range: .oneDay) }
+        .accessibilityLabel("Pane \(slot + 1), \(symbol)")
+        .accessibilityIdentifier("alena.market.splitView.pane.\(slot)")
+        .task(id: "\(symbol)|\(store.generation)|\(store.lastSuccessAt?.timeIntervalSince1970 ?? 0)") { _ = await store.loadMarketBars(symbol: symbol, range: .oneDay) }
     }
 }
 #endif

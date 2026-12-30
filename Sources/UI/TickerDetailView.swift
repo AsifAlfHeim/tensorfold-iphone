@@ -61,59 +61,57 @@ struct TickerDetailView: View {
     @EnvironmentObject private var layout: LayoutCoordinator
     let symbol: String
     @State private var loading = false
+    @State private var place = ScrollPlaceTracker()
 
     private var sym: String { symbol.uppercased() }
     private var detail: TickerDetailResponse? { store.tickerDetail(sym) }
-    /// Server snapshot first; fall back to the live market row so the header never invents numbers.
-    private var snap: TickerSnapshot? {
-        if let s = detail?.snapshot { return s }
-        guard let i = store.snapshot.indicators.first(where: { $0.symbol.uppercased() == sym }) else { return nil }
-        let prev = i.dayChange.map { i.price - $0 }
-        return TickerSnapshot(symbol: sym, price: i.price, prevClose: prev, dayChange: i.dayChange, dayChangePct: i.dayChangePct,
-                              dayHigh: i.dayHigh, dayLow: i.dayLow, volume: i.volume.map(Double.init), rvol: i.rvol, atr: i.atr,
-                              rsi14: i.rsi14, macd: i.macd?.line, macdSignal: i.macd?.signal, macdHist: i.macd?.histogram,
-                              trendStrength: i.trendStrength, vwap: i.vwap, ema9: i.ema9, ema20: i.ema20, orbHigh: i.orbHigh, orbLow: i.orbLow,
-                              updatedAt: i.asOf)
-    }
+    private var snap: TickerSnapshot? { store.quoteSnapshot(sym) }
     private var isCore: Bool { detail?.isCore ?? store.isCoreSymbol(sym) }
     private var inWatchlist: Bool { store.watchlist.contains(sym) || (detail?.inWatchlist ?? false) }
     private var positions: [PositionMonitor] {
-        let fromDetail = detail?.positions ?? []
-        return fromDetail.isEmpty ? store.snapshot.positions.filter { $0.symbol.uppercased() == sym } : fromDetail
+        guard !store.portfolioDenied else { return [] }
+        let rows = store.exposure.positions.filter { ($0.underlying ?? $0.symbol).uppercased() == sym }
+        if !rows.isEmpty || store.portfolio.isLive { return rows }
+        return detail?.positions ?? []
     }
-    private var wide: Bool { layout.posture == .landscape || layout.posture == .tabletop }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                header
-                if wide {
-                    HStack(alignment: .top, spacing: 14) {
-                        MarketChartView(symbol: sym, compact: layout.posture == .tabletop).frame(maxWidth: .infinity)
-                        statsCard.frame(maxWidth: 380)
+        GeometryReader { viewport in
+            let wide = layout.posture == .landscape || layout.posture == .tabletop
+            let pair = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+                            : AnyLayout(VStackLayout(spacing: 14))
+            let compact = layout.posture == .compact || layout.posture == .tabletop
+            ScrollView {
+                VStack(spacing: 14) {
+                    header.scrollPlace("detail-header")
+                    pair {
+                        MarketChartView(symbol: sym, compact: compact)
+                            .frame(maxWidth: .infinity).scrollPlace("detail-chart")
+                        statsCard.frame(maxWidth: wide ? 380 : .infinity).scrollPlace("detail-stats")
                     }
-                } else {
-                    MarketChartView(symbol: sym, compact: layout.posture == .compact)
-                    statsCard
-                }
-                ForEach(positions.filter { $0.side == .long }) { p in
-                    if let hm = p.houseMoney() {
-                        HouseMoneyCardView(symbol: p.symbol, base: hm)
-                    } else if p.scaledOut == true || p.initialCostRecovered == true {
-                        HouseMoneyCardView(symbol: p.symbol, runnerPosition: p)
+                    ForEach(positions.filter { $0.side == .long }) { p in
+                        if let hm = p.houseMoney() {
+                            HouseMoneyCardView(symbol: p.symbol, base: hm).scrollPlace("scale-\(p.id)")
+                        } else if p.scaledOut == true || p.initialCostRecovered == true {
+                            HouseMoneyCardView(symbol: p.symbol, runnerPosition: p).scrollPlace("runner-\(p.id)")
+                        }
+                    }
+                    HStack { OptionsChainLauncher(symbol: sym); Spacer(minLength: 0) }.scrollPlace("detail-chain")
+                    positionsSection.scrollPlace("detail-positions")
+                    pair {
+                        newsSection.scrollPlace("detail-news")
+                        shadowSection.scrollPlace("detail-shadow")
                     }
                 }
-                HStack { OptionsChainLauncher(symbol: sym); Spacer(minLength: 0) }
-                positionsSection
-                if wide {
-                    HStack(alignment: .top, spacing: 14) { newsSection; shadowSection }
-                } else {
-                    newsSection; shadowSection
-                }
+                .background(ScrollContainerProbe(tracker: place))
+                .padding(.horizontal, layout.posture == .compact ? 16 : 22).padding(.vertical, 12)
             }
-            .padding(.horizontal, layout.posture == .compact ? 16 : 22).padding(.vertical, 12)
+            .coordinateSpace(name: ScrollPlaceFrames.space)
+            .onPreferenceChange(ScrollPlaceFrames.self) { frames in
+                place.observe(frames: frames, size: viewport.size, posture: layout.posture)
+            }
+            .refreshable { await store.loadTickerDetail(symbol: sym) }
         }
-        .refreshable { await store.loadTickerDetail(symbol: sym) }
         .background(Alena.bg)
         .task(id: sym) { loading = true; await store.loadTickerDetail(symbol: sym); loading = false }
         .accessibilityIdentifier("ticker.detail.view")
@@ -141,9 +139,7 @@ struct TickerDetailView: View {
                 changePill
                 Spacer(minLength: 0)
             }
-            if let u = snap?.updatedAt {
-                Text("Updated \(u.shortClock)").font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
-            }
+            if snap?.price != nil { QuoteAgeLabel(time: snap?.updatedAt) }
         }
         .alenaCard()
         .accessibilityElement(children: .contain)
@@ -248,15 +244,23 @@ struct TickerDetailView: View {
     // MARK: Positions
 
     @ViewBuilder private var positionsSection: some View {
-        let options = OptionStrategyView.merge(positions: positions, open: store.portfolio.openPositions, underlying: sym)
-        let equities = positions.filter { !$0.isOption }
+        let rows = positions
+        let now = Date()
+        let options = rows.compactMap { $0.strategy(at: now) }
+        let equities = rows.filter { !$0.isOption }
         if !options.isEmpty || !equities.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "Open positions", trailing: "\(options.count + equities.count) active")
-                ForEach(equities) { PositionCard(position: $0) }
-                ForEach(options) { OptionStrategyCard(strategy: $0) }
-                ForEach(options) { o in GreeksMeterView(title: o.strategyName, underlying: o.underlying, legs: o.legs, dteDays: o.dte.map(Double.init)) }
-                if !options.isEmpty { OptionsPayoffView(positions: options) }
+                if let warning = store.exposure.warning {
+                    Text(warning).font(.caption).foregroundStyle(Alena.amber)
+                }
+                ForEach(equities) { PositionCard(position: $0).scrollPlace("share-\($0.id)") }
+                ForEach(options) { OptionStrategyCard(strategy: $0).scrollPlace("option-\($0.id)") }
+                ForEach(options.filter { $0.valuationError == nil }) { o in
+                    GreeksMeterView(title: o.strategyName, underlying: o.underlying, legs: o.legs)
+                        .scrollPlace("greeks-\(o.id)")
+                }
+                if !options.isEmpty { OptionsPayoffView(positions: options).scrollPlace("detail-payoff") }
             }
             .accessibilityIdentifier("ticker.detail.positions")
         }

@@ -1,15 +1,11 @@
+import { closeSecs, etClock, isTradingDay, OPEN_SECS } from "./marketCalendar";
+
 export type GateReason = "test_bypass" | "us_market_hours" | "outside_us_market_hours";
 
-const fmt = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-});
-
-/** True only Mon–Fri 09:25–15:30 America/New_York (inclusive, minute resolution). */
+/** Forward from five minutes before the open through the minute 30 minutes before close. */
 export function isUsMarketHours(now: Date = new Date()): boolean {
-  const p = Object.fromEntries(fmt.formatToParts(now).map((x) => [x.type, x.value]));
-  if (!["Mon", "Tue", "Wed", "Thu", "Fri"].includes(p.weekday)) return false;
-  const m = Number(p.hour) * 60 + Number(p.minute);
-  return m >= 9 * 60 + 25 && m <= 15 * 60 + 30;
+  const { date, secs } = etClock(now);
+  return isTradingDay(date) && secs >= OPEN_SECS - 5 * 60 && secs < closeSecs(date) - 29 * 60;
 }
 
 export function shouldForwardToGrok(eventType: string, now: Date = new Date()): { allowed: boolean; reason: GateReason } {

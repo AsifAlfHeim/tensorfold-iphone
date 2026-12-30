@@ -22,10 +22,14 @@ describe("isSnapshotStale", () => {
     expect(isSnapshotStale(new Date(OPEN_NOW.getTime() - 60_000).toISOString(), OPEN_NOW)).toBe(false);
     expect(isSnapshotStale(null, OPEN_NOW)).toBe(true);
   });
-  it("after-hours and weekends are never stale", () => {
-    expect(isSnapshotStale("2026-12-28T10:00:00Z", new Date("2026-12-28T22:00:00Z"))).toBe(false);
-    expect(isSnapshotStale("2026-12-20T10:00:00Z", new Date("2026-12-26T16:00:00Z"))).toBe(false);
-    expect(isSnapshotStale(null, new Date("2026-12-27T16:00:00Z"))).toBe(false);
+  it("after-hours and weekends: close-time quotes are fresh, mid-session or missing quotes are stale", () => {
+    // 3:55 PM ET on Mon Dec 28 checked at 5:00 PM ET -> fresh (within 15m of 4:00 PM close)
+    expect(isSnapshotStale("2026-12-28T20:55:00Z", new Date("2026-12-28T22:00:00Z"))).toBe(false);
+    // 10:15 AM ET on Mon Dec 28 checked at 5:00 PM ET -> stale (not the close)
+    expect(isSnapshotStale("2026-12-28T15:15:00Z", new Date("2026-12-28T22:00:00Z"))).toBe(true);
+    // Week-old or missing quote on weekend -> stale
+    expect(isSnapshotStale("2026-12-20T10:00:00Z", new Date("2026-12-26T16:00:00Z"))).toBe(true);
+    expect(isSnapshotStale(null, new Date("2026-12-27T16:00:00Z"))).toBe(true);
   });
 });
 

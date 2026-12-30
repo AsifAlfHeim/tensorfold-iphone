@@ -8,12 +8,26 @@ export const dispatchHealthJump = (t: HealthJumpTarget) =>
 
 export function SystemHealthDot() {
   const [data, setData] = useState<SystemHealthSummary | null>(null);
+  const [err, setErr] = useState(false);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
+  const load = () => fetch("/api/health-summary", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j: SystemHealthSummary | null) => {
+      if (j?.pillars) { setData(j); setErr(false); }
+      else setErr(true);
+    })
+    .catch(() => setErr(true));
   useEffect(() => {
     let live = true;
-    const poll = () => fetch("/api/health-summary", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
-      .then((j: SystemHealthSummary | null) => { if (live && j?.pillars) setData(j); }).catch(() => {});
+    const poll = () => fetch("/api/health-summary", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: SystemHealthSummary | null) => {
+        if (!live) return;
+        if (j?.pillars) { setData(j); setErr(false); }
+        else setErr(true);
+      })
+      .catch(() => { if (live) setErr(true); });
     void poll();
     const id = setInterval(() => { if (!document.hidden) void poll(); }, 30000);
     return () => { live = false; clearInterval(id); };
@@ -36,7 +50,7 @@ export function SystemHealthDot() {
       {open && (
         <div className="health-pop" role="dialog" aria-label="System health">
           <b>System health · {level.toUpperCase()}</b>
-          {!data ? <small className="dim">Loading…</small> : data.pillars.map((p) => (
+          {!data ? (err ? <div className="health-row"><small className="amber">Health check unavailable</small><button type="button" className="hdr-btn" onClick={() => void load()}>Retry</button></div> : <small className="dim">Loading…</small>) : data.pillars.map((p) => (
             <div className="health-row" key={p.name}>
               <span className={`health-dot ${p.level}`} aria-hidden="true" />
               <span><strong>{p.name}</strong><small>{p.detail}</small></span>

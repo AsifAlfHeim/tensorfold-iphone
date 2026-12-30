@@ -23,7 +23,7 @@ private enum LA {
 struct AlenaTradeLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AlenaTradeActivityAttributes.self) { context in
-            LockScreenBanner(state: context.state)
+            LockScreenBanner(state: context.state, stale: context.isStale)
                 .activityBackgroundTint(Color.black)
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -32,30 +32,25 @@ struct AlenaTradeLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.symbol).font(.headline.weight(.bold))
-                        Text("Unrealized").font(.caption2).foregroundStyle(LA.muted)
+                        Text(context.isStale ? "Stale" : "Unrealized").font(.caption2).foregroundStyle(LA.muted)
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(LA.money(s.unrealizedPnL)).font(.headline.monospacedDigit()).foregroundStyle(LA.pnlColor(s.unrealizedPnL))
-                        Text(LA.pct(s.pnlPct)).font(.caption2.monospacedDigit()).foregroundStyle(LA.pnlColor(s.pnlPct))
+                        Text(context.isStale ? "—" : LA.money(s.unrealizedPnL)).font(.headline.monospacedDigit()).foregroundStyle(LA.pnlColor(s.unrealizedPnL))
+                        Text(context.isStale ? "Stale" : LA.pct(s.pnlPct)).font(.caption2.monospacedDigit()).foregroundStyle(LA.pnlColor(s.pnlPct))
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    HStack {
-                        Image(systemName: "flag.checkered").foregroundStyle(LA.amber)
-                        Text("Flat by \(s.closeoutLabel)").font(.caption)
-                        Spacer()
-                        Text(timerInterval: Date()...max(Date(), s.closeoutTargetDate), countsDown: true)
-                            .font(.caption.monospacedDigit()).foregroundStyle(LA.amber).multilineTextAlignment(.trailing)
-                    }
+                    ActivityTiming(state: s, stale: context.isStale)
                 }
             } compactLeading: {
                 Text(s.symbol).font(.caption2.weight(.bold))
             } compactTrailing: {
-                Text(LA.money(s.unrealizedPnL)).font(.caption2.monospacedDigit()).foregroundStyle(LA.pnlColor(s.unrealizedPnL))
+                Text(context.isStale ? "—" : LA.money(s.unrealizedPnL)).font(.caption2.monospacedDigit()).foregroundStyle(LA.pnlColor(s.unrealizedPnL))
             } minimal: {
-                Image(systemName: s.unrealizedPnL >= 0 ? "arrow.up.right" : "arrow.down.right").foregroundStyle(LA.pnlColor(s.unrealizedPnL))
+                if context.isStale { Image(systemName: "clock") }
+                else { Image(systemName: s.unrealizedPnL >= 0 ? "arrow.up.right" : "arrow.down.right").foregroundStyle(LA.pnlColor(s.unrealizedPnL)) }
             }
         }
     }
@@ -63,22 +58,40 @@ struct AlenaTradeLiveActivity: Widget {
 
 private struct LockScreenBanner: View {
     let state: AlenaTradeActivityAttributes.ContentState
+    let stale: Bool
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Alena · \(state.symbol)").font(.headline).foregroundStyle(.white)
                 HStack(spacing: 6) {
-                    Text(LA.money(state.unrealizedPnL)).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(LA.pnlColor(state.unrealizedPnL))
-                    Text(LA.pct(state.pnlPct)).font(.subheadline.monospacedDigit()).foregroundStyle(LA.pnlColor(state.pnlPct))
+                    Text(stale ? "Stale" : LA.money(state.unrealizedPnL)).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(LA.pnlColor(state.unrealizedPnL))
+                    Text(stale ? "—" : LA.pct(state.pnlPct)).font(.subheadline.monospacedDigit()).foregroundStyle(LA.pnlColor(state.pnlPct))
                 }
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 4) {
-                Text("Flat by \(state.closeoutLabel)").font(.caption).foregroundStyle(LA.muted)
-                Text(timerInterval: Date()...max(Date(), state.closeoutTargetDate), countsDown: true)
-                    .font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(LA.amber).multilineTextAlignment(.trailing)
-            }
+            ActivityTiming(state: state, stale: stale)
         }
         .padding(16)
+    }
+}
+
+private struct ActivityTiming: View {
+    let state: AlenaTradeActivityAttributes.ContentState
+    let stale: Bool
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text("As of \(state.updatedAt, style: .time)").font(.caption2).foregroundStyle(LA.muted)
+            if let deadline = state.closeoutTargetDate, !stale {
+                let now = Date()
+                Text("Flat by \(state.closeoutLabel)").font(.caption)
+                if deadline > now {
+                    Text(timerInterval: now...deadline, countsDown: true)
+                        .font(.caption.monospacedDigit()).foregroundStyle(LA.amber).multilineTextAlignment(.trailing)
+                } else {
+                    Text("Past cutoff").font(.caption).foregroundStyle(LA.amber)
+                }
+            }
+        }
     }
 }

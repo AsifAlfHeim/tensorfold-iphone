@@ -1,6 +1,8 @@
 import { sql } from "./db";
 import { annotatePoints, cashflowPerformance, loadCashflows, type Cashflow } from "./cashflows";
 import { etInstant, latestSession } from "./marketCalendar";
+import { scopeAccountToTradingDay } from "./portfolio";
+import { toAccount } from "./portfolioData";
 
 export const HISTORY_RANGES = ["1d", "1w", "1m", "all"] as const;
 export type HistoryRange = (typeof HISTORY_RANGES)[number];
@@ -40,37 +42,60 @@ export async function appendHistory(a: Row) {
       ${dayPnl}, ${a.total_pnl ?? 0})`;
 }
 
-/** Loads the curve. Empty history + a live account row => seeds exactly ONE real point (no fabricated gains). */
-export async function loadHistory(range: HistoryRange) {
+const MAX_CHART_POINTS = 5000;
+
+/** Evenly downsamples a sorted series to at most `max` points while always preserving first and last points. */
+export function downsamplePoints<T>(points: T[], max = MAX_CHART_POINTS): T[] {
+  if (points.length <= max || max < 2) return points;
+  const out: T[] = [points[0]];
+  const step = (points.length - 1) / (max - 1);
+  for (let i = 1; i < max - 1; i++) out.push(points[Math.round(i * step)]);
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+/** Loads the curve strictly read-only (never inserts on GET), partitioned by active account_mask, with full-window endpoints. */
+export async function loadHistory(range: HistoryRange, now = new Date()) {
   const db = sql();
   const days = DAYS[range];
   // "1D" is the latest trading session, not the last 24 hours, so weekends still show Friday.
-  const since = days === null ? null : new Date(range === "1d" ? etInstant(latestSession(new Date()), 0) : Date.now() - days * 86400_000).toISOString();
+  const since = days === null ? null : new Date(range === "1d" ? etInstant(latestSession(now), 0) : now.getTime() - days * 86400_000).toISOString();
   const query = () => (since === null
-    ? db`SELECT * FROM portfolio_history ORDER BY recorded_at ASC, id ASC LIMIT 5000`
-    : db`SELECT * FROM portfolio_history WHERE recorded_at >= ${since} ORDER BY recorded_at ASC, id ASC LIMIT 5000`);
+    ? db`SELECT * FROM portfolio_history ORDER BY recorded_at ASC, id ASC`
+    : db`SELECT * FROM portfolio_history WHERE recorded_at >= ${since} ORDER BY recorded_at ASC, id ASC`);
   let rows2 = (((await query()) ?? []) as Row[]).filter((x) => x && x.total_equity !== undefined);
+  // Partition by the active account_mask (latest snapshot or latest history row) so different accounts never combine into one return.
+  const activeMask = rows2.length ? (String(rows2[rows2.length - 1].account_mask ?? "") || null) : null;
+  if (activeMask) rows2 = rows2.filter((r) => !r.account_mask || String(r.account_mask) === activeMask);
+  let staleFallback = false;
   if (!rows2.length) {
-    const any = ((await db`SELECT id FROM portfolio_history LIMIT 1`) ?? []) as Row[];
-    const empty = !any.filter((x) => x && x.id !== undefined).length;
     const live = ((await db`SELECT * FROM portfolio_snapshots ORDER BY updated_at DESC, id DESC LIMIT 1`) ?? []) as Row[];
-    const acct = live.find((x) => x && x.total_equity !== undefined);
-    if (acct) {
-      if (empty) await appendHistory({ ...acct, updated_at: null, total_pnl: 0 });
-      // Within a short range with stale history, show the latest real equity as a flat point.
-      rows2 = [{ id: null, recorded_at: new Date().toISOString(), account_mask: acct.account_mask, total_equity: acct.total_equity,
-        cash: acct.cash, buying_power: acct.buying_power, day_pnl: f(acct.day_realized_pnl) + f(acct.day_unrealized_pnl), total_pnl: 0 }];
+    const rawAcct = live.find((x) => x && x.total_equity !== undefined);
+    if (rawAcct) {
+      const scoped = scopeAccountToTradingDay(toAccount(rawAcct), now);
+      const sourceAt = rawAcct.updated_at ? new Date(rawAcct.updated_at).toISOString() : null;
+      staleFallback = Boolean(since && (!sourceAt || Date.parse(sourceAt) < Date.parse(since)));
+      rows2 = [{ id: null, recorded_at: sourceAt, account_mask: scoped.account_mask, total_equity: scoped.total_equity,
+        cash: scoped.cash, buying_power: scoped.buying_power, day_pnl: r2(f(scoped.day_realized_pnl) + f(scoped.day_unrealized_pnl)), total_pnl: 0 }];
     }
   }
-  if (range === "1d" && since !== null && rows2.length) {
-    const prior = ((await db`SELECT * FROM portfolio_history WHERE recorded_at < ${since} ORDER BY recorded_at DESC, id DESC LIMIT 1`) ?? []) as Row[];
-    const base = prior.find((x) => x && x.total_equity !== undefined && x.id !== rows2[0].id);
+  const mask = rows2.length ? String(rows2[rows2.length - 1].account_mask ?? "") || null : null;
+  if (range === "1d" && since !== null && rows2.length && !staleFallback) {
+    const prior = (mask
+      ? await db`SELECT * FROM portfolio_history WHERE recorded_at < ${since} AND account_mask = ${mask} ORDER BY recorded_at DESC, id DESC LIMIT 1`
+      : await db`SELECT * FROM portfolio_history WHERE recorded_at < ${since} ORDER BY recorded_at DESC, id DESC LIMIT 1`) as Row[];
+    const base = (prior ?? []).find((x) => x && x.total_equity !== undefined && x.id !== rows2[0].id);
     if (base) rows2 = [base, ...rows2];
   }
-  const rows = rows2;
-  const mask = rows.length ? String(rows[rows.length - 1].account_mask ?? "") || null : null;
-  const base = summarize(range, rows.map(toPoint), mask);
-  return withCashflows(base, await loadCashflows().catch(() => [] as Cashflow[]));
+  const fullPoints = rows2.map(toPoint);
+  const base = summarize(range, fullPoints, mask);
+  let flows: Cashflow[] | null = null;
+  try { flows = await loadCashflows(); } catch { flows = null; }
+  if (flows === null) {
+    return { ...base, points: downsamplePoints(base.points), cashflows: [], cashflows_available: false, cashflow_summary: null, ...(staleFallback ? { stale_fallback: true } : {}) };
+  }
+  const enriched = withCashflows(base, flows);
+  return { ...enriched, points: downsamplePoints(enriched.points), cashflows_available: true, ...(staleFallback ? { stale_fallback: true } : {}) };
 }
 
 /** Round 9 additive enrichment: preserves every existing field. */

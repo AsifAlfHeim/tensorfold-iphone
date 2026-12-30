@@ -461,6 +461,49 @@ final class AlenaUITests: XCTestCase {
         XCTAssertTrue(element(id: "alena.tab.portfolio", label: "Portfolio").waitForExistence(timeout: 5))
     }
 
+    func testTickerSheetKeepsChartRangeAcrossRotation() throws {
+        openTab("alena.tab.market", "Market")
+        scrollIntoView("alena.market.detail.SPY").tap()
+        let sheet = find("ticker.detail.view")
+        XCTAssertTrue(sheet.exists)
+        let range = sheet.descendants(matching: .any)["alena.market.range.1m"]
+        XCTAssertTrue(range.waitForExistence(timeout: 5))
+        range.tap()
+        XCTAssertTrue(range.isSelected)
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertTrue(sheet.exists)
+            XCTAssertTrue(range.isSelected)
+        }
+    }
+
+    func testChartRangeAndOffsetAcrossRotation() throws {
+        openTab("alena.tab.market", "Market")
+        let range = scrollIntoView("alena.market.range.1m")
+        XCTAssertTrue(range.isHittable)
+        range.tap()
+        XCTAssertTrue(range.isSelected)
+        let chart = find("alena.market.chart")
+        let viewport = find("alena.scroll.market")
+        Thread.sleep(forTimeInterval: 0.8)
+        // Move the top edge just inside this chart, off the section boundary.
+        let dy = chart.frame.minY - viewport.frame.minY + 32
+        let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.015, dy: dy >= 0 ? 0.85 : 0.15))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -dy)),
+                    withVelocity: .slow, thenHoldForDuration: 0.4)
+        Thread.sleep(forTimeInterval: 0.5)
+        let before = chart.frame.minY - viewport.frame.minY
+        XCTAssertLessThan(before, -2)
+        XCTAssertGreaterThan(before, -chart.frame.height)
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertTrue(range.isSelected)
+            XCTAssertEqual(chart.frame.minY - viewport.frame.minY, before, accuracy: 4)
+        }
+    }
+
     func testDuoPosturesAndPlacePreservation() throws {
         let duo = isDuo
         let place = Self.tabs[3] // Shadow: not the default tab, so a reset would be visible
@@ -862,6 +905,55 @@ final class AlenaUITests: XCTestCase {
         assertAlive()
     }
 
+    /// The header and a card must take the new colours while the tab, chart range and scroll offset stay put.
+    func testThemeChangeRecoloursHeaderAndCardInPlace() throws {
+        chooseTheme("oled")   // the theme persists between launches
+        addTeardownBlock { @MainActor [self] in chooseTheme("oled") }
+        openTab("alena.tab.market", "Market")
+        let range = scrollIntoView("alena.market.range.1m")
+        XCTAssertTrue(range.isHittable)
+        range.tap()
+        let title = find("alena.header.title"), chart = find("alena.market.chart")
+        Thread.sleep(forTimeInterval: 0.8)
+        let place = chart.frame
+        let window = app.windows.firstMatch.frame
+        // Both points are plain background: the header's left margin, and the card's padding beside its top visible row.
+        let header = CGPoint(x: window.minX + 3, y: title.frame.midY)
+        let card = CGPoint(x: place.minX + 5, y: max(place.minY + 40, title.frame.maxY + 60))
+        let before = try (pixel(at: header), pixel(at: card))
+
+        chooseTheme("slate")
+        Thread.sleep(forTimeInterval: 0.8)
+        let after = try (pixel(at: header), pixel(at: card))
+        XCTAssertNotEqual(after.0, before.0, "Header kept the old colours")
+        XCTAssertNotEqual(after.1, before.1, "Card kept the old colours")
+        XCTAssertTrue(range.isSelected, "Chart range was reset")
+        XCTAssertEqual(chart.frame.minY, place.minY, accuracy: 4, "Scroll position moved")
+        snapshot("theme-in-place")
+    }
+
+    private func chooseTheme(_ theme: String) {
+        let gear = find("alena.button.settings", timeout: 5)
+        XCTAssertTrue(gear.exists, "Settings gear missing")
+        gear.tap()
+        let choice = scrollTo("alena.settings.theme.\(theme)", maxSwipes: 6)
+        XCTAssertTrue(choice.exists, "Theme \(theme) missing")
+        choice.tap()
+        find("alena.settings.done", timeout: 3).tap()
+        assertAlive()
+    }
+
+    /// RGBA of one point on screen.
+    private func pixel(at point: CGPoint) throws -> [UInt8] {
+        let shot = XCUIScreen.main.screenshot().image
+        let image = try XCTUnwrap(shot.cgImage?.cropping(to: CGRect(x: point.x * shot.scale, y: point.y * shot.scale, width: 1, height: 1)))
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return rgba
+    }
+
     // MARK: Round 7
 
     private func assertInsideWindow(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -1056,7 +1148,7 @@ final class AlenaUITests: XCTestCase {
         if twoUp.exists { twoUp.tap() } else { toggle.tap() }
         let split = scrollTo("alena.market.splitView")
         XCTAssertTrue(split.exists, "Split view grid missing")
-        XCTAssertTrue(find("alena.market.splitView.pane.SPY", timeout: 5).exists, "SPY pane missing")
+        XCTAssertTrue(find("alena.market.splitView.pane.0", timeout: 5).exists, "SPY pane missing")
         XCTAssertTrue(find("alena.chart.expectedMove", timeout: 8).exists, "Expected move 1σ tag missing on SPY/QQQ")
         snapshot("round9-split-expected-move")
         assertInsideWindow(split, "Split view")
@@ -1181,31 +1273,48 @@ final class AlenaUITests: XCTestCase {
             // Select Lanes and verify it survives compact -> portrait -> landscape -> tabletop
             let lanesPill = find("alena.fm.section.lanes", timeout: 3)
             if !lanesPill.exists { strip.swipeRight() }
-            if lanesPill.waitForExistence(timeout: 3) && lanesPill.isHittable { lanesPill.tap() }
+            XCTAssertTrue(lanesPill.waitForExistence(timeout: 3))
+            if !lanesPill.isHittable { strip.swipeRight() }
+            XCTAssertTrue(lanesPill.isHittable)
+            lanesPill.tap()
+            XCTAssertTrue(lanesPill.isSelected)
+            let field = scrollIntoView("alena.fm.lanes.search")
+            XCTAssertTrue(field.isHittable)
+            field.tap()
+            field.typeText("ios")
+            func assertLanePlace() {
+                XCTAssertTrue(lanesPill.isSelected)
+                XCTAssertEqual(find("alena.fm.lanes.search").value as? String, "ios")
+            }
+            assertLanePlace()
 
             // 1. Compact (closed portrait, hinge 0)
             XCUIDevice.shared.hinge?.angle = 0
             XCUIDevice.shared.orientation = .portrait
             Thread.sleep(forTimeInterval: 1.0)
             assertAlive()
+            assertLanePlace()
 
             // 2. Unfolded portrait (hinge pi, landscapeLeft)
             XCUIDevice.shared.hinge?.angle = Double.pi
             XCUIDevice.shared.orientation = .landscapeLeft
             Thread.sleep(forTimeInterval: 1.0)
             assertAlive()
+            assertLanePlace()
 
             // 3. Unfolded landscape (hinge pi, portrait)
             XCUIDevice.shared.hinge?.angle = Double.pi
             XCUIDevice.shared.orientation = .portrait
             Thread.sleep(forTimeInterval: 1.0)
             assertAlive()
+            assertLanePlace()
 
             // 4. Tabletop (hinge pi/2, portrait)
             XCUIDevice.shared.hinge?.angle = Double.pi / 2
             XCUIDevice.shared.orientation = .portrait
             Thread.sleep(forTimeInterval: 1.0)
             assertAlive()
+            assertLanePlace()
             XCTAssertTrue(find("alena.fm.sectionStrip", timeout: 4).exists, "Fleet Manager section strip lost after 4-posture sweep")
         }
     }

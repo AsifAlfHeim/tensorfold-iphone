@@ -48,15 +48,3 @@ struct PreFlightBadgeView: View {
         s == .pass ? "checkmark.circle.fill" : s == .warn ? "exclamationmark.triangle.fill" : "xmark.octagon.fill"
     }
 }
-
-extension PreFlightReport {
-    /// Builds the report for an open position from the live hub (risk limits + buying power) and the ET clock.
-    static func forPosition(_ p: PositionMonitor, hub: PortfolioHub, now: Date = Date()) -> PreFlightReport {
-        let equity = hub.account?.totalEquity ?? 0
-        let bp = hub.account?.buyingPower ?? 0
-        let risk = abs(p.entry - p.stop) * p.quantity * (p.isOption ? 100 : 1)
-        return PreFlightEngine.evaluate(PreFlightInput(riskUsd: risk, accountEquity: equity, dayPnlUsd: -(hub.risk?.dailyDrawdownUSD ?? 0),
-                                                       now: now, spreadPct: nil, dayTradesUsed: hub.risk?.dailyTradesCount ?? 0,
-                                                       buyingPower: bp, costUsd: 0, dteDays: p.dte.map(Double.init) ?? (p.isOption ? 0 : nil)))
-    }
-}

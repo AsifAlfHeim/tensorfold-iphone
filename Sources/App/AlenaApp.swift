@@ -168,7 +168,7 @@ struct AlenaApp: App {
         } else {
             _store = StateObject(wrappedValue: MissionControlStore())
             _layout = StateObject(wrappedValue: LayoutCoordinator(defaults: .standard))
-            _fleetManager = StateObject(wrappedValue: FleetManagerViewModel(snapshot: DemoFleetManager.snapshot()))
+            _fleetManager = StateObject(wrappedValue: FleetManagerViewModel())
         }
     }
     @Environment(\.scenePhase) private var scenePhase

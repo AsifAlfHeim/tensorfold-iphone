@@ -27,11 +27,11 @@ struct RiskPreservationLadderView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(s.rules, id: \.self) { r in
+                ForEach(s.rules(cutoff: ExchangeSession.currentOrNext(at: Date()).cutoff), id: \.self) { r in
                     HStack(spacing: 4) {
                         Label(r, systemImage: "checkmark.shield").font(.caption).foregroundStyle(Alena.textMuted)
                             .fixedSize(horizontal: false, vertical: true)
-                        if r.contains(AlenaFormatting.closeoutTimeText) { InfoPopoverButton(topicID: "closeout") }
+                        if r.hasPrefix("0DTE") { InfoPopoverButton(topicID: "closeout") }
                     }
                 }
             }
@@ -49,7 +49,7 @@ struct RiskPreservationLadderView: View {
         return VStack(alignment: .leading, spacing: 10) {
             Text("Daily guardrails").font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Alena.textDim).accessibilityIdentifier("alena.portfolio.ladder.losscap")
             HStack {
-                Text("Daily equity-loss limit \(Int(PreservationLadderState.dailyLossCapPct))%").font(.subheadline).foregroundStyle(Alena.textMuted)
+                Text("Daily equity-loss limit").font(.subheadline).foregroundStyle(Alena.textMuted)
                 InfoPopoverButton(topicID: "daily_loss_cap")
                 Spacer(minLength: 6)
                 Text("\(PortfolioView.usd(s.dailyLossUsedUSD)) / \(PortfolioView.usd(s.dailyLossCapUSD))")

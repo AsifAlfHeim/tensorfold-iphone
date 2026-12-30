@@ -55,7 +55,8 @@ export function makeSession(nowS = Math.floor(Date.now() / 1000)): string {
 export function verifySession(token: string | undefined, nowS = Math.floor(Date.now() / 1000)): boolean {
   if (!token || !sessionSecret()) return false;
   const [exp, sig] = token.split(".");
-  if (!exp || !sig || Number(exp) < nowS) return false;
+  const expNum = Number(exp);
+  if (!exp || !sig || !Number.isFinite(expNum) || expNum < nowS) return false;
   return safeEqual(sig, hmacHex(sessionSecret(), `session:${exp}`));
 }
 

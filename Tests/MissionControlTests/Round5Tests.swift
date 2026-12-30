@@ -12,7 +12,9 @@ final class Round5GreeksTests: XCTestCase {
         XCTAssertGreaterThan(g.delta, 45); XCTAssertLessThan(g.delta, 60)       // ~0.5 * 100
         XCTAssertGreaterThan(g.gamma, 0); XCTAssertGreaterThan(g.vega, 0)
         XCTAssertLessThan(g.thetaPerDay, 0)
-        XCTAssertEqual(g.thetaPerHour, ((g.thetaPerDay / 6.5) * 100).rounded() / 100, accuracy: 0.011)
+        let later = BlackScholes.call(spot: 600, strike: 600, years: (7 - 1.0 / 24) / 365, vol: 0.2)
+        let current = BlackScholes.call(spot: 600, strike: 600, years: 7.0 / 365, vol: 0.2)
+        XCTAssertEqual(g.thetaPerHour, (later - current) * 100, accuracy: 0.01)
         XCTAssertEqual(g.thetaDirection, .against)
         XCTAssertEqual(g.dteDays, 7); XCTAssertEqual(g.ivUsed, 0.2, accuracy: 1e-9)
     }
@@ -124,6 +126,24 @@ final class Round5LiveActivityTests: XCTestCase {
         XCTAssertEqual(LiveActivityPlan.decide(enabled: true, position: nil), .endAll)
         guard case let .startOrUpdate(sym, pnl, _) = LiveActivityPlan.decide(enabled: true, position: p) else { return XCTFail() }
         XCTAssertEqual(sym, "SPY"); XCTAssertEqual(pnl, 20, accuracy: 1e-9)
+    }
+
+    func testActivityFollowsDisplayedMarkAndOnlyExpiringOptionsGetDeadline() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-27T17:00:00Z"))
+        var p = PositionMonitor(id: "p", symbol: "SPY", side: .long, quantity: 1, entry: 100, last: 110, target: nil, stop: nil)
+        XCTAssertNil(LiveActivityUpdate(enabled: true, position: p, now: now))
+        p.markAt = now
+        let first = try XCTUnwrap(LiveActivityUpdate(enabled: true, position: p, now: now))
+        XCTAssertNil(first.deadline)
+        p.last = 90
+        XCTAssertNotEqual(first, LiveActivityUpdate(enabled: true, position: p, now: now))
+        p.lastIsLive = false
+        XCTAssertEqual(LiveActivityPlan.decide(enabled: true, position: p), .endAll)
+        p.livePnL = 10
+        p.legs = [OptionLeg(strike: 600, expiry: "2026-11-27", optionType: "call", side: "buy", qty: 1)]
+        let expiring = try XCTUnwrap(LiveActivityUpdate(enabled: true, position: p, now: now))
+        XCTAssertEqual(expiring.deadline, now.addingTimeInterval(1200))
+        XCTAssertNil(LiveActivityUpdate(enabled: true, position: p, now: now.addingTimeInterval(900)))
     }
 
     func testCloseoutTarget320ET() {

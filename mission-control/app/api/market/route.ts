@@ -13,6 +13,7 @@ import { parseKeyLevels, parseMacd } from "@/lib/marketFields";
 
 export const dynamic = "force-dynamic";
 
+const QUOTE_KEYS = ["quote_as_of", "as_of", "quote_time", "timestamp"];
 const OPTIONAL_NUMS = ["vwap", "orb_high", "orb_low", "ema9", "ema20", "rvol", "atr",
   "day_change", "day_change_pct", "day_high", "day_low", "volume", "rsi_14", "trend_strength"];
 
@@ -30,6 +31,8 @@ export async function POST(req: Request) {
   // Validate the whole batch before writing so one bad row cannot leave a partial upsert behind.
   for (const s of items) {
     if (!isObj(s)) return bad("snapshot must be an object");
+    const time = first(s, QUOTE_KEYS);
+    if (time != null && (!ts(time) || Date.parse(String(time)) > Date.now() + 60_000)) return bad("invalid quote timestamp");
     if (!str(s.symbol) || num(s.price) === null) return bad("symbol and price required");
     for (const k of OPTIONAL_NUMS)
       if (s[k] !== undefined && s[k] !== null && s[k] !== "" && num(s[k]) === null) return bad(`${k} must be a number`);
@@ -47,10 +50,10 @@ export async function POST(req: Request) {
     const vol = num(s.volume);
     const macd = parseMacd(s.macd);
     const levels = parseKeyLevels(s.key_levels);
-    const quoteAt = ts(first(s, ["as_of", "quote_as_of", "quote_time", "timestamp"]));
+    const quoteAt = ts(first(s, QUOTE_KEYS));
     const session = latestSession(quoteAt ? new Date(quoteAt) : new Date());
     // A field omitted within the same session keeps its last value; a new session never inherits yesterday's indicators.
-    await db`
+    const written = await db`
       INSERT INTO market_snapshots (symbol, price, vwap, orb_high, orb_low, ema9, ema20, rvol, atr, regime,
         day_change, day_change_pct, day_high, day_low, volume, rsi_14, macd, trend_strength, key_levels, updated_at, quote_as_of, session_date)
       VALUES (${symbol}, ${price}, ${num(s.vwap)}, ${num(s.orb_high)}, ${num(s.orb_low)}, ${num(s.ema9)},
@@ -77,8 +80,13 @@ export async function POST(req: Request) {
         macd = COALESCE(EXCLUDED.macd, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.macd END),
         trend_strength = COALESCE(EXCLUDED.trend_strength, CASE WHEN market_snapshots.session_date = EXCLUDED.session_date THEN market_snapshots.trend_strength END),
         key_levels = COALESCE(EXCLUDED.key_levels, market_snapshots.key_levels),
-        quote_as_of = EXCLUDED.quote_as_of, session_date = EXCLUDED.session_date, updated_at = now()`;
-    n++;
+        quote_as_of = EXCLUDED.quote_as_of, session_date = EXCLUDED.session_date, updated_at = now()
+      WHERE market_snapshots.quote_as_of IS NULL
+        OR EXCLUDED.quote_as_of >= market_snapshots.quote_as_of
+        OR (EXCLUDED.quote_as_of IS NULL AND EXCLUDED.session_date > market_snapshots.session_date)
+        OR market_snapshots.quote_as_of > now() + interval '1 minute'
+      RETURNING symbol`;
+    n += Array.isArray(written) ? written.length : written.rows.length;
   }
   if (hasBars) {
     await ensureMarketBarsSchema();

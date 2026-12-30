@@ -25,6 +25,7 @@ struct GreeksMeterView: View {
                 InfoPopoverButton(topicID: "greeks")
             }
             if let g = snapshot {
+                QuoteAgeLabel(time: store.markTime(underlying))
                 thetaMeter(g)
                 // Round 10: clean 2x2 grid with explicit units (no cramped 4-across columns).
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
@@ -36,7 +37,7 @@ struct GreeksMeterView: View {
                 Text("IV \(String(format: "%.1f%%", g.ivUsed * 100)) · \(String(format: "%.1f", g.dteDays)) DTE · per position (x100)")
                     .font(.caption2.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
             } else {
-                Text("Waiting for a live \(underlying) price to compute Greeks.").font(.footnote).foregroundStyle(Alena.textDim)
+                Text("Greeks require a valid \(underlying) price and unexpired contracts.").font(.footnote).foregroundStyle(Alena.textDim)
             }
         }
         .modifier(OptionalCard(on: !embedded))

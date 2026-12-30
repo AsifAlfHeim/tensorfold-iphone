@@ -921,7 +921,7 @@ public final class FleetManagerViewModel: ObservableObject {
     public typealias ClientFactory = @Sendable (_ baseURL: String, _ token: String) throws -> FleetManagerService
 
     @Published public var snapshot: FleetManagerSnapshot
-    @Published public var selectedSection: FleetSection = .overview
+    @Published public var selectedSection: FleetSection = .aiFleet
     @Published public var selectedLaneID: String?
     @Published public var showDeskMode = false
     @Published public private(set) var isLoading = false
@@ -955,6 +955,15 @@ public final class FleetManagerViewModel: ObservableObject {
 
     // MARK: Refresh
 
+    public func invalidateIdentity() {
+        refreshID += 1
+        service = nil
+        isLoading = false
+        statusMessage = nil
+        resetData()
+        mode = .none
+    }
+
     public func refresh(baseURL: String, token: String, isDemo: Bool) async {
         refreshID += 1
         let id = refreshID
@@ -963,7 +972,11 @@ public final class FleetManagerViewModel: ObservableObject {
         let next = Mode.live(baseURL: baseURL, token: token)
         if mode != next {
             // Demo rows (or another server's) must never pass for live data.
-            if mode != .none { resetData() }
+            let pending = mode == .none ? snapshot.reviews.filter { unsavedReviewIDs.contains($0.id) } : []
+            resetData(clearSelection: mode != .none)
+            snapshot.reviews = pending
+            unsavedReviewIDs = Set(pending.map(\.id))
+            statusMessage = nil
             mode = next; service = nil
         }
         do {
@@ -976,6 +989,10 @@ public final class FleetManagerViewModel: ObservableObject {
             var fresh = try await s.status()
             let stored = await reviews
             guard id == refreshID, change == changeID else { return }
+            guard fresh.hasUniqueGraphIDs else {
+                statusMessage = "Fleet update rejected. Duplicate lane or topology identifiers."
+                return
+            }
             // Reviews are secondary: if they fail to load, the last known list stays.
             fresh.reviews = mergeReviews(stored)
             snapshot = fresh
@@ -995,6 +1012,10 @@ public final class FleetManagerViewModel: ObservableObject {
             async let feed = s.laneFeed()
             let (l, f) = try await (lanes, feed)
             guard id == refreshID, change == changeID else { return }
+            guard Set(l.map(\.id)).count == l.count else {
+                statusMessage = "Lane update rejected. Duplicate lane identifiers."
+                return
+            }
             snapshot.lanes = l; snapshot.laneFeed = f
         } catch { if id == refreshID { report(error) } }
     }
@@ -1019,7 +1040,17 @@ public final class FleetManagerViewModel: ObservableObject {
         mode = .demo; service = nil; snapshot = fresh; statusMessage = nil
     }
 
-    private func resetData() { snapshot = .empty; unsavedReviewIDs = []; changeID += 1 }
+    private func resetData(clearSelection: Bool = true) {
+        snapshot = .empty
+        if clearSelection {
+            selectedLaneID = nil
+            selectedReviewID = nil
+            showDeskMode = false
+            laneFilter = FleetLaneFilter()
+        }
+        unsavedReviewIDs = []
+        changeID += 1
+    }
 
     private func mergeReviews(_ stored: [FleetReviewSession]?) -> [FleetReviewSession] {
         guard let stored else { return snapshot.reviews }
@@ -1183,5 +1214,11 @@ public final class FleetManagerViewModel: ObservableObject {
     }
     private static func describe(_ error: Error) -> String {
         (error as? LocalizedError)?.errorDescription ?? (error as NSError).localizedDescription
+    }
+}
+
+extension FleetManagerSnapshot {
+    public var hasUniqueGraphIDs: Bool {
+        Set(lanes.map(\.id)).count == lanes.count && Set(topology.nodes.map(\.id)).count == topology.nodes.count
     }
 }

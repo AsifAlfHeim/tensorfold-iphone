@@ -23,9 +23,9 @@ public struct PreservationLadderState: Sendable, Equatable {
         }
         public var rule: String {
             switch self {
-            case .growth: return "Under $1,000: growth phase; 25% daily equity loss cap."
-            case .tenPercent: return "$1,000-$4,999.99: $1K milestone reached; 25% daily equity loss cap."
-            case .preservation: return "$5,000+: preservation milestone; 25% daily equity loss cap."
+            case .growth: return "Under $1,000: growth phase."
+            case .tenPercent: return "$1,000-$4,999.99: $1K milestone reached."
+            case .preservation: return "$5,000+: preservation milestone."
             }
         }
     }
@@ -35,6 +35,7 @@ public struct PreservationLadderState: Sendable, Equatable {
     public var maxRiskPct: Double
     public var maxRiskUSD: Double
     public var dailyLossCapUSD: Double
+    public var effectiveLimitPct: Double = Self.dailyLossCapPct
     public var dailyLossUsedUSD: Double
     /// 0...1
     public var dailyLossUsedFraction: Double
@@ -55,11 +56,13 @@ public struct PreservationLadderState: Sendable, Equatable {
     public var tradesRemaining: Int { max(0, dailyTradesLimit - dailyTradesCount) }
     public var tradesExhausted: Bool { !noDailyTradeCap && dailyTradesCount >= dailyTradesLimit }
     public var lossCapRemainingUSD: Double { max(0, dailyLossCapUSD - dailyLossUsedUSD) }
-    public var rules: [String] {
-        ["Daily loss cap: \(Int(Self.dailyLossCapPct))% of day-start equity (realized + unrealized), then stop.",
+    public var rules: [String] { rules(cutoff: AlenaFormatting.closeoutTimeText) }
+
+    public func rules(cutoff: String) -> [String] {
+        ["Daily loss cap: \(String(format: "%.6g", effectiveLimitPct))% of day-start equity (realized + unrealized), then stop.",
          noDailyTradeCap ? "Trades today: \(dailyTradesCount) · no daily trade-count cap." : "Max \(dailyTradesLimit) trades per day.",
          "No per-trade cap: full buying power across multiple positions, hedging and cost-basis averaging allowed.",
-         "0DTE flat by 3:20 PM ET (non-0DTE swings may hold past close).",
+         "0DTE flat by \(cutoff) (non-0DTE swings may hold past close).",
          tier.rule]
     }
 
@@ -106,10 +109,12 @@ public struct PreservationLadderState: Sendable, Equatable {
         let dayPnL = a.dayPnL
         let dayStart = max(0, a.totalEquity - dayPnL)
         let serverCap = hub.risk?.dailyLossCapUSD
-        return compute(equity: a.totalEquity, dailyLossUSD: loss,
+        var ladder = compute(equity: a.totalEquity, dailyLossUSD: loss,
                        tradesCount: hub.risk?.dailyTradesCount ?? a.dailyTradesCount,
                        tradesLimit: hub.risk?.dailyTradesLimit ?? a.dailyTradesLimit,
                        lossCapUSD: (serverCap ?? 0) > 0 ? serverCap : dayStart * Self.dailyLossCapPct / 100)
+        ladder.effectiveLimitPct = hub.risk?.dailyLossCapPct ?? Self.dailyLossCapPct
+        return ladder
     }
 }
 

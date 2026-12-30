@@ -475,9 +475,9 @@ struct FleetSettingsView: View {
             Button {
                 isSaving = true
                 Task {
-                    await fm.saveSettings(draft)
+                    let saved = await fm.saveSettings(draft)
                     isSaving = false
-                    savedBanner = "Settings saved"
+                    savedBanner = saved ? "Settings saved" : "Unsaved · \(fm.statusMessage ?? "Try again")"
                 }
             } label: {
                 HStack(spacing: 6) {

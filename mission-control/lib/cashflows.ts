@@ -42,7 +42,7 @@ export function parseCashflowInput(b: Row): { amount: number; flow_type: FlowTyp
 export type EqPoint = { recorded_at: string | null; total_equity: number };
 /**
  * Cashflow-adjusted performance. Trading P&L = end - start - net flows inside (start, end].
- * Return % = Modified Dietz: P&L / (start + Σ w_i·CF_i), w_i = fraction of period remaining after the flow.
+ * Return % uses time-linked (TWR) growth matching annotatePoints so headline and endpoint hover always agree.
  */
 export function cashflowPerformance(points: EqPoint[], flows: Cashflow[]) {
   const empty = { net_cashflow_usd: 0, total_deposits_usd: 0, total_withdrawals_usd: 0, trading_pnl_usd: 0, trading_return_pct: 0, raw_change_usd: 0, raw_return_pct: 0, high_water_mark_usd: null as number | null, drawdown_from_hwm_pct: 0 };
@@ -53,21 +53,22 @@ export function cashflowPerformance(points: EqPoint[], flows: Cashflow[]) {
   const start = points[0].total_equity, end = points[points.length - 1].total_equity;
   const raw = r2(end - start);
   const pnl = r2(raw - s.net_cashflow_usd);
-  const span = t1 - t0;
-  const weighted = inside.reduce((a, c) => a + signed(c) * (span > 0 ? (t1 - Date.parse(c.occurred_at)) / span : 0), 0);
-  const denom = start + weighted;
-  // HWM on a flow-adjusted basis: equity minus cumulative net deposits to date.
+  // Time-linked return & HWM on a flow-adjusted basis (single pass over sorted flows).
   const sorted = [...inside].sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at));
-  let hwm = -Infinity, cum = 0, k = 0, last = 0;
+  let hwm = -Infinity, cum = 0, k = 0, last = 0, growth = 1, prev: number | null = null;
   for (const p of points) {
     const t = Date.parse(p.recorded_at ?? "");
-    while (k < sorted.length && Date.parse(sorted[k].occurred_at) <= t) cum += signed(sorted[k++]);
+    let step = 0;
+    while (k < sorted.length && Date.parse(sorted[k].occurred_at) <= t) step += signed(sorted[k++]);
+    cum += step;
+    if (prev !== null && prev > 0) growth *= (p.total_equity - step) / prev;
+    prev = p.total_equity;
     last = p.total_equity - cum; hwm = Math.max(hwm, last);
   }
   const hwmUsd = r2(hwm + cum);
   return {
     net_cashflow_usd: s.net_cashflow_usd, total_deposits_usd: s.total_deposits_usd, total_withdrawals_usd: s.total_withdrawals_usd,
-    trading_pnl_usd: pnl, trading_return_pct: denom > 0 ? r2((pnl / denom) * 100) : 0,
+    trading_pnl_usd: pnl, trading_return_pct: r2((growth - 1) * 100),
     raw_change_usd: raw, raw_return_pct: start ? r2((raw / start) * 100) : 0,
     high_water_mark_usd: hwmUsd, drawdown_from_hwm_pct: hwm > 0 ? r2(Math.min(0, (last - hwm) / hwm) * 100) : 0,
   };
@@ -91,7 +92,7 @@ export function annotatePoints<T extends EqPoint>(points: T[], flows: Cashflow[]
   });
 }
 
-export async function loadCashflows(limit = 500): Promise<Cashflow[]> {
+export async function loadCashflows(limit = 5000): Promise<Cashflow[]> {
   const rows = ((await sql()`SELECT id, occurred_at, amount, flow_type, note, created_at FROM portfolio_cashflows ORDER BY occurred_at DESC, id DESC LIMIT ${limit}`) ?? []) as Row[];
   return rows.filter((r) => r && r.amount !== undefined).map(toCashflow);
 }

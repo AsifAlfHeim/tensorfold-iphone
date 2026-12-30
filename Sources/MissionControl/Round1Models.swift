@@ -46,7 +46,10 @@ public struct MarketBarPositionOverlay: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: FlexKey.self)
         guard let e = c.flexDouble("entry") else { throw c.missing("entry", Double.self) }
-        entry = e; target = c.flexDouble("target") ?? e; stop = c.flexDouble("stop") ?? e
+        guard let t = c.flexDouble("target"), let s = c.flexDouble("stop") else {
+            throw MissionControlError.decoding("Incomplete position overlay")
+        }
+        entry = e; target = t; stop = s
         side = c.flexString("side"); strategyName = c.flexString("strategy_name", "strategyName")
     }
 }
@@ -95,6 +98,10 @@ public struct MarketBarsResponse: Codable, Sendable, Equatable {
     public var stats: MarketBarStats
     public var bars: [MarketBar]
     /// Round 6: session at response time and whether extended-hours bars are included.
+    public var fallback: String?
+    public var note: String?
+    public var lastBarAt: Date?
+    public var isStale: Bool?
     public var currentSession: String?
     public var extendedHours: Bool?
     public init(symbol: String, range: ChartRange, timeframe: String? = nil, source: String? = nil,
@@ -106,7 +113,11 @@ public struct MarketBarsResponse: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: FlexKey.self)
         symbol = (c.flexString("symbol") ?? "SPY").uppercased()
         range = ChartRange(rawValue: (c.flexString("range") ?? "1d").lowercased()) ?? .oneDay
-        timeframe = c.flexString("timeframe") ?? range.timeframe
+        fallback = c.flexString("fallback")
+        note = c.flexString("note")
+        lastBarAt = c.flexDate("last_bar_at", "lastBarAt")
+        isStale = c.flexBool("is_stale", "isStale")
+        timeframe = fallback == "1mo-daily" ? "1d" : (c.flexString("actual_timeframe", "timeframe") ?? range.timeframe)
         source = c.flexString("source")
         overlays = (try? c.decodeIfPresent(MarketBarOverlays.self, forKey: FlexKey("overlays"))).flatMap { $0 } ?? MarketBarOverlays()
         stats = (try? c.decodeIfPresent(MarketBarStats.self, forKey: FlexKey("stats"))).flatMap { $0 } ?? MarketBarStats()
@@ -119,7 +130,12 @@ public struct MarketBarsResponse: Codable, Sendable, Equatable {
             extendedHours = c.flexBool("extendedHours", "extended_hours", "includeExtended")
         }
     }
-    /// Close-to-close change across the loaded bars.
+    public var loadIssue: String? {
+        if timeframe != range.timeframe { return "Requested resolution unavailable (received \(timeframe))." }
+        if let note, !note.isEmpty { return note }
+        return nil
+    }
+    public var observedAt: Date? { bars.last?.ts ?? lastBarAt }
     public var rangeChange: Double { guard let f = bars.first, let l = bars.last else { return 0 }; return l.close - f.open }
     /// Bar nearest to a scrubbed date.
     public func bar(nearest date: Date) -> MarketBar? {
@@ -179,6 +195,8 @@ public struct PortfolioHistoryResponse: Codable, Sendable, Equatable {
     public var startEquity, endEquity, totalReturnUSD, totalReturnPct: Double
     public var milestones: [PortfolioMilestone]
     public var points: [PortfolioHistoryPoint]
+    /// No samples in the selected window; the one point is the last recorded balance.
+    public var staleFallback = false
     public init(range: EquityRange, accountMask: String?, milestones: [PortfolioMilestone] = PortfolioMilestone.defaults,
                 points: [PortfolioHistoryPoint]) {
         self.range = range; self.accountMask = accountMask; self.milestones = milestones
@@ -192,6 +210,7 @@ public struct PortfolioHistoryResponse: Codable, Sendable, Equatable {
         accountMask = c.flexString("account_mask", "accountMask")
         points = (c.flexArray(PortfolioHistoryPoint.self, "points") ?? []).sorted { $0.recordedAt < $1.recordedAt }
         milestones = c.flexArray(PortfolioMilestone.self, "milestones") ?? PortfolioMilestone.defaults
+        staleFallback = c.flexBool("stale_fallback", "staleFallback") ?? false
         startEquity = c.flexDouble("start_equity", "startEquity") ?? points.first?.totalEquity ?? 0
         endEquity = c.flexDouble("end_equity", "endEquity") ?? points.last?.totalEquity ?? 0
         totalReturnUSD = c.flexDouble("total_return_usd", "totalReturnUSD") ?? (endEquity - startEquity)

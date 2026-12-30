@@ -7,14 +7,48 @@ import FoundationNetworking
 
 /// Scriptable service: snapshot endpoints succeed or throw `failWith`; watchlist is in-memory.
 final class ScriptedService: MissionControlService, @unchecked Sendable {
+    var portfolioResult: Result<PortfolioHub, Error> = .success(.unsynced)
+    var historyResult: PortfolioHistoryResponse?
+    var monthResult: PortfolioCalendarResponse?
+    var ledgerResult: CashflowsResponse?
+    var indicators = [sampleIndicators()]
+    var monitors: [PositionMonitor] = []
+    var tickerResult: TickerDetailResponse?
+    var tickerRequests = 0
+    func fetchTickerDetail(symbol: String) async throws -> TickerDetailResponse {
+        tickerRequests += 1
+        guard let tickerResult else { throw MissionControlError.http(503) }
+        return tickerResult
+    }
+    var barsResult: MarketBarsResponse?
+    var barRequests = 0
+    func marketBars(symbol: String, range: ChartRange) async throws -> MarketBarsResponse {
+        barRequests += 1
+        try await Task.sleep(for: .milliseconds(20))
+        guard let barsResult else { throw MissionControlError.http(503) }
+        return barsResult
+    }
+    func portfolio() async throws -> PortfolioHub { try portfolioResult.get() }
+    func portfolioHistory(range: EquityRange) async throws -> PortfolioHistoryResponse {
+        guard let historyResult else { throw MissionControlError.http(503) }
+        return historyResult
+    }
+    func fetchPortfolioCalendar(month: String?) async throws -> PortfolioCalendarResponse {
+        guard let monthResult else { throw MissionControlError.http(503) }
+        return monthResult
+    }
+    func fetchCashflows() async throws -> CashflowsResponse {
+        guard let ledgerResult else { throw MissionControlError.http(503) }
+        return ledgerResult
+    }
     var failWith: Error?
     var watchlistError: Error?
     var symbols = ["SPY", "QQQ", "VIX"]
     var calls: [String] = []
     private func check() throws { if let e = failWith { throw e } }
     func heartbeats() async throws -> [MachineHeartbeat] { try check(); return [hb(.studio)] }
-    func market() async throws -> [MarketIndicators] { try check(); return [sampleIndicators()] }
-    func positions() async throws -> [PositionMonitor] { try check(); return [] }
+    func market() async throws -> [MarketIndicators] { try check(); return indicators }
+    func positions() async throws -> [PositionMonitor] { try check(); return monitors }
     func shadow() async throws -> [ShadowStrategy] { try check(); return [] }
     func catalysts() async throws -> [NewsHeadline] { try check(); return [] }
     func packets() async throws -> [EventPacket] { try check(); return [] }
@@ -70,7 +104,9 @@ final class CancellationSwallowTests: XCTestCase {
             svc.failWith = err
             await store.refresh()
             XCTAssertEqual(store.lastError, err.localizedDescription)
-            XCTAssertTrue(store.isShowingStaleData)
+            let denied = (err as? MissionControlError) == .unauthorized
+            XCTAssertEqual(store.isShowingStaleData, !denied)
+            XCTAssertEqual(store.portfolioDenied, denied)
         }
     }
 

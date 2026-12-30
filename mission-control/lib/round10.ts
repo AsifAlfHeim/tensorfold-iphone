@@ -50,13 +50,15 @@ export function isZeroDte(p: { dte?: unknown; expiration?: unknown; expiry?: unk
   const exp = String(p.expiration ?? p.expiry ?? p.legs?.[0]?.expiration ?? "").slice(0, 10);
   return !!exp && exp === etDate(now);
 }
-export function zeroDteCloseout(positions: Parameters<typeof isZeroDte>[0][], now: Date) {
+export function zeroDteCloseout(positions: Parameters<typeof isZeroDte>[0][], now: Date, opts?: { complete?: boolean; expectedCount?: number }) {
+  const incomplete = opts?.complete === false || (positions.length === 0 && Number(opts?.expectedCount ?? 0) > 0);
   const due = positions.filter((p) => isZeroDte(p, now)).length;
   const swings = positions.length - due;
   const c = flatClock(now);
   const clock = c.seconds == null ? null : c.seconds === 0 ? "Be flat" : [Math.floor(c.seconds / 3600), Math.floor(c.seconds / 60) % 60, c.seconds % 60].map((x) => String(x).padStart(2, "0")).join(":");
   return { title: "0DTE Closeout", due, swings, clock, cutoff: c.cutoff,
-    label: due ? `0DTE Closeout · ${due} due by ${c.cutoff}${clock ? ` · ${clock}` : ""}` : "No 0DTE due today",
+    label: incomplete ? `0DTE Closeout · Position details unavailable (${c.cutoff})`
+      : due ? `0DTE Closeout · ${due} due by ${c.cutoff}${clock ? ` · ${clock}` : ""}` : "No 0DTE due today",
     swingLabel: swings ? `${swings} overnight eligible` : "" };
 }
 export const RISK_PREF_NOTE = "Risk preference changes planning behavior only. The 25% daily equity-loss limit stays fixed.";

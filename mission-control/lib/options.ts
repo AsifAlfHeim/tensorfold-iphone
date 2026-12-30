@@ -257,14 +257,26 @@ const samePosition = (a: O, b: O) => {
   const [sa, na, da] = nameKey(a).split("|"), [sb, nb, db] = nameKey(b).split("|");
   return sa === sb && na === nb && (!da || !db || da === db);
 };
-/** Merges monitor + brokerage rows. The monitor wins; the brokerage copy only fills fields the monitor lacks. */
+const HOLDING_FIELDS = new Set(["qty", "quantity", "avg_entry", "avg_price", "entry_price", "mark_price", "current_price", "live_pnl", "unrealized_pnl", "market_value", "net_debit_credit", "legs", "dte", "iv"]);
+const rowTimeMs = (p: O): number | null => {
+  const raw = p.updated_at ?? p.synced_at ?? p.as_of;
+  const t = raw ? Date.parse(String(raw)) : NaN;
+  return Number.isFinite(t) ? t : null;
+};
+/** Merges monitor + brokerage rows. Preserves monitor-only targets/stops while preferring the fresher (or authoritative brokerage) holdings snapshot for quantity, basis, and marks. */
 export function mergePositions(monitors: O[], brokerage: O[]): O[] {
   const out: O[] = [];
   const add = (p: O, source: "monitor" | "brokerage") => {
     const twin = out.find((x) => samePosition(x, p) && !(x.source === source && x.id != null && p.id != null && x.id !== p.id));
     if (!twin) { out.push({ ...p, source }); return; }
     if (twin.source === source) return;
-    for (const [k, v] of Object.entries(p)) if ((twin[k] === null || twin[k] === undefined) && v !== null && v !== undefined) twin[k] = v;
+    const twinMs = rowTimeMs(twin), nextMs = rowTimeMs(p);
+    const preferBrokerageHoldings = source === "brokerage" && (twinMs === null || nextMs === null || nextMs >= twinMs);
+    for (const [k, v] of Object.entries(p)) {
+      if (v === null || v === undefined) continue;
+      if (twin[k] === null || twin[k] === undefined || (preferBrokerageHoldings && HOLDING_FIELDS.has(k))) twin[k] = v;
+    }
+    if (preferBrokerageHoldings && nextMs !== null) twin.updated_at = p.updated_at ?? twin.updated_at;
   };
   for (const p of monitors) add(p, "monitor");
   for (const p of brokerage) add(p, "brokerage");

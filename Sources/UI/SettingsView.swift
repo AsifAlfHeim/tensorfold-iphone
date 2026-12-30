@@ -134,7 +134,7 @@ struct SettingsView: View {
                     Label("Live needs a URL; showing demo data until you add one.", systemImage: "info.circle")
                         .font(.footnote).foregroundStyle(Alena.amber)
                 }
-            }.alenaCard().id("mode")
+            }.alenaCard().scrollPlace("mode")
 
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "Alena: Trade Companion server")
@@ -165,7 +165,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("alena.settings.saveConnection")
                 Text("Plain public HTTPS. No VPN or Tailscale needed, so it works on any Wi-Fi.")
                     .font(.caption).foregroundStyle(Alena.textDim)
-            }.alenaCard().id("server")
+            }.alenaCard().scrollPlace("server")
 
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "Refresh")
@@ -175,7 +175,7 @@ struct SettingsView: View {
                 .pickerStyle(.segmented).frame(minHeight: 44)
                 .accessibilityIdentifier("alena.settings.refreshInterval")
                 Text("Pull down on any screen to refresh now.").font(.caption).foregroundStyle(Alena.textDim)
-            }.alenaCard().id("refresh")
+            }.alenaCard().scrollPlace("refresh")
 
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "Theme")
@@ -199,7 +199,7 @@ struct SettingsView: View {
                     .accessibilityAddTraits(theme.theme == t ? .isSelected : [])
                     .accessibilityIdentifier("alena.settings.theme.\(t.rawValue)")
                 }
-            }.alenaCard().id("theme")
+            }.alenaCard().scrollPlace("theme")
 
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: "Desk Display")
@@ -214,19 +214,19 @@ struct SettingsView: View {
                 .onChange(of: deskDisplay) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
                 .onAppear { UIApplication.shared.isIdleTimerDisabled = deskDisplay }
                 AmbientOpenButton(height: 44, showsLabel: true)
-            }.alenaCard().id("deskDisplay")
+            }.alenaCard().scrollPlace("deskDisplay")
 
-            displaySection.id("display")
-            sectionsEditor.id("sections")
-            chimesSection.id("tradeChimes")
-            aiAlertsSection.id("aiAlerts")
+            displaySection.scrollPlace("display")
+            sectionsEditor.scrollPlace("sections")
+            chimesSection.scrollPlace("tradeChimes")
+            aiAlertsSection.scrollPlace("aiAlerts")
 
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle(text: "Live Activity")
                 Toggle(isOn: $store.liveActivityEnabled) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Live Activity").font(.subheadline.weight(.semibold)).foregroundStyle(Alena.text)
-                        Text("Lock Screen & Dynamic Island P&L + 3:20 PM ET closeout countdown")
+                        Text("Live account P&L and today’s applicable 0DTE deadline")
                             .font(.caption).foregroundStyle(Alena.textMuted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -236,12 +236,7 @@ struct SettingsView: View {
                     .font(.caption2).foregroundStyle(Alena.textDim).fixedSize(horizontal: false, vertical: true)
             }
             .alenaCard()
-            .id("liveActivity")
-            .onChange(of: store.liveActivityEnabled) { _, on in
-                #if canImport(ActivityKit) && os(iOS)
-                Task { await AlenaLiveActivityController.shared.sync(enabled: on, position: store.snapshot.positions.first) }
-                #endif
-            }
+            .scrollPlace("liveActivity")
 
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle(text: "Reference")
@@ -266,7 +261,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("alena.settings.guide")
             }
             .alenaCard()
-            .id("guide")
+            .scrollPlace("guide")
 
             VStack(alignment: .leading, spacing: 12) {
                 SectionTitle(text: "Alerts")
@@ -323,9 +318,9 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("alena.settings.alertStatus")
                 }
-            }.alenaCard().id("alerts")
+            }.alenaCard().scrollPlace("alerts")
 
-            Text("Alena").font(.caption).foregroundStyle(Alena.textDim).id("about")
+            Text("Alena").font(.caption).foregroundStyle(Alena.textDim).scrollPlace("about")
         }
     }
 

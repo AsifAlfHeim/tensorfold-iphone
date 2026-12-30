@@ -1,82 +1,5 @@
 import SwiftUI
 
-/// Color tokens for one Pro theme. OLED is the original true-black palette (pixels off wherever possible).
-struct AlenaPalette: Equatable {
-    var bg, card, cardRaised, hairline, text, textMuted, textDim, green, red, amber, cyan, violet: Color
-
-    static func forTheme(_ t: AlenaProTheme) -> AlenaPalette {
-        let green = Color(red: 0.188, green: 0.820, blue: 0.345), red = Color(red: 1.0, green: 0.271, blue: 0.227)
-        let amber = Color(red: 1.0, green: 0.690, blue: 0.125), cyan = Color(red: 0.392, green: 0.824, blue: 1.0)
-        let violet = Color(red: 0.749, green: 0.545, blue: 1.0)
-        switch t {
-        case .oled:
-            return AlenaPalette(bg: .black, card: Color(red: 0.043, green: 0.047, blue: 0.055), cardRaised: Color(red: 0.086, green: 0.090, blue: 0.106),
-                                hairline: Color.white.opacity(0.08), text: Color(white: 0.94), textMuted: Color(white: 0.72), textDim: Color(white: 0.58),
-                                green: green, red: red, amber: amber, cyan: cyan, violet: violet)
-        case .obsidian:
-            return AlenaPalette(bg: Color(red: 0.035, green: 0.039, blue: 0.051), card: Color(red: 0.075, green: 0.082, blue: 0.102),
-                                cardRaised: Color(red: 0.118, green: 0.125, blue: 0.153), hairline: Color.white.opacity(0.10),
-                                text: Color(white: 0.95), textMuted: Color(white: 0.74), textDim: Color(white: 0.60),
-                                green: Color(red: 0.25, green: 0.86, blue: 0.48), red: Color(red: 1.0, green: 0.36, blue: 0.36),
-                                amber: amber, cyan: Color(red: 0.45, green: 0.70, blue: 1.0), violet: violet)
-        case .emerald:
-            return AlenaPalette(bg: Color(red: 0.008, green: 0.035, blue: 0.027), card: Color(red: 0.027, green: 0.075, blue: 0.059),
-                                cardRaised: Color(red: 0.047, green: 0.114, blue: 0.090), hairline: Color(red: 0.4, green: 1, blue: 0.75).opacity(0.10),
-                                text: Color(red: 0.92, green: 0.97, blue: 0.94), textMuted: Color(red: 0.68, green: 0.80, blue: 0.74),
-                                textDim: Color(red: 0.55, green: 0.67, blue: 0.61), green: Color(red: 0.20, green: 0.90, blue: 0.55), red: red,
-                                amber: amber, cyan: Color(red: 0.35, green: 0.92, blue: 0.80), violet: violet)
-        case .amber:
-            return AlenaPalette(bg: .black, card: Color(red: 0.055, green: 0.043, blue: 0.020), cardRaised: Color(red: 0.102, green: 0.078, blue: 0.035),
-                                hairline: Color(red: 1, green: 0.66, blue: 0).opacity(0.14), text: Color(red: 1.0, green: 0.80, blue: 0.42),
-                                textMuted: Color(red: 0.86, green: 0.68, blue: 0.38), textDim: Color(red: 0.70, green: 0.56, blue: 0.34),
-                                green: Color(red: 0.30, green: 0.88, blue: 0.40), red: Color(red: 1.0, green: 0.30, blue: 0.22),
-                                amber: Color(red: 1.0, green: 0.62, blue: 0.0), cyan: Color(red: 1.0, green: 0.70, blue: 0.20), violet: Color(red: 0.95, green: 0.60, blue: 0.85))
-        case .slate:
-            return AlenaPalette(bg: Color(red: 0.067, green: 0.082, blue: 0.106), card: Color(red: 0.110, green: 0.129, blue: 0.161),
-                                cardRaised: Color(red: 0.153, green: 0.176, blue: 0.212), hairline: Color.white.opacity(0.12),
-                                text: Color(white: 0.96), textMuted: Color(red: 0.75, green: 0.79, blue: 0.85), textDim: Color(red: 0.62, green: 0.66, blue: 0.72),
-                                green: green, red: red, amber: amber, cyan: Color(red: 0.49, green: 0.78, blue: 1.0), violet: violet)
-        }
-    }
-}
-
-/// Owns the active Pro theme (persisted under `alena.theme`). RootView observes it and re-keys the tree on change, so
-/// every view that reads the static `Alena.*` tokens re-renders immediately.
-@MainActor
-final class ThemeManager: ObservableObject {
-    static let shared = ThemeManager()
-    @Published var theme: AlenaProTheme {
-        didSet {
-            UserDefaults.standard.set(theme.rawValue, forKey: AlenaProTheme.storageKey)
-            Alena.palette = AlenaPalette.forTheme(theme)
-        }
-    }
-    private init() {
-        let t = AlenaProTheme.stored(UserDefaults.standard.string(forKey: AlenaProTheme.storageKey))
-        theme = t
-        Alena.palette = AlenaPalette.forTheme(t)
-    }
-}
-
-/// Color tokens. Dynamic: they read the active theme's palette (see `ThemeManager`).
-enum Alena {
-    nonisolated(unsafe) static var palette = AlenaPalette.forTheme(
-        AlenaProTheme.stored(UserDefaults.standard.string(forKey: AlenaProTheme.storageKey)))
-    static var bg: Color { palette.bg }
-    static var card: Color { palette.card }
-    static var cardRaised: Color { palette.cardRaised }
-    static var hairline: Color { palette.hairline }
-    static var text: Color { palette.text }
-    static var textMuted: Color { palette.textMuted }
-    static var textDim: Color { palette.textDim }
-    static var green: Color { palette.green }
-    static var red: Color { palette.red }
-    static var amber: Color { palette.amber }
-    static var cyan: Color { palette.cyan }
-    static var violet: Color { palette.violet }
-    static let radius: CGFloat = 16
-}
-
 struct CardModifier: ViewModifier {
     var tint: Color? = nil
     @Environment(\.alenaDensity) private var density
@@ -226,29 +149,6 @@ enum AlenaUIFormat {
         return f.string(from: date) + " ET"
     }
 
-    /// Estimates max dollar risk for an active option strategy (credit spread width - credit, or debit paid).
-    static func optionMaxRisk(_ strategy: OptionStrategyView) -> Double {
-        let qty = max(1, abs(strategy.quantity ?? strategy.legs.map(\.qty).min() ?? 1))
-        let isCredit = (strategy.netType ?? "").lowercased().contains("credit") || (strategy.netDebitCredit ?? 0) < 0
-        let net = abs(strategy.netDebitCredit ?? 0)
-        if strategy.legs.count >= 2 {
-            let calls = strategy.legs.filter(\.isCall)
-            let puts = strategy.legs.filter { !$0.isCall }
-            let callWidth = calls.count >= 2 ? abs((calls.map(\.strike).max() ?? 0) - (calls.map(\.strike).min() ?? 0)) : 0
-            let putWidth = puts.count >= 2 ? abs((puts.map(\.strike).max() ?? 0) - (puts.map(\.strike).min() ?? 0)) : 0
-            let width = max(callWidth, putWidth)
-            if isCredit && width > 0 {
-                return max(0, width - net) * qty * 100
-            }
-        }
-        if net > 0 {
-            return net * qty * 100
-        }
-        if let stop = strategy.stopLoss, let entry = strategy.netDebitCredit {
-            return abs(entry - stop) * qty * 100
-        }
-        return 0
-    }
 }
 
 struct Badge: View {
@@ -356,6 +256,7 @@ extension EnvironmentValues {
 struct TabScroll<Content: View>: View {
     @EnvironmentObject private var layout: LayoutCoordinator
     @EnvironmentObject private var store: MissionControlStore
+    @State private var place = ScrollPlaceTracker()
     let tab: MissionControlTab
     @ViewBuilder var content: () -> Content
 
@@ -370,15 +271,20 @@ struct TabScroll<Content: View>: View {
             let column = max(0, min(viewport, maxColumn) - inset * 2)
             ScrollView(.vertical) {
                 VStack(spacing: CGFloat(store.displayPreferences.density.sectionSpacing)) {
-                    StatusBanner().id("status")
+                    StatusBanner().scrollPlace("status")
                     content()
                 }
                 .scrollTargetLayout()
+                .background(ScrollContainerProbe(tracker: place))
                 .frame(width: column, alignment: .top)       // hard clamp: children can never exceed the viewport
                 .clipped()
                 .padding(.vertical, 12)
                 .frame(width: viewport)                      // centred column, equal insets on both edges
                 .environment(\.alenaViewportWidth, column)
+            }
+            .coordinateSpace(name: ScrollPlaceFrames.space)
+            .onPreferenceChange(ScrollPlaceFrames.self) { frames in
+                place.observe(frames: frames, size: geo.size, posture: layout.posture)
             }
             .scrollPosition(id: anchor, anchor: .top)
             .refreshable { await store.refresh() }

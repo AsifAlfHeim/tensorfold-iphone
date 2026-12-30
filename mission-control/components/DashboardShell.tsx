@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {FIRST_SYNC_GRACE_MINUTES,OPEN_SECS,etClock,flatClock,isRegularHours} from "@/lib/marketCalendar";
-import {robinhoodSyncPillar} from "@/lib/aiFleet";
+import {ROBINHOOD_STALE_MINUTES,robinhoodSyncPillar} from "@/lib/aiFleet";
 import { useRouter } from "next/navigation";
 import { PlaybookGuideModal, InfoPopover } from "./PlaybookGuide";
 import { usd, pnlCls, type Row } from "./format";
@@ -46,7 +46,7 @@ function Glance({account,risk,tools}:{account:Row|null;risk:Row|null;tools?:Reac
   const critical=used!=null&&used>=85;
   // Until the first sync of the day, the prior session's snapshot stays usable for the same 30-minute grace as the health check.
   const inFirstSyncGrace=!!(now&&account?.daily_reset&&!risk?.stale&&etClock(now).secs<=OPEN_SECS+FIRST_SYNC_GRACE_MINUTES*60);
-  const stale=risk?.stale || (!inFirstSyncGrace&&now&&session?.phase==="counting"&&account?.updated_at&&now.getTime()-Date.parse(account.updated_at)>300000);
+  const stale=risk?.stale || (!inFirstSyncGrace&&now&&isRegularHours(now)&&account?.updated_at&&now.getTime()-Date.parse(account.updated_at)>ROBINHOOD_STALE_MINUTES*60000);
   const unavailable=stale||risk?.available===false||!risk;
   const trades=unavailable?null:risk?.daily_trades?.count;
   const baseMode=dataModeBadge(dataModeOf(account),account?.updated_at,now?.getTime()??Date.now());

@@ -659,20 +659,10 @@ public enum AiFleetLogic {
             watchers = HealthPillar(id: "watchers", name: "Watchers", status: .green, detail: "\(fresh) machine\(fresh == 1 ? "" : "s") live\(standbyNote)")
         }
 
-        let robinhood: HealthPillar
-        if let at = portfolioSyncedAt {
-            let mins = now.timeIntervalSince(at) / 60
-            let rel = AiFleetFormatting.relativeSync(from: at, now: now)
-            if mins > robinhoodStaleMinutes * 4 {
-                robinhood = HealthPillar(id: "robinhood", name: "Robinhood Sync", status: .red, detail: rel, tab: "portfolio")
-            } else if mins > robinhoodStaleMinutes {
-                robinhood = HealthPillar(id: "robinhood", name: "Robinhood Sync", status: .amber, detail: rel, tab: "portfolio")
-            } else {
-                robinhood = HealthPillar(id: "robinhood", name: "Robinhood Sync", status: .green, detail: rel)
-            }
-        } else {
-            robinhood = HealthPillar(id: "robinhood", name: "Robinhood Sync", status: .red, detail: "Never synced", tab: "portfolio")
-        }
+        let level = ExchangeSession.syncLevel(at: portfolioSyncedAt, now: now)
+        let detail = portfolioSyncedAt.map { AiFleetFormatting.relativeSync(from: $0, now: now) } ?? "Sync time unknown"
+        let robinhood = HealthPillar(id: "robinhood", name: "Robinhood Sync", status: level,
+                                     detail: "Local check · \(detail)", tab: level == .green ? nil : "portfolio")
 
         let accounts = aiFleet?.accounts ?? []
         let th = aiFleet?.alertThresholds ?? .default

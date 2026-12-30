@@ -29,13 +29,14 @@ export function EquityCurve() {
         setData(j); setErr(null);
       } catch { if (live) setErr("Network error"); }
     };
-    setHover(null); void load();
-    const t = setInterval(load, 30000);
+    setHover(null); setErr(null); void load();
+    const t = setInterval(() => { if (!document.hidden) void load(); }, 30000);
     return () => { live = false; clearInterval(t); };
   }, [range, tick]);
 
-  const pts: Row[] = data?.points ?? [];
-  const milestones: Row[] = data?.milestones ?? [];
+  const matched = data?.range === range ? data : null;
+  const pts: Row[] = matched?.points ?? [];
+  const milestones: Row[] = matched?.milestones ?? [];
   const geo = useMemo(() => {
     if (!pts.length) return null;
     const tr = view === "trading";
@@ -53,13 +54,13 @@ export function EquityCurve() {
     Object.assign(y, { lo, hi });
     return { x, y: y as typeof y & { lo: number; hi: number }, d, iw, val, at };
   }, [pts, milestones, miles, view]);
-  const flows: Row[] = data?.cashflows ?? [];
-  const cs: Row | null = data?.cashflow_summary ?? null;
+  const flows: Row[] = matched?.cashflows ?? [];
+  const cs: Row | null = matched?.cashflows_available === false ? null : (matched?.cashflow_summary ?? null);
 
   const hp = hover !== null ? pts[hover] : null;
-  const start = data?.start_equity ?? null;
-  const cur = hp ? Number(hp.total_equity) : data?.end_equity ?? null;
-  const trPct = hp ? hp.trading_return_pct : data?.cashflow_summary?.trading_return_pct;
+  const start = matched?.start_equity ?? null;
+  const cur = hp ? Number(hp.total_equity) : matched?.end_equity ?? null;
+  const trPct = matched?.cashflows_available === false ? null : (hp ? hp.trading_return_pct : matched?.cashflow_summary?.trading_return_pct);
   const ret = cur !== null && start !== null ? cur - Number(start) : null;
   const retPct = ret !== null && start ? (ret / Number(start)) * 100 : null;
   const color = (ret ?? 0) >= 0 ? "#34d399" : "#f87171";
@@ -74,7 +75,7 @@ export function EquityCurve() {
     <div className="equity">
       <div className="mc-head">
         <div>
-          <small className="dim">Account equity {data?.account_mask ? `· ${data.account_mask}` : ""}</small>
+          <small className="dim">Account equity {matched?.account_mask ? `· ${matched.account_mask}` : ""}</small>
           <div className="mc-price">{usd(cur)}</div>
           <div className={`mc-delta ${pnlCls(view === "trading" ? trPct : ret)}`}>{view === "trading" ? <>{trPct == null ? "—" : pct(trPct)} trading return</> : ret === null ? "—" : `${ret >= 0 ? "+" : ""}${usd(ret)} (${pct(retPct)})`}
             <span className="dim"> {hp ? fmt(hp.recorded_at) + " ET" : RANGES.find(([k]) => k === range)?.[1]}</span></div>
@@ -89,8 +90,11 @@ export function EquityCurve() {
       <CashflowDrawer open={logOpen} onClose={() => setLogOpen(false)} flows={flows} onChange={() => setTick((t) => t + 1)} />
       <div className="pills">{milestones.map((m) => (
         <button key={m.value} className={`pill ${miles[m.value] ? "on" : ""}`} onClick={() => setMiles((s) => ({ ...s, [m.value]: !s[m.value] }))} title={m.risk_label}>{m.label}</button>))}</div>
-      {(()=>{const ms=milestoneStrip(data?.end_equity==null?null:Number(data.end_equity),milestones.map((m)=>Number(m.value)));return ms.next?<div className="chip dim" data-testid="milestone-strip">Next milestone {usd(ms.next).replace(".00","")} · {ms.pct?.toFixed(0)}% there (off-scale)</div>:null})()}
-      {err && !pts.length ? <div className="banner">{err}</div> : !pts.length || !geo ? <div className="banner">No equity history yet. It appears after the first Brokerage Manager sync.</div> : (
+      {matched?.cashflows_available === false && <div className="amber">Cashflow ledger unavailable · trading return hidden (raw equity only)</div>}
+      {matched?.stale_fallback && <div className="amber">No samples in selected window · showing last recorded balance ({fmt(pts[0]?.recorded_at)} ET)</div>}
+      {err && <div className="amber" role="alert">{err}</div>}
+      {(()=>{const ms=milestoneStrip(matched?.end_equity==null?null:Number(matched.end_equity),milestones.map((m)=>Number(m.value)));return ms.next?<div className="chip dim" data-testid="milestone-strip">Next milestone {usd(ms.next).replace(".00","")} · {ms.pct?.toFixed(0)}% there (off-scale)</div>:null})()}
+      {err && !pts.length ? <div className="banner">{err}</div> : !pts.length || !geo ? <div className="banner">{data && !matched ? `Loading ${RANGES.find(([k]) => k === range)?.[1]} history…` : "No equity history yet. It appears after the first Brokerage Manager sync."}</div> : (
         <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="mc-svg" role="img" aria-label="Equity curve"
           onMouseMove={(e) => scrub(e.clientX)} onMouseLeave={() => setHover(null)}
           onTouchStart={(e) => scrub(e.touches[0].clientX)} onTouchMove={(e) => scrub(e.touches[0].clientX)} onTouchEnd={() => setHover(null)}>

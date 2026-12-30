@@ -12,11 +12,13 @@ struct GrowthMilestoneView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 SectionTitle(text: "Growth milestones")
-                Text(ladder.isAtHighWaterMark ? "AT HWM" : "HWM \(Fmt.currency(ladder.highWaterMark, signed: false, cents: false))")
-                    .font(.caption2.weight(.heavy)).foregroundStyle(ladder.isAtHighWaterMark ? Color.black : Alena.amber)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Capsule().fill(ladder.isAtHighWaterMark ? Alena.green : Alena.amber.opacity(0.16)))
-                    .fixedSize().accessibilityIdentifier("alena.milestones.hwm")
+                if store.canAdjustHistory {
+                    Text(ladder.isAtHighWaterMark ? "AT HWM" : "HWM \(Fmt.currency(ladder.highWaterMark, signed: false, cents: false))")
+                        .font(.caption2.weight(.heavy)).foregroundStyle(ladder.isAtHighWaterMark ? Color.black : Alena.amber)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(ladder.isAtHighWaterMark ? Alena.green : Alena.amber.opacity(0.16)))
+                        .fixedSize().accessibilityIdentifier("alena.milestones.hwm")
+                }
             }
             GeometryReader { g in
                 let w = g.size.width
@@ -45,9 +47,11 @@ struct GrowthMilestoneView: View {
             HStack(spacing: 12) {
                 MetricRow(label: "Equity", value: Fmt.currency(equity, signed: false, cents: true))
             }
+            if store.canAdjustHistory {
             MetricRow(label: "Drawdown from HWM", value: String(format: "%.2f%%", ladder.drawdownFromHwmPct),
                       color: ladder.drawdownFromHwmPct < 0 ? Alena.red : Alena.green)
                 .accessibilityIdentifier("alena.milestones.drawdown")
+            }
             MetricRow(label: ladder.next.map { "To \(Fmt.currency($0, signed: false, cents: false))" } ?? "Ladder complete",
                       value: ladder.distanceToNext.map { Fmt.currency($0, signed: false, cents: true) } ?? "—", color: Alena.cyan)
                 .accessibilityIdentifier("alena.milestones.next")

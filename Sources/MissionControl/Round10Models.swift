@@ -30,7 +30,7 @@ public enum HeaderIdentity {
 
     /// `Updated 8s ago`, `Stale 2m`, or `Awaiting data`.
     public static func freshness(lastUpdate: Date?, now: Date, staleAfter: TimeInterval = staleAfter) -> String {
-        guard let lastUpdate, lastUpdate > .distantPast else { return "Awaiting data" }
+        guard let lastUpdate, lastUpdate > .distantPast, lastUpdate <= now else { return "Awaiting data" }
         let age = max(0, now.timeIntervalSince(lastUpdate))
         if age > staleAfter { return "Stale \(QuoteFreshness.age(age).replacingOccurrences(of: " ago", with: ""))" }
         return "Updated \(QuoteFreshness.age(age))"
@@ -42,7 +42,7 @@ public enum HeaderIdentity {
     }
 
     public static func isStale(lastUpdate: Date?, now: Date, staleAfter: TimeInterval = staleAfter) -> Bool {
-        guard let lastUpdate, lastUpdate > .distantPast else { return true }
+        guard let lastUpdate, lastUpdate > .distantPast, lastUpdate <= now else { return true }
         return now.timeIntervalSince(lastUpdate) > staleAfter
     }
 }
@@ -73,15 +73,17 @@ public struct DailyRiskDisplay: Sendable, Equatable {
     /// Worst-case open-position scenario loss (positive number), kept separate from the realized daily loss.
     public var stressLossUSD: Double?
 
-    public init(dayStartEquity: Double, netPnLUSD: Double, stressLossUSD: Double? = nil) {
+    public init(dayStartEquity: Double, netPnLUSD: Double, stressLossUSD: Double? = nil, meters: PortfolioRiskMeters? = nil) {
         let start = max(0, dayStartEquity)
         self.dayStartEquity = Self.cents(start)
         dailyLossLimitUSD = Self.cents(start * Self.lossLimitPct / 100)
-        hardFloorUSD = Self.cents(start - start * Self.lossLimitPct / 100)
+        if let meters { dailyLossLimitUSD = min(dailyLossLimitUSD, meters.dailyLossCapUSD) }
+        hardFloorUSD = Self.cents(start - dailyLossLimitUSD)
         self.netPnLUSD = Self.cents(netPnLUSD)
         currentEquity = Self.cents(start + netPnLUSD)
         distanceToFloorUSD = max(0, Self.cents(currentEquity - hardFloorUSD))
-        let loss = max(0, -self.netPnLUSD)
+        let loss = max(0, -self.netPnLUSD, meters?.dailyDrawdownUSD ?? 0)
+        if loss > 0 { distanceToFloorUSD = max(0, Self.cents(dailyLossLimitUSD - loss)) }
         usedFraction = dailyLossLimitUSD > 0 ? min(1, loss / dailyLossLimitUSD) : 0
         breached = dailyLossLimitUSD > 0 && loss >= dailyLossLimitUSD
         self.stressLossUSD = stressLossUSD.map { Self.cents(abs($0)) }
@@ -138,15 +140,15 @@ public enum ZeroDTECloseout {
         switch state(at: now, zeroDTECount: zeroDTECount) {
         case .due(let r, _): return "0DTE Closeout · \(compact(r))"
         case .noneDue: return "0DTE Closeout · None due today"
-        case .pastDeadline: return "0DTE Closeout · Past 3:20 PM ET"
+        case .pastDeadline: return "0DTE Closeout · Past \(ExchangeSession(now).cutoff)"
         case .marketClosed: return "0DTE Closeout · Market closed"
         }
     }
 
     public static func detail(at now: Date, zeroDTECount: Int) -> String? {
         switch state(at: now, zeroDTECount: zeroDTECount) {
-        case .due(_, let n): return "\(n) 0DTE due by 3:20 PM ET"
-        case .pastDeadline(let n): return "\(n) 0DTE open past 3:20 PM ET · close now"
+        case .due(_, let n): return "\(n) 0DTE due by \(ExchangeSession(now).cutoff)"
+        case .pastDeadline(let n): return "\(n) 0DTE open past \(ExchangeSession(now).cutoff) · close now"
         case .noneDue, .marketClosed: return nil
         }
     }

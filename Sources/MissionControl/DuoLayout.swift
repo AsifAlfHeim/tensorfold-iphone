@@ -183,3 +183,30 @@ public final class LayoutCoordinator: ObservableObject {
         if let d = try? JSONEncoder().encode(nav) { defaults?.set(d, forKey: Self.key) }
     }
 }
+
+/// Position of a visible row relative to the top of its scroll viewport. Prefer the
+/// innermost row over its enclosing section when both cross the top edge.
+public struct ScrollBookmark: Equatable {
+    public let id: String
+    public let top: CGFloat
+
+    public init?(frames: [String: CGRect], height: CGFloat) {
+        let visible = frames.filter { $0.value.maxY > 0 && $0.value.minY < height && $0.value.height > 0 }
+        let crossing = visible.filter { $0.value.minY <= 0 }
+        let candidates = crossing.isEmpty ? visible : crossing
+        guard let row = candidates.min(by: { a, b in
+            let x = a.value, y = b.value
+            if x.minY != y.minY { return abs(x.minY) < abs(y.minY) }
+            if x.height != y.height { return x.height < y.height }
+            if x.minX != y.minX { return x.minX < y.minX }
+            return a.key < b.key
+        }) else { return nil }
+        id = row.key
+        top = row.value.minY
+    }
+
+    public func correction(in frames: [String: CGRect]) -> CGFloat? {
+        guard let frame = frames[id] else { return nil }
+        return frame.minY - max(top, 1 - frame.height)
+    }
+}

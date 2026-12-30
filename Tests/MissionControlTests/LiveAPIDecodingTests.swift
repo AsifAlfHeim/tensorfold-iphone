@@ -89,7 +89,8 @@ final class LiveAPIDecodingTests: XCTestCase {
         XCTAssertFalse(positions[0].lastIsLive)
         XCTAssertEqual(positions[1].side, .short)
         XCTAssertEqual(positions[1].stop, 191.2)
-        XCTAssertEqual(positions[1].target, 188.9)
+        XCTAssertNil(positions[1].target)
+        XCTAssertFalse(positions[1].targetHit)
 
         let market = [MarketIndicators(symbol: "SPY", price: 613, vwap: 612, orbHigh: 613, orbLow: 609, ema9: 612, ema20: 611,
                                        rvol: 1, atr: 3, regime: .trendUp, asOf: t0)]

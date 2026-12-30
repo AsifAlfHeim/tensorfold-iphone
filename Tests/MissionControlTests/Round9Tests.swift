@@ -71,6 +71,17 @@ final class Round9Tests: XCTestCase {
         XCTAssertEqual(s.drawdownFromHwmPct, 0)
     }
 
+    func testTradingHeadlineMatchesLinkedChartAfterLateCashflow() throws {
+        for (type, end) in [(CashflowType.deposit, 210.0), (.withdrawal, 10.0)] {
+            let points = [pt(0, -2, 100), pt(1, -1, 110), pt(2, 0, end)]
+            let flows = [PortfolioCashflow(id: "f", occurredAt: now.addingTimeInterval(-43_200), amount: 100, flowType: type)]
+            let summary = CashflowMath.summary(points: points, cashflows: flows)
+            let endpoint = try XCTUnwrap(CashflowMath.tradingSeries(points: points, cashflows: flows).last)
+            XCTAssertEqual(summary.tradingReturnPct, endpoint.tradingReturnPct, accuracy: 1e-9)
+            XCTAssertEqual(summary.tradingReturnPct, 10, accuracy: 1e-9)
+        }
+    }
+
     func testWithdrawalIsNotTradingLossAndFlowsOutsideWindowIgnored() {
         let pts = [pt(0, -2, 600), pt(1, -1, 550), pt(2, 0, 560)]
         let flows = [PortfolioCashflow(id: "w", occurredAt: now.addingTimeInterval(-1.2 * 86_400), amount: 50, flowType: .withdrawal),
@@ -271,11 +282,11 @@ final class Round9Tests: XCTestCase {
 
     func testPreFlightFailuresAndWarnings() {
         let r = PreFlightEngine.evaluate(PreFlightInput(riskUsd: 30, accountEquity: 700, dayPnlUsd: -40, now: et(2026, 12, 28, 15, 30),
-                                                        spreadPct: nil, dayTradesUsed: 3, buyingPower: 100, costUsd: 50))
+                                                        spreadPct: nil, dayTradesUsed: 3, buyingPower: 100, costUsd: 50, dteDays: 0))
         let m = Dictionary(uniqueKeysWithValues: r.checks.map { ($0.kind, $0.status) })
         XCTAssertEqual(m[.riskSizing], .pass)          // Dec 28: no per-trade cap; $50 cost within $100 BP
         XCTAssertEqual(m[.dailyLoss], .pass)           // 40 / 740 = 5.4% vs 25% cap
-        XCTAssertEqual(m[.sessionWindow], .fail)       // closeout (unknown DTE treated as 0DTE)
+        XCTAssertEqual(m[.sessionWindow], .fail)       // closeout for an expiring option
         XCTAssertEqual(m[.spreadLiquidity], .warn)
         XCTAssertEqual(m[.pdtBuyingPower], .pass)      // Dec 28: no daily trade-count cap
         XCTAssertEqual(r.overall, .fail)
@@ -284,7 +295,7 @@ final class Round9Tests: XCTestCase {
         let mm = Dictionary(uniqueKeysWithValues: mid.checks.map { ($0.kind, $0.status) })
         XCTAssertEqual(mm[.sessionWindow], .warn); XCTAssertEqual(mm[.spreadLiquidity], .warn)
         XCTAssertEqual(mm[.riskSizing], .pass); XCTAssertEqual(mm[.pdtBuyingPower], .pass)
-        XCTAssertEqual(PreFlightCheckKind.sessionWindow.title, "Session Window / 3:20 PM Closeout")
+        XCTAssertEqual(PreFlightCheckKind.sessionWindow.title, "Session Window")
     }
 
     // MARK: Session phase

@@ -14,20 +14,20 @@ struct NewsView: View {
 
     var body: some View {
         TabScroll(tab: .news) {
-            NewsAccuracyPill(summary: store.newsAccuracy.summary).id("newsAccuracy")
-            filterBar.id("filter")
-            SectionTitle(text: "Live headlines", trailing: "\(headlines.count)").id("headlines-title")
+            NewsAccuracyPill(summary: store.newsAccuracy.summary).scrollPlace("newsAccuracy")
+            filterBar.scrollPlace("filter")
+            SectionTitle(text: "Live headlines", trailing: "\(headlines.count)").scrollPlace("headlines-title")
             if headlines.isEmpty {
                 EmptyState(icon: "newspaper", title: direction.map { "No \(AlenaUIFormat.humanize($0.rawValue)) headlines" } ?? "No headlines yet",
-                           detail: direction == nil ? "Pull to refresh or tap Refresh." : "Try another filter.").id("headlines-empty")
+                           detail: direction == nil ? "Pull to refresh or tap Refresh." : "Try another filter.").scrollPlace("headlines-empty")
             } else {
                 AdaptiveGrid {
-                    ForEach(headlines) { HeadlineCard(headline: $0) }
-                }.id("headlines")
+                    ForEach(headlines) { HeadlineCard(headline: $0).scrollPlace("news-\($0.id)") }
+                }.scrollPlace("headlines")
             }
-            SectionTitle(text: "Event packets", trailing: "tap to copy").id("packets-title")
+            SectionTitle(text: "Event packets", trailing: "tap to copy").scrollPlace("packets-title")
             if store.snapshot.packets.isEmpty {
-                EmptyState(icon: "shippingbox", title: "No event packets yet").id("packets-empty")
+                EmptyState(icon: "shippingbox", title: "No event packets yet").scrollPlace("packets-empty")
             }
             AdaptiveGrid {
                 ForEach(store.snapshot.packets.sorted { $0.createdAt > $1.createdAt }) { pkt in
@@ -35,9 +35,9 @@ struct NewsView: View {
                         UIPasteboard.general.string = text
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
                         ui.toast("\(kind) copied · \(pkt.symbol)")
-                    }
+                    }.scrollPlace("packet-\(pkt.id)")
                 }
-            }.id("packets")
+            }.scrollPlace("packets")
         }
         .monospacedDigit()
     }

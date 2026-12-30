@@ -410,15 +410,9 @@ public enum LiveActivityPreference {
     /// Strictly OFF unless the user turned it on.
     public static func isEnabled(_ defaults: UserDefaults = .standard) -> Bool { defaults.object(forKey: key) as? Bool ?? false }
 
-    /// 3:20 PM America/New_York flat-closeout: today's on a weekday (even once passed, so an open position reads
-    /// overdue instead of "24h left"), else the next weekday's.
+    /// Keep today's deadline even when overdue. On a holiday show the next session.
     public static func closeoutTarget(after now: Date = Date()) -> Date {
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
-        var comps = cal.dateComponents([.year, .month, .day], from: now); comps.hour = 15; comps.minute = 20
-        let today = cal.date(from: comps) ?? now
-        var day = today
-        while cal.isDateInWeekend(day), let next = cal.date(byAdding: .day, value: 1, to: day) { day = next }
-        return day
+        ExchangeSession.currentOrNext(at: now).deadline
     }
 }
 
@@ -445,12 +439,13 @@ extension TradeReplayMarker {
 }
 
 extension TradeReplayMarker {
-    /// Replay markers for a calendar day, from real fill timestamps only. A missing time is anchored at the 4:00 PM ET
+    /// Replay markers for a calendar day, from real fill timestamps only. A missing time is anchored at the scheduled
     /// close of that day and labelled "(time unavailable)" so it is never mistaken for a fill time.
     public static func markers(for day: PortfolioCalendarDay) -> [TradeReplayMarker] {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "America/New_York")!
         let parts = day.date.split(separator: "-").compactMap { Int($0) }
-        let close = parts.count == 3 ? cal.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 16)) : nil
+        let date = parts.count == 3 ? cal.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) : nil
+        let close = date.map { ExchangeSession($0).close }
         return day.trades.flatMap { t -> [TradeReplayMarker] in
             markers(entryAt: t.openedAt ?? close, entryPrice: t.entry, exitAt: t.closedAt ?? close, exitPrice: t.exit, pnl: t.pnl)
                 .map { m in
@@ -490,11 +485,36 @@ public enum LiveActivityPlan: Equatable, Sendable {
     /// OFF ⇒ always end everything. ON with an open position ⇒ start/update. ON with nothing open ⇒ end.
     public static func decide(enabled: Bool, position: PositionMonitor?) -> LiveActivityPlan {
         guard enabled else { return .endAll }
-        guard let p = position else { return .endAll }
-        let mult = p.options.isOption ? 100.0 : 1.0
-        let pnl = p.options.livePnL ?? (p.last - p.entry) * p.quantity * mult * (p.side == .short ? -1 : 1)
-        let basis = abs(p.entry * p.quantity * mult)
-        return .startOrUpdate(symbol: p.symbol, unrealizedPnL: pnl, pnlPct: basis > 0 ? pnl / basis * 100 : 0)
+        guard let p = position, let pnl = p.reportedPnL, pnl.isFinite else { return .endAll }
+        let mult = p.isOption ? 100.0 : 1.0
+        let basis = abs((p.netDebitCredit ?? p.entry) * p.quantity * mult)
+        guard basis > 0, basis.isFinite else { return .endAll }
+        return .startOrUpdate(symbol: p.symbol, unrealizedPnL: pnl, pnlPct: pnl / basis * 100)
     }
 }
 
+
+/// Also serves as the SwiftUI task identity. Another position's offsetting P&L
+/// cannot hide a change to the one displayed on the Lock Screen.
+public struct LiveActivityUpdate: Equatable, Sendable {
+    public let id: String
+    public let plan: LiveActivityPlan
+    public let observedAt: Date
+    public let deadline: Date?
+    public let staleAt: Date
+
+    public init?(enabled: Bool, position: PositionMonitor?, now: Date) {
+        guard enabled, let position, let stamp = position.markAt, stamp <= now,
+              now.timeIntervalSince(stamp) < 900 else { return nil }
+        let plan = LiveActivityPlan.decide(enabled: true, position: position)
+        guard case .startOrUpdate = plan else { return nil }
+        self.plan = plan
+        id = position.id
+        observedAt = stamp
+        let session = ExchangeSession(now)
+        let today = position.strategy(at: now)?.dte == 0
+        deadline = today && session.isTradingDay && now >= session.open && now < session.close ? session.deadline : nil
+        let expiry = stamp.addingTimeInterval(900)
+        staleAt = deadline == nil ? expiry : min(expiry, session.close)
+    }
+}

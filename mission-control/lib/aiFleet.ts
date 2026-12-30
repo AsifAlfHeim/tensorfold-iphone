@@ -254,7 +254,15 @@ export function robinhoodSyncPillar(portfolioSyncedAt: string | Date | null, now
   const stamp = formatEtSync(portfolioSyncedAt as string | Date);
   const rel = formatRelativeSync(new Date(syncMs).toISOString(), now);
   if (!inSession) {
-    if (syncMs >= sessionOpen) return { name, level: "green", detail: `Last sync ${stamp} (market closed)`, jump_target: null };
+    if (syncMs >= sessionOpen) {
+      const sessionClose = etInstant(session, closeSecs(session));
+      const beforeCloseMins = (sessionClose - syncMs) / 60000;
+      if (beforeCloseMins > ROBINHOOD_STALE_MINUTES * 4)
+        return { name, level: "red", detail: `Sync stopped ${stamp} (before close)`, jump_target: rhJump };
+      if (beforeCloseMins > ROBINHOOD_STALE_MINUTES * 2)
+        return { name, level: "amber", detail: `Sync stopped ${stamp} (before close)`, jump_target: rhJump };
+      return { name, level: "green", detail: `Last sync ${stamp} (market closed)`, jump_target: null };
+    }
     // Nothing arrived during the latest session: that was a real miss, keep flagging it.
     return { name, level: syncMs >= priorOpen ? "amber" : "red", detail: `Last sync ${rel} (missed the ${session} session)`, jump_target: rhJump };
   }
@@ -326,7 +334,7 @@ export function shouldAcceptAccountRow(
 /** Normalizes a DB/collector row into an AiFleetAccount. */
 export function toAccount(r: Record<string, unknown>): AiFleetAccount {
   const n = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-  const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
+  const iso = (v: unknown) => isoOrNull(v as string | Date | null);
   const STAT: AiAccountStatus[] = ["ok", "low", "needs_reauth", "stale", "unknown"];
   return {
     account_id: String(r.account_id), display_name: String(r.display_name ?? r.account_id), provider: String(r.provider ?? "unknown"),
