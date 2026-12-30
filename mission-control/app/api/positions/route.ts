@@ -113,10 +113,13 @@ async function resolveOptionSymbol(base: string, side: string, p: Record<string,
     AND (symbol = ${base} OR symbol LIKE ${`${base} · %`} OR underlying = ${p.underlying ?? null})`) ?? []) as Record<string, unknown>[];
   const same = open.find((r) => contractKey(r) === key);
   if (same) return String(same.symbol);
-  if (closing) return `${base} · ${contractLabel(p)}`;
   const taken = open.find((r) => r.symbol === base);
-  return taken ? `${base} · ${contractLabel(p)}` : base;
+  // An option stored without legs cannot be told apart from this contract, so keep updating and closing that row.
+  if (taken && isOptionRow(taken) && !contractKey(taken)) return base;
+  return taken || closing ? `${base} · ${contractLabel(p)}` : base;
 }
+
+const isOptionRow = (r: Record<string, unknown>) => (r.instrument_type ?? "equity") !== "equity";
 
 /** Trim/update callers may use PATCH; semantics are identical to POST. */
 export async function PATCH(req: Request) {
