@@ -94,7 +94,8 @@ final class DisplayBoundaryTests: XCTestCase {
     func testHeaderFreshnessAgreesWithStaleFlagAtTheMinuteBoundary() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let cases: [(Date, String, Bool)] = [
-            (now.addingTimeInterval(5), "Updated 0s ago", false),
+            (now, "Updated 0s ago", false),
+            (now.addingTimeInterval(5), "Awaiting data", true),  // a future source time is never shown as fresh
             (now.addingTimeInterval(-60), "Updated 1m ago", false),
             (now.addingTimeInterval(-60.25), "Stale 1m", true),
             (.distantPast, "Awaiting data", true),
