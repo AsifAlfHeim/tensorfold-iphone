@@ -12,6 +12,14 @@ final class ScriptedService: MissionControlService, @unchecked Sendable {
     var monthResult: PortfolioCalendarResponse?
     var ledgerResult: CashflowsResponse?
     var indicators = [sampleIndicators()]
+    var barsResult: MarketBarsResponse?
+    var barRequests = 0
+    func marketBars(symbol: String, range: ChartRange) async throws -> MarketBarsResponse {
+        barRequests += 1
+        try await Task.sleep(for: .milliseconds(20))
+        guard let barsResult else { throw MissionControlError.http(503) }
+        return barsResult
+    }
     func portfolio() async throws -> PortfolioHub { try portfolioResult.get() }
     func portfolioHistory(range: EquityRange) async throws -> PortfolioHistoryResponse {
         guard let historyResult else { throw MissionControlError.http(503) }

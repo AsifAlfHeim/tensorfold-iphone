@@ -91,4 +91,36 @@ final class RefreshRegressionTests: XCTestCase {
         XCTAssertTrue(store.portfolioHistory.points.isEmpty)
         XCTAssertNotNil(store.historyError)
     }
+
+    func testPanesShareRequestsAndRejectDailySubstitutes() async throws {
+        let one = MarketBar(ts: t0, open: 1, high: 2, low: 1, close: 2)
+        service.barsResult = MarketBarsResponse(symbol: "SPY", range: .oneDay, bars: [one])
+        let subject = store
+        async let a = subject.loadMarketBars(symbol: "spy", range: .oneDay)
+        async let b = subject.loadMarketBars(symbol: "SPY", range: .oneDay)
+        let success = await (a, b)
+        XCTAssertTrue(success.0 && success.1)
+        XCTAssertEqual(service.barRequests, 1)
+        XCTAssertEqual(subject.bars(for: "SPY", range: .oneDay)?.bars.count, 1)
+        let response = try MissionControlCoding.decoder().decode(MarketBarsResponse.self, from: Data("""
+        {"symbol":"SPY","range":"1d","timeframe":"5m","fallback":"1mo-daily","is_stale":true,
+         "last_bar_at":"2026-12-28T15:00:00Z","bars":[]}
+        """.utf8))
+        XCTAssertEqual(response.timeframe, "1d")
+        XCTAssertNotNil(response.lastBarAt)
+        XCTAssertEqual(response.isStale, true)
+        service.barsResult = response
+        await subject.loadMarketBars(symbol: "SPY", range: .oneDay)
+        let key = MissionControlStore.barsKey("SPY", .oneDay)
+        XCTAssertNotNil(subject.barErrors[key])
+        XCTAssertEqual(subject.bars(for: "SPY", range: .oneDay)?.bars, [one])
+        service.barsResult = MarketBarsResponse(symbol: "SPY", range: .oneDay, bars: [])
+        service.barsResult?.note = "Temporarily unavailable"
+        await subject.loadMarketBars(symbol: "SPY", range: .oneDay)
+        XCTAssertEqual(subject.barErrors[key], "Temporarily unavailable")
+        service.barsResult?.note = nil
+        await subject.loadMarketBars(symbol: "SPY", range: .oneDay)
+        XCTAssertNil(subject.barErrors[key])
+        XCTAssertEqual(subject.bars(for: "SPY", range: .oneDay)?.bars, [])
+    }
 }

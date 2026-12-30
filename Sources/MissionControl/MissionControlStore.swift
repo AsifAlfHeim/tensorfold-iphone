@@ -51,6 +51,8 @@ public final class MissionControlStore: ObservableObject {
     }
     // MARK: Round 1 state
     @Published public private(set) var marketBars: [String: MarketBarsResponse] = [:]
+    @Published public private(set) var barErrors: [String: String] = [:]
+    private var barTasks: [String: Task<Bool, Never>] = [:]
     @Published public private(set) var portfolioError: String?
     @Published public private(set) var portfolioDenied = false
     @Published public private(set) var historyError: String?
@@ -268,6 +270,8 @@ public final class MissionControlStore: ObservableObject {
         historyError = nil; calendarError = nil; requestedMonth = nil
         historyLoading = false; calendarLoading = false
         watchlist = []; coreSymbols = Set(WatchlistResponse.defaultCore)
+        barTasks.values.forEach { $0.cancel() }
+        barTasks = [:]; barErrors = [:]
         marketBars = [:]; portfolioHistory = .empty; decisions = .empty; strategyScorecard = .empty; chartError = nil
         briefs = .empty; dailyControl = .defaultToday; tickerDetails = [:]; controlError = nil; isUpdatingControl = false
         portfolioCalendar = .empty; catalystCalendar = .empty; marketInternals = .empty; priceAlerts = []; priceAlertError = nil
@@ -296,7 +300,37 @@ public final class MissionControlStore: ObservableObject {
 
     @discardableResult
     public func loadMarketBars(symbol: String, range: ChartRange) async -> Bool {
-        await fetchExtra({ try await $0.marketBars(symbol: symbol, range: range) }) { self.marketBars[Self.barsKey(symbol, range)] = $0 }
+        guard !Task.isCancelled else { return false }
+        let key = Self.barsKey(symbol, range)
+        if let existing = barTasks[key] { return await existing.value }
+        let gen = generation
+        let task = Task { @MainActor in
+            defer { if gen == generation { barTasks[key] = nil } }
+            do {
+                let value = try await makeService(settings, apiKey).marketBars(symbol: symbol, range: range)
+                guard gen == generation, !Task.isCancelled else { return false }
+                guard value.symbol.uppercased() == symbol.uppercased(), value.range == range else {
+                    barErrors[key] = "Unexpected chart symbol or range."
+                    return false
+                }
+                if let issue = value.loadIssue {
+                    barErrors[key] = issue
+                    return false
+                }
+                if let prior = marketBars[key]?.observedAt, let incoming = value.observedAt, incoming < prior {
+                    barErrors[key] = "Delayed bars · showing last available chart"
+                    return false
+                }
+                marketBars[key] = value
+                barErrors[key] = nil
+                return true
+            } catch {
+                if gen == generation && !isCancellationError(error) { barErrors[key] = "Chart refresh failed." }
+                return false
+            }
+        }
+        barTasks[key] = task
+        return await task.value
     }
 
     @discardableResult

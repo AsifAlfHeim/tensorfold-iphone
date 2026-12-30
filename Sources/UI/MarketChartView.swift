@@ -27,8 +27,7 @@ struct MarketChartView: View {
     @State private var showLayers = false
     @State private var showSubPane = true
     @State private var scrubbed: MarketBar?
-    /// Round 7: true once a load for the current symbol/range has failed (shows Retry instead of an endless spinner).
-    @State private var loadFailed = false
+    private var error: String? { store.barErrors[MissionControlStore.barsKey(symbol, range)] }
     @State private var haptics = HapticScrubController()
     @State private var showMarkers = true
     @State private var selectedMarker: TradeReplayMarker?
@@ -53,6 +52,9 @@ struct MarketChartView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             readout
+            ChartFeedStatus(series: data, error: error) {
+                Task { await store.loadMarketBars(symbol: symbol, range: range) }
+            }
             if let d = data, let optPos = optionScalePosition(d) {
                 optionPositionPills(optPos)
             }
@@ -81,8 +83,7 @@ struct MarketChartView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("alena.market.chart")
         .task(id: "\(symbol)|\(range.rawValue)|\(store.isDemo)|\(store.lastSuccessAt?.timeIntervalSince1970 ?? 0)") {
-            let ok = await store.loadMarketBars(symbol: symbol, range: range)
-            loadFailed = !ok && data == nil
+            _ = await store.loadMarketBars(symbol: symbol, range: range)
         }
     }
 
@@ -145,7 +146,8 @@ struct MarketChartView: View {
         let d = data
         let bar = scrubbed ?? d?.bars.last
         let base: Double? = {
-            if range == .oneDay, let px = d?.stats.price, let ch = d?.stats.dayChange {
+            if range == .oneDay, let px = d?.stats.price, let ch = d?.stats.dayChange,
+               let close = d?.bars.last?.close, abs(px - close) < 0.01 {
                 let prev = px - ch
                 if prev > 0 { return prev }
             }
@@ -167,15 +169,9 @@ struct MarketChartView: View {
                 Spacer(minLength: 0)
             }
             if let b = bar {
-                let quote = d?.stats.price
-                if scrubbed == nil, MarketCopy.needsDualPriceLabels(quote: quote, lastClose: b.close), let q = quote {
-                    Text("Last candle close \(Fmt.price(b.close)) · \(AlenaUIFormat.etTime(b.ts))  ·  Last quote \(Fmt.price(q))")
-                        .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim).lineLimit(1).minimumScaleFactor(0.7)
-                        .accessibilityIdentifier("alena.market.chart.priceLabels")
-                } else {
-                    Text(scrubbed == nil ? "Last candle close · \(AlenaUIFormat.etTime(b.ts))" : AlenaUIFormat.etTime(b.ts))
-                        .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
-                }
+                Text(scrubbed == nil ? "Last candle close · \(AlenaUIFormat.etTime(b.ts))" : AlenaUIFormat.etTime(b.ts))
+                    .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
+                    .accessibilityIdentifier("alena.market.chart.priceLabels")
                 if scrubbed != nil {
                     Text("O \(Fmt.price(b.open))  H \(Fmt.price(b.high))  L \(Fmt.price(b.low))  C \(Fmt.price(b.close))")
                         .font(.system(.caption2, design: .monospaced).monospacedDigit()).foregroundStyle(Alena.textMuted).lineLimit(1).minimumScaleFactor(0.6)
@@ -200,22 +196,9 @@ struct MarketChartView: View {
             #else
             Text("Charts unavailable").foregroundStyle(Alena.textDim)
             #endif
-        } else if loadFailed {
-            VStack(spacing: 8) {
-                Image(systemName: "chart.line.downtrend.xyaxis").font(.title2).foregroundStyle(Alena.textDim)
-                Text("\(symbol.uppercased()) chart unavailable right now").font(.footnote.weight(.semibold)).foregroundStyle(Alena.textMuted)
-                    .lineLimit(2).multilineTextAlignment(.center)
-                Button {
-                    loadFailed = false
-                    Task { let ok = await store.loadMarketBars(symbol: symbol, range: range); loadFailed = !ok && data == nil }
-                } label: {
-                    Text("Retry").font(.subheadline.weight(.bold)).foregroundStyle(.black)
-                        .padding(.horizontal, 16).frame(minHeight: 36).background(Capsule().fill(Alena.cyan))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("alena.market.chart.retry")
-            }
-            .frame(maxWidth: .infinity, minHeight: compact ? 170 : 230)
+        } else if error != nil || data != nil {
+            Text(error == nil ? "No bars for this session" : "Chart unavailable")
+                .foregroundStyle(Alena.textMuted).frame(maxWidth: .infinity, minHeight: compact ? 170 : 230)
         } else {
             ZStack { ProgressView().tint(Alena.cyan) }.frame(maxWidth: .infinity, minHeight: compact ? 170 : 230)
         }
@@ -479,7 +462,7 @@ struct MarketChartView: View {
         }()
         return HStack(spacing: 6) {
             ForEach(ChartRange.allCases) { r in
-                Button { range = r; scrubbed = nil; loadFailed = false } label: {
+                Button { range = r; scrubbed = nil } label: {
                     Text(r.label).font(.subheadline.weight(.bold)).frame(minWidth: 44, minHeight: 36)
                         .foregroundStyle(range == r ? Color.black : Alena.textMuted)
                         .background(Capsule().fill(range == r ? activeColor : Color.clear))
@@ -542,6 +525,28 @@ struct MarketChartView: View {
                 .lineLimit(1).minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Errors are scoped to the requested symbol and range. A retained line is always dated.
+struct ChartFeedStatus: View {
+    let series: MarketBarsResponse?
+    let error: String?
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let error {
+                Button(error + " Retry", action: retry)
+                    .font(.caption).foregroundStyle(Alena.amber)
+                    .accessibilityIdentifier("alena.market.chart.retry")
+            }
+            if let series, let at = series.observedAt {
+                let delayed = series.isStale == true || error != nil
+                Text((delayed ? "Delayed · " : "Last bar · ") + at.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption2.monospacedDigit()).foregroundStyle(delayed ? Alena.amber : Alena.textDim)
+            }
+        }
     }
 }
 #endif

@@ -1082,7 +1082,7 @@ final class AlenaUITests: XCTestCase {
         if twoUp.exists { twoUp.tap() } else { toggle.tap() }
         let split = scrollTo("alena.market.splitView")
         XCTAssertTrue(split.exists, "Split view grid missing")
-        XCTAssertTrue(find("alena.market.splitView.pane.SPY", timeout: 5).exists, "SPY pane missing")
+        XCTAssertTrue(find("alena.market.splitView.pane.0", timeout: 5).exists, "SPY pane missing")
         XCTAssertTrue(find("alena.chart.expectedMove", timeout: 8).exists, "Expected move 1σ tag missing on SPY/QQQ")
         snapshot("round9-split-expected-move")
         assertInsideWindow(split, "Split view")
