@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { robinhoodSyncPillar, toAccount } from "@/lib/aiFleet";
+import { annotatePoints, cashflowPerformance, type Cashflow } from "@/lib/cashflows";
 import { barSession, buildStats, currentSession, type Bar } from "@/lib/marketBars";
 import { isSnapshotStale } from "@/lib/marketCalendar";
 import { isUsMarketHours, shouldForwardToGrok } from "@/lib/marketHours";
@@ -8,6 +9,7 @@ import { withLiveFallback } from "@/lib/marketLive";
 import { mergePositions } from "@/lib/options";
 import { computeRiskMeters, dailyFiguresAreCurrent, type Account } from "@/lib/portfolio";
 import { snapshotView } from "@/lib/portfolioData";
+import { downsamplePoints } from "@/lib/portfolioHistory";
 import { zeroDteCloseout } from "@/lib/round10";
 import { sessionPhase } from "@/lib/sessionPhase";
 
@@ -181,5 +183,43 @@ describe("Batch 3: Position exposure, completeness, and mirror identity", () => 
     expect(posRoute).toContain("RETURNING id");
     expect(posRoute).toContain("COALESCE(instrument_type, 'equity') = 'equity'");
     expect(posRoute).toContain("return taken ? `${base} · ${contractLabel(p)}` : base;");
+  });
+});
+
+describe("Batch 4: Portfolio history, cashflows, account partitioning, and EquityCurve", () => {
+  it("cashflowPerformance and annotatePoints agree at the endpoint (no hover jump)", () => {
+    const pts = [
+      { recorded_at: "2026-12-10T00:00:00Z", total_equity: 100 },
+      { recorded_at: "2026-12-11T00:00:00Z", total_equity: 110 },
+      { recorded_at: "2026-12-12T00:00:00Z", total_equity: 210 },
+    ];
+    const flows: Cashflow[] = [{ id: 1, occurred_at: "2026-12-11T12:00:00Z", amount: 100, flow_type: "deposit", note: "", created_at: "2026-12-11T12:00:00Z" }];
+    const summary = cashflowPerformance(pts, flows);
+    const annotated = annotatePoints(pts, flows);
+    expect(summary.trading_pnl_usd).toBe(10);
+    expect(summary.trading_return_pct).toBe(10);
+    expect(annotated[annotated.length - 1].trading_return_pct).toBe(summary.trading_return_pct);
+  });
+
+  it("downsamplePoints retains both first and last points for >5,000 samples", () => {
+    const rows = Array.from({ length: 5001 }, (_, i) => ({ id: i + 1, total_equity: i === 5000 ? 80 : 100 }));
+    const ds = downsamplePoints(rows, 5000);
+    expect(ds).toHaveLength(5000);
+    expect(ds[0].total_equity).toBe(100);
+    expect(ds[ds.length - 1].total_equity).toBe(80);
+  });
+
+  it("portfolioHistory is read-only on GET, partitions by account_mask, has no 5000-row SQL truncation, and handles failed cashflows", () => {
+    const ph = readFileSync(new URL("../lib/portfolioHistory.ts", import.meta.url), "utf8");
+    expect(ph).not.toContain("LIMIT 5000");
+    expect(ph).not.toContain("if (empty) await appendHistory");
+    expect(ph).toContain("activeMask");
+    expect(ph).toContain("scopeAccountToTradingDay");
+    expect(ph).toContain("cashflows_available: false");
+
+    const ec = readFileSync(new URL("../components/EquityCurve.tsx", import.meta.url), "utf8");
+    expect(ec).toContain("data?.range === range");
+    expect(ec).toContain("!document.hidden");
+    expect(ec).toContain("cashflows_available === false");
   });
 });
