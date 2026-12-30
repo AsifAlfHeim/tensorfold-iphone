@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as postControl } from "@/app/api/control/route";
 import { GET, POST } from "@/app/api/portfolio/route";
+import * as positionsRoute from "@/app/api/positions/route";
+import { sendApnsAlert } from "@/lib/apns";
 
 // The Brokerage Manager pushes snapshots into Alena. Exercise both sides of
 // that local storage boundary without credentials, a database or live quotes.
 const db = vi.hoisted(() => vi.fn<(parts: TemplateStringsArray, ...args: unknown[]) => Promise<unknown[]>>());
 vi.mock("@/lib/db", () => ({ sql: () => db }));
 vi.mock("@/lib/migrate");
+vi.mock("@/lib/apns", () => ({ sendApnsAlert: vi.fn(async () => null) }));
 vi.mock("@/lib/http", async (original) => ({
   ...await original<typeof import("@/lib/http")>(),
   guardRead: () => null,
   readIngest: async (req: Request) => ({ body: await req.json() }),
+  readAuthed: async (req: Request) => ({ body: await req.json() }),
 }));
 
 const url = "https://alena.invalid/api/portfolio";
@@ -24,6 +29,10 @@ const positions = [
   { symbol: "QQQ", qty: 1, avg_entry: 80, live_pnl: "-5.50" },
 ];
 const outbound = vi.fn<typeof fetch>();
+const send = (path: string, method: string, body: unknown) => new Request("https://alena.invalid/api/" + path, { method, body: JSON.stringify(body) });
+/** Tables a request wrote to, so a new side effect has to be reviewed here. */
+const written = () => [...new Set(db.mock.calls.flatMap(([parts]) =>
+  [...parts.join("?").matchAll(/\b(?:INSERT INTO|DELETE FROM|(?<!DO )UPDATE(?! SET)) +(\w+)/gi)].map((m) => m[1])))].sort();
 
 describe("Robinhood snapshot boundary", () => {
   beforeEach(() => {
@@ -32,8 +41,10 @@ describe("Robinhood snapshot boundary", () => {
     db.mockReset().mockResolvedValue([]);
     outbound.mockReset().mockImplementation(async () => new Response(null, { status: 503 }));
     vi.stubGlobal("fetch", outbound);
+    vi.mocked(sendApnsAlert).mockClear();
   });
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
@@ -76,6 +87,7 @@ describe("Robinhood snapshot boundary", () => {
       risk: { open_pnl: 6.75, daily_loss_cap: { cap_usd: 250, drawdown_usd: 12.5, used_pct: 5 } },
       grok_bot_pnl: { closed_trades_count: 105, realized_pnl: 30.5, unrealized_pnl: 6.75, total_pnl: 37.25 },
     });
+    expect(written()).toEqual([]);
     const requests = outbound.mock.calls.map(([input, init]) => new Request(input, init));
     expect(requests.length).toBeGreaterThan(0);
     for (const request of requests) {
@@ -85,5 +97,56 @@ describe("Robinhood snapshot boundary", () => {
       expect(target.origin).toBe("https://query1.finance.yahoo.com");
       expect(target.pathname).toMatch(/^\/v8\/finance\/chart\/(SPY|QQQ)$/);
     }
+  });
+
+  it.each(["place_order", "cancel_order", "modify_order", "buy", "sell"])("rejects %s as a position command", async (action) => {
+    for (const method of ["POST", "PATCH"] as const) {
+      const response = await positionsRoute[method](send("positions", method, { action, symbol: "SPY", order_id: "sample" }));
+      expect(response.status).toBe(400);
+    }
+    expect(db).not.toHaveBeenCalled();
+    expect(outbound).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["POST", "open", 0], ["PATCH", "open", 0], ["POST", "closed", 0], ["POST", "stopped", 1], ["PATCH", "target_hit", 1],
+  ] as const)("mirrors a position through %s as %s without telling any broker", async (method, status, notices) => {
+    const response = await positionsRoute[method](send("positions", method, { symbol: "SPY", side: "long", qty: 2, avg_entry: 100, stop_price: 95, status }));
+    expect(response.status).toBe(200);
+    expect(written()).toEqual(["position_monitors", "ticker_history"]);
+    expect(outbound).not.toHaveBeenCalled();
+    expect(sendApnsAlert).toHaveBeenCalledTimes(notices);
+  });
+
+  it("lists mirrored positions without writing", async () => {
+    db.mockResolvedValue([{ symbol: "SPY", side: "long", qty: 2, avg_entry: 100, status: "open", instrument_type: "equity" }]);
+    const response = await positionsRoute.GET(new Request("https://alena.invalid/api/positions"));
+    expect(response.status).toBe(200);
+    expect((await response.json()).positions).toHaveLength(1);
+    expect(written()).toEqual([]);
+    for (const [input, init] of outbound.mock.calls) expect(new Request(input, init).method).toBe("GET");
+  });
+
+  it("asks for a new plan without passing on an instrument, side, size or order", async () => {
+    vi.stubEnv("BROKERAGE_REROLL_WEBHOOK_URL", "https://planner.invalid/reroll");
+    const response = await postControl(send("control", "POST", {
+      date: "2026-03-09", reroll_plan: true, paused_new_entries: true, action: "place_order", order: { id: "x" }, symbol: "SPY", side: "buy", qty: 5,
+    }));
+    expect(response.status).toBe(200);
+    expect(written()).toEqual(["daily_control"]);
+    expect(outbound).toHaveBeenCalledTimes(1);
+    const [target, init] = outbound.mock.calls[0];
+    expect(target).toBe("https://planner.invalid/reroll");
+    const body = JSON.parse(String(init?.body));
+    expect(body.event_type).toBe("reroll_plan");
+    expect(Object.keys(body).sort()).toEqual(["event_type", "note", "paused_new_entries", "reroll_acknowledged_at", "reroll_pending",
+      "reroll_requested_at", "risk_preference", "trading_date", "updated_at", "updated_by"]);
+  });
+
+  it("stores a pause or risk preference without contacting anything", async () => {
+    const response = await postControl(send("control", "POST", { date: "2026-03-09", paused_new_entries: true, risk_preference: "conservative" }));
+    expect(response.status).toBe(200);
+    expect(written()).toEqual(["daily_control"]);
+    expect(outbound).not.toHaveBeenCalled();
   });
 });
