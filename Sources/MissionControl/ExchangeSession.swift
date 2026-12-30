@@ -60,14 +60,16 @@ public struct ExchangeSession: Sendable {
         guard let stamp, stamp <= now else { return .red }
         let session = ExchangeSession(now)
         let tolerance = AiFleetLogic.robinhoodStaleMinutes * 60
+        // The day's last push normally lands before the close (about 3:16 PM). Matches robinhoodSyncPillar on web.
+        let closeTolerance = 2 * tolerance
         let active = session.isTradingDay && now >= session.open && now < session.close
         if active && stamp < session.open {
             if allowOpeningGrace, now.timeIntervalSince(session.open) <= tolerance,
-               latestClose(at: now).timeIntervalSince(stamp) <= tolerance { return .green }
-            return now.timeIntervalSince(session.open) <= 4 * tolerance && latestClose(at: now).timeIntervalSince(stamp) <= tolerance ? .amber : .red
+               latestClose(at: now).timeIntervalSince(stamp) <= closeTolerance { return .green }
+            return now.timeIntervalSince(session.open) <= 4 * tolerance && latestClose(at: now).timeIntervalSince(stamp) <= closeTolerance ? .amber : .red
         }
         let age = (active ? now : latestClose(at: now)).timeIntervalSince(stamp)
-        return age > 4 * tolerance ? .red : (age > tolerance ? .amber : .green)
+        return age > 4 * tolerance ? .red : (age > (active ? tolerance : closeTolerance) ? .amber : .green)
     }
 
     // Gregorian computus, used to locate Good Friday.

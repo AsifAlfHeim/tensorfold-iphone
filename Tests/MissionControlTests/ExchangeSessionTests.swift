@@ -55,6 +55,26 @@ final class ExchangeSessionTests: XCTestCase {
         XCTAssertEqual(ExchangeSession.syncLevel(at: open.addingTimeInterval(60), now: open), .red)
     }
 
+    /// Same fixtures as mission-control/tests/adm354-daily-reset.test.ts and adm364-web-review.test.ts.
+    func testSyncHealthMatchesWebAroundTheClose() throws {
+        let cases: [(String, String, HealthLevel)] = [
+            ("2026-12-28T20:16:00Z", "2026-12-28T20:40:00Z", .green),  // 3:16 PM sync, 3:40 PM
+            ("2026-12-28T20:16:00Z", "2026-12-28T23:00:00Z", .green),  // after the close
+            ("2026-12-28T20:16:00Z", "2026-12-29T14:29:59Z", .green),  // before the next open
+            ("2026-12-28T20:16:00Z", "2026-12-29T14:30:00Z", .green),  // opening grace
+            ("2026-12-28T20:16:00Z", "2026-12-29T15:01:00Z", .amber),  // past grace
+            ("2026-12-28T20:16:00Z", "2026-12-29T16:31:00Z", .red),    // two hours in
+            ("2026-12-24T17:15:00Z", "2026-12-24T18:30:00Z", .green),  // half-day
+            ("2026-12-24T17:15:00Z", "2026-12-25T17:00:00Z", .green),  // holiday
+            ("2026-12-28T17:00:00Z", "2026-12-28T17:31:00Z", .amber),  // 31 minutes old in session
+            ("2026-12-30T19:30:00Z", "2026-12-30T21:30:00Z", .amber),  // stopped 90 minutes before the close
+            ("2026-12-30T15:15:00Z", "2026-12-30T21:30:00Z", .red),    // stopped mid-morning
+        ]
+        for (stamp, now, level) in cases {
+            XCTAssertEqual(ExchangeSession.syncLevel(at: try instant(stamp), now: try instant(now)), level, "\(stamp) at \(now)")
+        }
+    }
+
     func testRiskRequiresCurrentCompleteFiguresAndHonorsTighterCap() throws {
         let now = try instant("2026-12-30T20:45:00Z")
         var hub = try MissionControlClient.decodePortfolio(Data("""
