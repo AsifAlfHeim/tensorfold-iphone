@@ -33,7 +33,6 @@ struct RootView: View {
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
                     .id(store.generation)
-                    .environment(\.alenaTheme, theme.theme)
             }
         }
             .onChange(of: store.generation) { _, _ in fleetManager.invalidateIdentity() }

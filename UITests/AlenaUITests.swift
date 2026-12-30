@@ -905,6 +905,55 @@ final class AlenaUITests: XCTestCase {
         assertAlive()
     }
 
+    /// The header and a card must take the new colours while the tab, chart range and scroll offset stay put.
+    func testThemeChangeRecoloursHeaderAndCardInPlace() throws {
+        chooseTheme("oled")   // the theme persists between launches
+        addTeardownBlock { @MainActor [self] in chooseTheme("oled") }
+        openTab("alena.tab.market", "Market")
+        let range = scrollIntoView("alena.market.range.1m")
+        XCTAssertTrue(range.isHittable)
+        range.tap()
+        let title = find("alena.header.title"), chart = find("alena.market.chart")
+        Thread.sleep(forTimeInterval: 0.8)
+        let place = chart.frame
+        let window = app.windows.firstMatch.frame
+        // Both points are plain background: the header's left margin, and the card's padding beside its top visible row.
+        let header = CGPoint(x: window.minX + 3, y: title.frame.midY)
+        let card = CGPoint(x: place.minX + 5, y: max(place.minY + 40, title.frame.maxY + 60))
+        let before = try (pixel(at: header), pixel(at: card))
+
+        chooseTheme("slate")
+        Thread.sleep(forTimeInterval: 0.8)
+        let after = try (pixel(at: header), pixel(at: card))
+        XCTAssertNotEqual(after.0, before.0, "Header kept the old colours")
+        XCTAssertNotEqual(after.1, before.1, "Card kept the old colours")
+        XCTAssertTrue(range.isSelected, "Chart range was reset")
+        XCTAssertEqual(chart.frame.minY, place.minY, accuracy: 4, "Scroll position moved")
+        snapshot("theme-in-place")
+    }
+
+    private func chooseTheme(_ theme: String) {
+        let gear = find("alena.button.settings", timeout: 5)
+        XCTAssertTrue(gear.exists, "Settings gear missing")
+        gear.tap()
+        let choice = scrollTo("alena.settings.theme.\(theme)", maxSwipes: 6)
+        XCTAssertTrue(choice.exists, "Theme \(theme) missing")
+        choice.tap()
+        find("alena.settings.done", timeout: 3).tap()
+        assertAlive()
+    }
+
+    /// RGBA of one point on screen.
+    private func pixel(at point: CGPoint) throws -> [UInt8] {
+        let shot = XCUIScreen.main.screenshot().image
+        let image = try XCTUnwrap(shot.cgImage?.cropping(to: CGRect(x: point.x * shot.scale, y: point.y * shot.scale, width: 1, height: 1)))
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return rgba
+    }
+
     // MARK: Round 7
 
     private func assertInsideWindow(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
