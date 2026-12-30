@@ -27,8 +27,9 @@ export async function POST(req: Request) {
   const now = Date.now();
   const ip = clientIp(req);
   globalAttempts = prune(globalAttempts, now);
+  // Forget idle clients, so this map cannot grow with every address that reaches a public endpoint.
+  for (const [key, list] of ipAttempts) if (!prune(list, now).length) ipAttempts.delete(key);
   const recentIp = prune(ipAttempts.get(ip) ?? [], now);
-  ipAttempts.set(ip, recentIp);
   if (recentIp.length >= MAX_PER_IP || globalAttempts.length >= MAX_GLOBAL) {
     return NextResponse.json({ error: "Too many login attempts. Try again in a minute." }, { status: 429, headers: { "retry-after": "60" } });
   }
