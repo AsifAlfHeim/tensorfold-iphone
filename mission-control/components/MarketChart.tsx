@@ -10,7 +10,7 @@ import { FlashValue, useSession } from "./LiveBits";
 import { formatExpectedMove, type ExpectedMove } from "@/lib/expectedMove";
 
 type Bar = { ts: string; open: number; high: number; low: number; close: number; volume: number; vwap: number | null; ema9: number | null; ema20: number | null; rsi14: number | null; session?: "pre" | "regular" | "post" | "overnight" };
-type Payload = { symbol: string; range: string; timeframe: string; source: string; bars: Bar[]; stats: Row; overlays: Row; currentSession?: string; extendedHours?: Row };
+type Payload = { symbol: string; range: string; timeframe: string; requested_timeframe?: string; source: string; fallback?: string | null; is_stale?: boolean; note?: string | null; bars: Bar[]; stats: Row; overlays: Row; currentSession?: string; extendedHours?: Row };
 const RANGES = [["1d", "1D"], ["5d", "5D"], ["1m", "1M"]] as const;
 const OVERLAYS = [["vwap", "VWAP"], ["ema9", "EMA 9"], ["ema20", "EMA 20"], ["orb", "ORB Band"], ["sr", "S/R Levels"], ["em", "Expected Move"], ["alerts", "Alerts"], ["pos", "Position"], ["lower", "Volume / RSI"]] as const;
 type OKey = (typeof OVERLAYS)[number][0];

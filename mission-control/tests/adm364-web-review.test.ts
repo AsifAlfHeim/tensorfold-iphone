@@ -105,7 +105,7 @@ describe("Batch 2: Quote freshness, exchange calendar, and market bars", () => {
     const yahooRes = (price: number, epochSec: number) =>
       new Response(JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: price, chartPreviousClose: 100, regularMarketTime: epochSec }, timestamp: [], indicators: { quote: [{}] } }] } }), { status: 200 });
     // Recent updated_at (10s ago) but yesterday's quote_as_of -> triggers fallback (Astra M4)
-    const staleByQuote = [{ symbol: "SPY", price: 500, updated_at: new Date(now.getTime() - 10_000).toISOString(), quote_as_of: et("2026-12-29T15:00:00").toISOString() }];
+    const staleByQuote: Record<string, unknown>[] = [{ symbol: "SPY", price: 500, updated_at: new Date(now.getTime() - 10_000).toISOString(), quote_as_of: et("2026-12-29T15:00:00").toISOString() }];
     const [fresh] = await withLiveFallback(staleByQuote, now, (async () => yahooRes(605, Math.floor(now.getTime() / 1000))) as unknown as typeof fetch);
     expect(fresh.price).toBe(605);
     expect(fresh.quote_source).toBe("live_fallback");

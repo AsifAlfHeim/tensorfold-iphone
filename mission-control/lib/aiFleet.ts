@@ -334,7 +334,7 @@ export function shouldAcceptAccountRow(
 /** Normalizes a DB/collector row into an AiFleetAccount. */
 export function toAccount(r: Record<string, unknown>): AiFleetAccount {
   const n = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-  const iso = isoOrNull;
+  const iso = (v: unknown) => isoOrNull(v as string | Date | null);
   const STAT: AiAccountStatus[] = ["ok", "low", "needs_reauth", "stale", "unknown"];
   return {
     account_id: String(r.account_id), display_name: String(r.display_name ?? r.account_id), provider: String(r.provider ?? "unknown"),
