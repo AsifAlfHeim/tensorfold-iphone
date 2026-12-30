@@ -461,6 +461,23 @@ final class AlenaUITests: XCTestCase {
         XCTAssertTrue(element(id: "alena.tab.portfolio", label: "Portfolio").waitForExistence(timeout: 5))
     }
 
+    func testTickerSheetKeepsChartRangeAcrossRotation() throws {
+        openTab("alena.tab.market", "Market")
+        scrollIntoView("alena.market.detail.SPY").tap()
+        let sheet = find("ticker.detail.view")
+        XCTAssertTrue(sheet.exists)
+        let range = sheet.descendants(matching: .any)["alena.market.range.1m"]
+        XCTAssertTrue(range.waitForExistence(timeout: 5))
+        range.tap()
+        XCTAssertTrue(range.isSelected)
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertTrue(sheet.exists)
+            XCTAssertTrue(range.isSelected)
+        }
+    }
+
     func testChartRangeAndOffsetAcrossRotation() throws {
         openTab("alena.tab.market", "Market")
         let range = scrollIntoView("alena.market.range.1m")

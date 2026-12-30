@@ -149,16 +149,11 @@ struct PortfolioView: View {
             if let risk = store.currentRisk { riskCard(risk) }
         }.scrollPlace("overview")
         if let ladder = store.preservationLadder { RiskPreservationLadderView(state: ladder).scrollPlace("ladder") }
-        Group {
-            if cols > 1 {
-                HStack(alignment: .top, spacing: 12) {
-                    GrowthMilestoneView()
-                    WeeklyScorecardView()
-                }
-            } else {
-                GrowthMilestoneView()
-                WeeklyScorecardView()
-            }
+        let growthLayout = cols > 1 ? AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                                    : AnyLayout(VStackLayout(spacing: 12))
+        growthLayout {
+            GrowthMilestoneView().scrollPlace("growth")
+            WeeklyScorecardView().scrollPlace("weeklyScorecard")
         }.scrollPlace("round9Growth")
         AnalyticsBreakdownView().scrollPlace("analytics")
         scorecard(hub.predictionScorecard).scrollPlace("scorecard")
