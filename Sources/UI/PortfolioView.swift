@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Robinhood MCP (••••0642) portfolio & trade hub. Read-only: nothing here places or changes an order.
+/// Robinhood MCP portfolio & trade hub. Read-only: nothing here places or changes an order.
 /// Until the MCP pushes an account snapshot, the screen shows a single "awaiting sync" card and no numbers.
 struct PortfolioView: View {
     @EnvironmentObject private var store: MissionControlStore
@@ -76,7 +76,14 @@ struct PortfolioView: View {
         case .workGlance:
             // 3-Second Work Glance hero: Balance + Open P&L + Daily Risk Remaining + 3:20 PM ET Hard-Flat countdown.
             workGlanceHero(hub: hub, equities: equities, options: options, hasExposure: hasExposure).scrollPlace("workGlance")
-            if pane == .live { GrokBotPnLCard(pnl: hub.effectiveGrokBotPnL).scrollPlace("grokBotPnl") }
+            if pane == .live, hub.isLive {
+                if let pnl = store.exposure.tradePnL(in: hub) {
+                    GrokBotPnLCard(pnl: pnl).scrollPlace("grokBotPnl")
+                } else {
+                    Text("Trade P&L unavailable until holdings and marks are complete.")
+                        .font(.footnote).foregroundStyle(Alena.amber).scrollPlace("grokBotPnl")
+                }
+            }
             // Round 10: ONE authoritative daily risk display (25% floor + 0DTE-only closeout).
             if let account = hub.account {
                 AuthoritativeRiskView(account: account, meters: store.currentRisk, exposure: store.exposure)
@@ -396,7 +403,8 @@ struct PortfolioView: View {
                 MetricRow(label: "Today realized", value: Fmt.money(a.dayRealizedPnL), color: pnlColor(a.dayRealizedPnL))
                 MetricRow(label: "Today unrealized", value: Fmt.money(a.dayUnrealizedPnL), color: pnlColor(a.dayUnrealizedPnL))
             }
-            MetricRow(label: "Open positions", value: "\(a.openPositionsCount)")
+            let exposure = store.exposure
+            MetricRow(label: "Open positions", value: exposure.complete ? "\(exposure.positions.count)" : "Unconfirmed")
         }
         .alenaCard()
         .accessibilityElement(children: .combine)
@@ -743,9 +751,9 @@ struct LivePositionRow: View {
                 Text(p.target.map { "Target \(Fmt.price($0))" } ?? "No target set").foregroundStyle(Alena.green)
             }
             .font(.system(.caption, design: .monospaced).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            if p.stop != nil {
-            Text(p.isHouseMoney ? "≥ 1R: scale out, stop to breakeven (house money)" : "Scale-out at +1R")
-                .font(.caption2).foregroundStyle(p.isHouseMoney ? Alena.green : Alena.textDim)
+            if (p.initialRiskUSD ?? 0) > 0 {
+                Text(p.isHouseMoney ? "≥ 1R: scale out, stop to breakeven (house money)" : "Scale-out at +1R")
+                    .font(.caption2).foregroundStyle(p.isHouseMoney ? Alena.green : Alena.textDim)
             }
         }
         .padding(10)

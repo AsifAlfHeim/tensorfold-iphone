@@ -18,9 +18,19 @@ final class ExposureTests: XCTestCase {
         XCTAssertEqual(partial.unreadablePositions, 1)
         XCTAssertFalse(view.expiryCoverageKnown)
         XCTAssertNil(view.openPnL)
+        XCTAssertNil(view.tradePnL(in: partial))
         XCTAssertFalse(try PortfolioExposure(monitors: [], hub: decode("", count: 1), now: now).complete)
         XCTAssertFalse(PortfolioExposure(monitors: [], hub: .unsynced, now: now).complete)
         XCTAssertTrue(try PortfolioExposure(monitors: [], hub: decode("", count: 0), now: now).complete)
+    }
+
+    func testMissingMarkCannotMakeAZeroTradeTotal() throws {
+        let hub = try decode(#"{"symbol":"QQQ","qty":2,"avg_entry":30}"#, count: 1)
+        let view = PortfolioExposure(monitors: [], hub: hub, now: now)
+        XCTAssertTrue(view.complete)
+        XCTAssertNil(view.tradePnL(in: hub))
+        let flat = try decode("", count: 0)
+        XCTAssertEqual(PortfolioExposure(monitors: [], hub: flat, now: now).tradePnL(in: flat)?.totalPnL, 0)
     }
 
     func testNewerSharesPreserveStopsAndRemainDistinctFromOption() throws {
@@ -37,6 +47,8 @@ final class ExposureTests: XCTestCase {
         XCTAssertEqual(view.equities.first?.stop, 27)
         XCTAssertEqual(view.zeroDTECount, 1)
         XCTAssertEqual(view.openPnL, 12)
+        XCTAssertEqual(view.tradePnL(in: hub)?.unrealizedPnL, 12)
+        XCTAssertEqual(view.tradePnL(in: hub)?.totalPnL, 12)
         XCTAssertEqual(view.stressLoss, 106)
         old.updatedAt = now
         XCTAssertEqual(PortfolioExposure(monitors: [old], hub: hub, now: now).equities.first?.quantity, 10)

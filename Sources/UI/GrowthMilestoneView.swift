@@ -13,11 +13,11 @@ struct GrowthMilestoneView: View {
             HStack(spacing: 6) {
                 SectionTitle(text: "Growth milestones")
                 if store.canAdjustHistory {
-                Text(ladder.isAtHighWaterMark ? "AT HWM" : "HWM \(Fmt.currency(ladder.highWaterMark, signed: false, cents: false))")
-                    .font(.caption2.weight(.heavy)).foregroundStyle(ladder.isAtHighWaterMark ? Color.black : Alena.amber)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Capsule().fill(ladder.isAtHighWaterMark ? Alena.green : Alena.amber.opacity(0.16)))
-                    .fixedSize().accessibilityIdentifier("alena.milestones.hwm")
+                    Text(ladder.isAtHighWaterMark ? "AT HWM" : "HWM \(Fmt.currency(ladder.highWaterMark, signed: false, cents: false))")
+                        .font(.caption2.weight(.heavy)).foregroundStyle(ladder.isAtHighWaterMark ? Color.black : Alena.amber)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(ladder.isAtHighWaterMark ? Alena.green : Alena.amber.opacity(0.16)))
+                        .fixedSize().accessibilityIdentifier("alena.milestones.hwm")
                 }
             }
             GeometryReader { g in

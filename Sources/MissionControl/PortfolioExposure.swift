@@ -14,6 +14,22 @@ public struct PortfolioExposure {
         let values = positions.compactMap(\.reportedPnL)
         return values.count == positions.count ? values.reduce(0, +) : nil
     }
+
+    /// The legacy fallback sums only rows with an explicit live_pnl. Include marked
+    /// shares too, and never report a partial sum as the combined trade result.
+    public func tradePnL(in hub: PortfolioHub) -> GrokBotPnL? {
+        guard complete, hub.isLive else { return nil }
+        if let server = hub.grokBotPnL {
+            return server.openPositionsCount == positions.count ? server : nil
+        }
+        guard let unrealized = positions.isEmpty ? 0 : openPnL else { return nil }
+        var result = hub.effectiveGrokBotPnL
+        result.openPositionsCount = positions.count
+        result.unrealizedPnL = GrokBotPnL.round2(unrealized)
+        result.totalPnL = GrokBotPnL.round2(result.realizedPnL + result.unrealizedPnL)
+        return result
+    }
+
     public var stressLoss: Double? {
         guard complete, !positions.isEmpty else { return nil }
         let values = equities.compactMap(\.initialRiskUSD) + options.compactMap(\.maximumRisk)
