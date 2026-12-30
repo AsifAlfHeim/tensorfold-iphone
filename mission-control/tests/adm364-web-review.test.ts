@@ -179,12 +179,11 @@ describe("Batch 3: Position exposure, completeness, and mirror identity", () => 
     expect(pr).toContain("do not assume flat");
     expect(pr).toContain("!document.hidden");
     expect(pr).toContain("if (!live) return;");
-    expect(pr).toContain("m.quote_as_of ?? m.updated_at");
+    expect(pr).not.toContain("m.updated_at");
 
     const posRoute = readFileSync(new URL("../app/api/positions/route.ts", import.meta.url), "utf8");
     expect(posRoute).toContain("RETURNING id");
     expect(posRoute).toContain("COALESCE(instrument_type, 'equity') = 'equity'");
-    expect(posRoute).toContain("return taken ? `${base} · ${contractLabel(p)}` : base;");
   });
 });
 

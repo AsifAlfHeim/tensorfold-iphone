@@ -59,7 +59,7 @@ export function PositionsRisk({ initialPositions, initialMarket, initialRisk, in
       if (Number.isFinite(t)) pxAt.set(sym, t);
     }
   };
-  for (const m of market) setPx(String(m.symbol).toUpperCase(), Number(m.price), m.quote_as_of ?? m.updated_at);
+  for (const m of market) setPx(String(m.symbol).toUpperCase(), Number(m.price), m.quote_as_of); // ingest time is not a quote time
   // Server-fetched underlying quotes fill missing tickers or beat an older market snapshot; per-row underlying_price is the last resort.
   for (const [sym, q] of Object.entries(uq)) setPx(sym.toUpperCase(), Number(q?.price), q?.at);
   for (const row of [...positions, ...openPositions] as Row[]) {
