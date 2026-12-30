@@ -8,13 +8,19 @@ export function PortfolioRiskSummary({ initialAccount, initialRisk, initialPosit
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => { setNow(new Date()); const id = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(id); }, []);
   const a = initialAccount, cap = initialRisk?.daily_loss_cap;
+  const unavailable = !initialRisk || initialRisk.available === false || initialRisk.stale === true;
   const dayPnl = a?.day_pnl ?? (a && (a.day_realized_pnl != null || a.day_unrealized_pnl != null) ? Number(a.day_realized_pnl ?? 0) + Number(a.day_unrealized_pnl ?? 0) : null);
   const start = cap?.session_open_equity ?? cap?.day_start_equity ?? a?.day_start_equity ?? (a?.total_equity != null ? Number(a.total_equity) - Number(dayPnl ?? 0) : null);
-  const s = riskSummary({ dayStartEquity: start == null ? null : Number(start), equity: a?.total_equity ?? null, netPnl: dayPnl,
+  const s = unavailable ? null : riskSummary({ dayStartEquity: start == null ? null : Number(start), equity: a?.total_equity ?? null, netPnl: dayPnl,
     openStressLoss: initialRisk?.open_stress_loss_usd ?? null });
   const z = now ? zeroDteCloseout(initialPositions as never[], now) : null;
+  const unavailableReason = initialRisk?.stale
+    ? "Risk unavailable — sync stale"
+    : Array.isArray(initialRisk?.missing_fields) && initialRisk.missing_fields.length > 0
+      ? `Risk unavailable — missing ${initialRisk.missing_fields.join(", ")}`
+      : "Risk unavailable";
   return <section className="card risk-summary" id="pf-risk" aria-label="Daily risk summary"><h2>Daily Risk</h2>
-    {!s ? <div className="banner">Day-start equity unavailable</div> : <>
+    {unavailable ? <div className="banner">{unavailableReason}</div> : !s ? <div className="banner">Day-start equity unavailable</div> : <>
       <div className="kv">
         <span>Day-start equity</span><b>{usd(s.dayStartEquity)}</b>
         <span>25% daily loss limit</span><b>{usd(s.limitUsd)}</b>

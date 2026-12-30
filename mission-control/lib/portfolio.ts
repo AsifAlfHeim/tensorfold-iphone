@@ -1,4 +1,5 @@
-import { FIRST_SYNC_GRACE_MINUTES, OPEN_SECS, etClock, isTradingDay, latestSession } from "./marketCalendar";
+import { FIRST_SYNC_GRACE_MINUTES, OPEN_SECS, closeSecs, etClock, etInstant, isRegularHours, isTradingDay, latestSession } from "./marketCalendar";
+import { ROBINHOOD_STALE_MINUTES } from "./aiFleet";
 import { DAILY_LOSS_CAP_PCT } from "./preservationLadder";
 
 export type Account = {
@@ -36,7 +37,7 @@ export const sessionOpenEquity = (equity: number, dayPnl: number) => r2(Math.max
 export function dailyFiguresAreCurrent(updatedAt: string | null | undefined, now = new Date()): boolean {
   if (!updatedAt) return true;
   const at = new Date(updatedAt);
-  if (!Number.isFinite(at.getTime())) return true;
+  if (!Number.isFinite(at.getTime())) return false;
   const cur = etClock(now), snap = etClock(at);
   if (!isTradingDay(cur.date) || cur.secs < OPEN_SECS) return false;
   return snap.date === cur.date && snap.secs >= OPEN_SECS;
@@ -71,7 +72,15 @@ export function computeRiskMeters(input: Account, now = new Date()) {
   const reset = (a as { daily_reset?: boolean }).daily_reset === true;
   const cur = etClock(now);
   const firstSyncOverdue = isTradingDay(cur.date) && cur.secs > OPEN_SECS + FIRST_SYNC_GRACE_MINUTES * 60;
-  const stale = reset ? firstSyncOverdue : at !== null && Number.isFinite(at.getTime()) && etClock(at).date < latestSession(now);
+  const atMs = at !== null && Number.isFinite(at.getTime()) ? at.getTime() : null;
+  const inSession = isRegularHours(now);
+  const session = latestSession(now);
+  const intradayStale = inSession && atMs !== null && now.getTime() - atMs > ROBINHOOD_STALE_MINUTES * 60000;
+  const stoppedBeforeClose = !inSession && atMs !== null && etClock(at!).date === session
+    && etInstant(session, closeSecs(session)) - atMs > ROBINHOOD_STALE_MINUTES * 2 * 60000;
+  const stale = reset
+    ? firstSyncOverdue
+    : atMs !== null && (etClock(at!).date < session || intradayStale || stoppedBeforeClose);
 
   const tier = eq >= 5000 ? 2 : eq >= 1000 ? 1 : 0;
   const tierNames = ["Growth", "Tier 1: $1,000 milestone", "Tier 2: $5,000 preservation milestone"];
