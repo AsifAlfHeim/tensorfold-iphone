@@ -40,6 +40,11 @@ struct EquityCurveView: View {
                     Text(selected.map { $0.recordedAt.formatted(date: .abbreviated, time: .shortened) } ?? range.label)
                         .font(.caption.monospacedDigit()).foregroundStyle(Alena.textDim)
                 }
+                if h.staleFallback, let last = h.points.last {
+                    Text("No samples in selected window · showing last recorded balance (\(last.recordedAt.formatted(date: .abbreviated, time: .shortened)))")
+                        .font(.caption).foregroundStyle(Alena.amber).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("alena.portfolio.equity.staleFallback")
+                }
                 cashflowRow
                 if mode == .tradingReturn && store.canAdjustHistory { tradingChart() } else { chart(h, color) }
             }

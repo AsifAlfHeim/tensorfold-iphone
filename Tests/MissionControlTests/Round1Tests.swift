@@ -76,6 +76,12 @@ final class Round1Tests: XCTestCase {
         XCTAssertEqual(h.milestones, PortfolioMilestone.defaults)
     }
 
+    func testPortfolioHistoryMarksTheLastRecordedBalance() throws {
+        let point = #""points":[{"recorded_at":"2026-12-20T00:00:00Z","total_equity":200}]"#
+        XCTAssertTrue(try dec(PortfolioHistoryResponse.self, #"{"range":"1d","stale_fallback":true,\#(point)}"#).staleFallback)
+        XCTAssertFalse(try dec(PortfolioHistoryResponse.self, #"{"range":"1d",\#(point)}"#).staleFallback)
+    }
+
     func testDecodesDecisions() throws {
         let r = try dec(DecisionsResponse.self, """
         {"decisions":[{"id":"d1","timestamp":"2026-12-24T15:00:00Z","symbol":"spy","action":"enter","day_type":"trend","strategy":"ORB",

@@ -195,6 +195,8 @@ public struct PortfolioHistoryResponse: Codable, Sendable, Equatable {
     public var startEquity, endEquity, totalReturnUSD, totalReturnPct: Double
     public var milestones: [PortfolioMilestone]
     public var points: [PortfolioHistoryPoint]
+    /// No samples in the selected window; the one point is the last recorded balance.
+    public var staleFallback = false
     public init(range: EquityRange, accountMask: String?, milestones: [PortfolioMilestone] = PortfolioMilestone.defaults,
                 points: [PortfolioHistoryPoint]) {
         self.range = range; self.accountMask = accountMask; self.milestones = milestones
@@ -208,6 +210,7 @@ public struct PortfolioHistoryResponse: Codable, Sendable, Equatable {
         accountMask = c.flexString("account_mask", "accountMask")
         points = (c.flexArray(PortfolioHistoryPoint.self, "points") ?? []).sorted { $0.recordedAt < $1.recordedAt }
         milestones = c.flexArray(PortfolioMilestone.self, "milestones") ?? PortfolioMilestone.defaults
+        staleFallback = c.flexBool("stale_fallback", "staleFallback") ?? false
         startEquity = c.flexDouble("start_equity", "startEquity") ?? points.first?.totalEquity ?? 0
         endEquity = c.flexDouble("end_equity", "endEquity") ?? points.last?.totalEquity ?? 0
         totalReturnUSD = c.flexDouble("total_return_usd", "totalReturnUSD") ?? (endEquity - startEquity)
