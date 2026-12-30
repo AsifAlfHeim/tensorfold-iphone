@@ -3,6 +3,7 @@ import { robinhoodSyncPillar } from "@/lib/aiFleet";
 import { etInstant, flatClock, isRegularHours, isSnapshotStale, latestSession } from "@/lib/marketCalendar";
 import { isUsMarketHours } from "@/lib/marketHours";
 import { dataModeBadge } from "@/lib/round10";
+import { sessionPhase } from "@/lib/sessionPhase";
 
 describe("New York session boundaries", () => {
   // Fixed UTC instants on opposite sides of the DST weekends. The host's
@@ -41,7 +42,40 @@ describe("New York session boundaries", () => {
     expect(flatClock(new Date(cutoff))).toMatchObject({ phase: "flatten", seconds: 0 });
     const close = Date.parse("2026-11-27T18:00:00Z");
     expect(isSnapshotStale("bad timestamp", new Date(close - 1))).toBe(true);
-    expect(isSnapshotStale("bad timestamp", new Date(close))).toBe(false);
+    expect(isSnapshotStale(new Date(close - 61_001).toISOString(), new Date(close - 1000))).toBe(true);
+    // The final minute's quote is the close, so the bell alone must not make it stale.
+    expect(isSnapshotStale(new Date(close - 1000).toISOString(), new Date(close))).toBe(false);
+    expect(flatClock(new Date(close)).phase).toBe("closed");
+  });
+
+  it.each([
+    ["holiday", "2027-01-01T16:00:00Z", "holiday", "2026-12-31"],
+    ["Saturday", "2027-01-02T16:00:00Z", "weekend", "2026-12-31"],
+    ["Monday premarket", "2027-01-04T14:29:59Z", "premarket", "2026-12-31"],
+    ["Monday open", "2027-01-04T14:30:00Z", "counting", "2027-01-04"],
+  ])("runs no closeout countdown on a closed day: %s", (_, at, phase, session) => {
+    const now = new Date(at);
+    expect(flatClock(now).phase).toBe(phase);
+    expect(flatClock(now).seconds === null).toBe(phase !== "counting");
+    expect(isRegularHours(now)).toBe(phase === "counting");
+    expect(latestSession(now)).toBe(session);
+  });
+
+  it("accepts the last push before a holiday until the next open, then expects a new one", () => {
+    const last = "2026-12-31T20:58:00Z";
+    expect(robinhoodSyncPillar(last, new Date("2027-01-01T16:00:00Z")).level).toBe("green");
+    expect(robinhoodSyncPillar(last, new Date("2027-01-04T14:29:59Z")).level).toBe("green");
+    expect(robinhoodSyncPillar(last, new Date("2027-01-04T15:30:00Z")).level).toBe("amber");
+    expect(robinhoodSyncPillar(last, new Date("2027-01-04T17:00:00Z")).level).toBe("red");
+  });
+
+  it.each([
+    ["full day", "2026-11-30T20:20:00Z", "2026-11-30T21:00:00Z"],
+    ["half-day", "2026-11-27T17:20:00Z", "2026-11-27T18:00:00Z"],
+  ])("switches phases on the same instants as the closeout clock on a %s", (_, flat, close) => {
+    const phase = (iso: string, offset = 0) => sessionPhase(new Date(Date.parse(iso) + offset)).id;
+    expect([phase(flat, -1000), phase(flat), phase(close, -1000), phase(close)]).toEqual(["midday", "closeout", "closeout", "after"]);
+    expect(flatClock(new Date(flat)).phase).toBe("flatten");
     expect(flatClock(new Date(close)).phase).toBe("closed");
   });
 });
