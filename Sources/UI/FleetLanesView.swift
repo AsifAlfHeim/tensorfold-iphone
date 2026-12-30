@@ -232,6 +232,7 @@ struct FleetLanesView: View {
             }
         }
         .alenaCard()
+        .scrollPlace("lane-filters")
     }
 
     private func statusChip(title: String, status: CodingLaneStatus?) -> some View {
@@ -293,6 +294,7 @@ struct FleetLanesView: View {
                     }
                     ForEach(group.lanes) { lane in
                         laneRowCard(lane, now: now)
+                            .scrollPlace("lane-\(lane.id)")
                     }
                 }
             }

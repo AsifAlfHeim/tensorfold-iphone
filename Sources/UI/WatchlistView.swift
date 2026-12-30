@@ -130,23 +130,23 @@ struct WatchlistView: View {
                 .buttonStyle(.plain).fixedSize()
                 .accessibilityIdentifier("alena.watchlist.edit")
                 AddTickerToggle(isOpen: $ui.watchlistAdding, idPrefix: "alena.watchlist", compactLabel: true)
-            }.id("title")
-            AddTickerBar(isOpen: $ui.watchlistAdding, text: $ui.watchlistNewTicker, idPrefix: "alena.watchlist").id("add")
+            }.scrollPlace("title")
+            AddTickerBar(isOpen: $ui.watchlistAdding, text: $ui.watchlistNewTicker, idPrefix: "alena.watchlist").scrollPlace("add")
             if symbols.isEmpty {
-                EmptyState(icon: "list.star", title: "No symbols yet", detail: "Add a ticker to start watching it.").id("empty")
+                EmptyState(icon: "list.star", title: "No symbols yet", detail: "Add a ticker to start watching it.").scrollPlace("empty")
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(symbols.enumerated()), id: \.element) { idx, sym in
                         if idx > 0 { Rectangle().fill(Alena.hairline).frame(height: 1) }
-                        WatchlistRow(symbol: sym, editing: ui.watchlistEditing, onOpen: { open(sym) }, onDetail: { route = TickerRoute(sym) })
+                        WatchlistRow(symbol: sym, editing: ui.watchlistEditing, onOpen: { open(sym) }, onDetail: { route = TickerRoute(sym) }).scrollPlace("watch-\(sym)")
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: Alena.radius, style: .continuous).fill(Alena.card))
                 .overlay(RoundedRectangle(cornerRadius: Alena.radius, style: .continuous).strokeBorder(Alena.hairline, lineWidth: 1))
-                .id("rows")
+                .scrollPlace("rows")
             }
-            RecentHistorySection().id("history")
+            RecentHistorySection().scrollPlace("history")
         }
         .tickerDetailSheet($route)
         .task { await store.fetchTickerHistory() }
@@ -368,6 +368,7 @@ struct HistoryRow: View {
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
+        .scrollPlace("history-\(e.id)")
         .accessibilityIdentifier("alena.history.row.\(e.id)")
     }
     private func assetColor(_ a: HistoryAssetClass) -> Color {

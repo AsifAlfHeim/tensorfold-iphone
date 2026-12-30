@@ -235,7 +235,7 @@ struct FleetReviewView: View {
         .padding(3)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("alena.fm.review.diffBar")
+        .accessibilityIdentifier("alena.fm.review.diffBar").scrollPlace("review-diffBar")
     }
 
     // MARK: - Interactive SwiftUI Canvas Markup Surface
@@ -335,7 +335,7 @@ struct FleetReviewView: View {
         }
         .alenaCard()
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("alena.fm.review.canvas")
+        .accessibilityIdentifier("alena.fm.review.canvas").scrollPlace("review-canvas")
     }
 
     private func screenshotPlaceholder(label: String, accent: Color, badge: String) -> some View {
@@ -446,7 +446,7 @@ struct FleetReviewView: View {
         }
         .alenaCard()
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("alena.fm.review.toolbar")
+        .accessibilityIdentifier("alena.fm.review.toolbar").scrollPlace("review-toolbar")
     }
 
     private func toolButton(_ title: String, tool: String, icon: String) -> some View {
@@ -491,7 +491,7 @@ struct FleetReviewView: View {
                 .padding(8)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Alena.hairline, lineWidth: 1))
-                .accessibilityIdentifier("alena.fm.review.notes")
+                .accessibilityIdentifier("alena.fm.review.notes").scrollPlace("review-notes")
 
             HStack(spacing: 8) {
                 if let msg = statusBanner {

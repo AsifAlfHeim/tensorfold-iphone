@@ -487,6 +487,7 @@ struct MarketChartView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(range == r ? .isSelected : [])
                 .accessibilityIdentifier("alena.market.range.\(r.rawValue)")
             }
             Spacer(minLength: 0)

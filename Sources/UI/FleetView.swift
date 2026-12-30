@@ -13,9 +13,9 @@ struct FleetView: View {
         let fleet = store.fleet
         TabScroll(tab: .fleet) {
             if let message = fm.statusMessage {
-                Text(message).font(.caption).foregroundStyle(Alena.amber).id("fleetStatus")
+                Text(message).font(.caption).foregroundStyle(Alena.amber).scrollPlace("fleetStatus")
             } else if fm.isLoading && fm.snapshot.lanes.isEmpty {
-                ProgressView("Loading Fleet…").id("fleetLoading")
+                ProgressView("Loading Fleet…").scrollPlace("fleetLoading")
             }
             // Primary AI Fleet | Machines segment preserved for existing workflows & System Health jump.
             HStack(spacing: 4) {
@@ -57,7 +57,7 @@ struct FleetView: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Alena.cardRaised))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("alena.fleet.segment")
-            .id("segment")
+            .scrollPlace("segment")
 
             // Fleet Manager parity sections strip (Overview, Lanes, Topology, Services, Models, Alerts, Review, Settings).
             ScrollView(.horizontal, showsIndicators: false) {
@@ -98,33 +98,33 @@ struct FleetView: View {
                 .padding(.vertical, 2)
             }
             .accessibilityIdentifier("alena.fm.sectionStrip")
-            .id("fm-strip")
+            .scrollPlace("fm-strip")
 
             // Active Fleet section body (state lives on FleetManagerViewModel above posture switches).
             switch fm.selectedSection {
             case .aiFleet:
-                AiFleetView(store: store).id("aifleet")
+                AiFleetView(store: store).scrollPlace("aifleet")
             case .machines:
-                leaderCard(fleet).id("leader")
+                leaderCard(fleet).scrollPlace("leader")
                 AdaptivePairGrid(items: fleet.entries, columns: min(layout.posture.columns, 2)) { MachineCard(entry: $0) }
-                    .id("machines")
-                keepaliveCard(fleet).id("keepalive")
+                    .scrollPlace("machines")
+                keepaliveCard(fleet).scrollPlace("keepalive")
             case .overview:
-                FleetOverviewView(fm: fm).id("fm-overview")
+                FleetOverviewView(fm: fm).scrollPlace("fm-overview")
             case .lanes:
-                FleetLanesView(fm: fm).id("fm-lanes")
+                FleetLanesView(fm: fm).scrollPlace("fm-lanes")
             case .topology:
-                FleetTopologyView(fm: fm).id("fm-topology")
+                FleetTopologyView(fm: fm).scrollPlace("fm-topology")
             case .services:
-                FleetServicesView(fm: fm).id("fm-services")
+                FleetServicesView(fm: fm).scrollPlace("fm-services")
             case .models:
-                FleetModelsView(fm: fm).id("fm-models")
+                FleetModelsView(fm: fm).scrollPlace("fm-models")
             case .alerts:
-                FleetAlertsView(fm: fm).id("fm-alerts")
+                FleetAlertsView(fm: fm).scrollPlace("fm-alerts")
             case .review:
-                FleetReviewView(fm: fm).id("fm-review")
+                FleetReviewView(fm: fm).scrollPlace("fm-review")
             case .settings:
-                FleetSettingsView(fm: fm).id("fm-settings")
+                FleetSettingsView(fm: fm).scrollPlace("fm-settings")
             }
         }
         .monospacedDigit()

@@ -2,6 +2,19 @@ import XCTest
 @testable import MissionControl
 
 final class DuoLayoutTests: XCTestCase {
+    func testInnerRowOffsetAcrossEveryResize() throws {
+        let start = ["lanes": CGRect(x: 0, y: -475, width: 300, height: 900),
+                     "lane-2": CGRect(x: 0, y: -37, width: 300, height: 120)]
+        let mark = try XCTUnwrap(ScrollBookmark(frames: start, height: 400))
+        XCTAssertEqual(mark.id, "lane-2")
+        for y in [0, 220, -90, -37] {
+            let frame = CGRect(x: 0, y: y, width: 500, height: 100)
+            let shift = try XCTUnwrap(mark.correction(in: [mark.id: frame]))
+            XCTAssertEqual(frame.minY - shift, -37)
+        }
+        XCTAssertNil(mark.correction(in: [:]))
+    }
+
     func testPostureFromWindowSize() {
         XCTAssertEqual(DuoPosture.resolve(size: CGSize(width: 390, height: 844)), .compact)
         XCTAssertEqual(DuoPosture.resolve(size: CGSize(width: 499, height: 300)), .compact)

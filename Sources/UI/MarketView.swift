@@ -45,42 +45,42 @@ struct MarketView: View {
 
     var body: some View {
         TabScroll(tab: .market) {
-            MarketInternalsStripView(compact: layout.posture == .compact).id("internals")
-            tickerBar.id("picker")
-            splitToggle.id("splitToggle")
-            if splitCount != .one { MultiChartSplitView(count: splitCount).id("splitView") }
+            MarketInternalsStripView(compact: layout.posture == .compact).scrollPlace("internals")
+            tickerBar.scrollPlace("picker")
+            splitToggle.scrollPlace("splitToggle")
+            if splitCount != .one { MultiChartSplitView(count: splitCount).scrollPlace("splitView") }
             if let i = selected {
-                headerCard(i).id("header")
-                HStack(spacing: 8) { OptionsChainLauncher(symbol: i.symbol); Spacer(minLength: 0); AmbientOpenButton() }.id("optionsChain")
-                MarketChartView(symbol: i.symbol, compact: layout.posture == .tabletop || layout.posture == .compact).id("chart-\(i.symbol)")
+                headerCard(i).scrollPlace("header")
+                HStack(spacing: 8) { OptionsChainLauncher(symbol: i.symbol); Spacer(minLength: 0); AmbientOpenButton() }.scrollPlace("optionsChain")
+                MarketChartView(symbol: i.symbol, compact: layout.posture == .tabletop || layout.posture == .compact).scrollPlace("chart-\(i.symbol)")
                 AdaptiveGrid {
                     vwap(i); orb(i); ema(i); rvol(i); atr(i)
                     dayRange(i); volume(i); rsi(i); macd(i); trend(i)
-                }.id("indicators")
+                }.scrollPlace("indicators")
                 // Round 10: standalone Key Levels card spans the full width instead of a lone half-width cell.
-                levels(i).id("keyLevels")
+                levels(i).scrollPlace("keyLevels")
             } else if let s = selectedSymbol {
                 // Round 7: any custom ticker still gets a live price, its own chart and its options chain; the
                 // watcher's indicator grid simply joins once it publishes this symbol.
-                customHeader(s).id("header")
-                HStack(spacing: 8) { OptionsChainLauncher(symbol: s); Spacer(minLength: 0); AmbientOpenButton() }.id("optionsChain")
-                MarketChartView(symbol: s, compact: layout.posture == .tabletop || layout.posture == .compact).id("chart-\(s)")
+                customHeader(s).scrollPlace("header")
+                HStack(spacing: 8) { OptionsChainLauncher(symbol: s); Spacer(minLength: 0); AmbientOpenButton() }.scrollPlace("optionsChain")
+                MarketChartView(symbol: s, compact: layout.posture == .tabletop || layout.posture == .compact).scrollPlace("chart-\(s)")
             } else {
                 EmptyState(icon: "chart.xyaxis.line", title: "No market data yet",
-                           detail: "Indicators appear once the first snapshot arrives.").id("empty")
+                           detail: "Indicators appear once the first snapshot arrives.").scrollPlace("empty")
             }
-            CatalystCalendarView(limit: layout.posture == .compact ? 4 : 6).id("catalystCalendar")
-            optionsSection.id("options")
-            SectionTitle(text: "Open shares", trailing: "read-only").id("positions-title")
+            CatalystCalendarView(limit: layout.posture == .compact ? 4 : 6).scrollPlace("catalystCalendar")
+            optionsSection.scrollPlace("options")
+            SectionTitle(text: "Open shares", trailing: "read-only").scrollPlace("positions-title")
             let equities = store.exposure.equities
             if let warning = store.exposure.warning {
-                Text(warning).foregroundStyle(Alena.amber).id("positions-warning")
+                Text(warning).foregroundStyle(Alena.amber).scrollPlace("positions-warning")
             }
             if equities.isEmpty && store.exposure.complete {
-                EmptyState(icon: "eye", title: "No open shares").id("positions-empty")
+                EmptyState(icon: "eye", title: "No open shares").scrollPlace("positions-empty")
             } else {
-                AdaptivePairGrid(items: equities, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { PositionCard(position: $0) }
-                    .id("positions")
+                AdaptivePairGrid(items: equities, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { PositionCard(position: $0).scrollPlace("share-\($0.id)") }
+                    .scrollPlace("positions")
             }
         }
         .tickerDetailSheet($route)
@@ -293,7 +293,7 @@ struct MarketView: View {
         let shown = forSel.isEmpty ? all : forSel
         if !all.isEmpty {
             SectionTitle(text: forSel.isEmpty ? "All open options" : MarketCopy.optionsHeading(symbol: sel ?? ""), trailing: "\(shown.count) active")
-            AdaptivePairGrid(items: shown, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { OptionStrategyCard(strategy: $0) }
+            AdaptivePairGrid(items: shown, columns: layout.posture == .landscape ? 2 : min(layout.posture.columns, 2)) { OptionStrategyCard(strategy: $0).scrollPlace("option-\($0.id)") }
         }
     }
 }

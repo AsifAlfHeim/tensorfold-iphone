@@ -75,16 +75,16 @@ struct PortfolioView: View {
         switch sec {
         case .workGlance:
             // 3-Second Work Glance hero: Balance + Open P&L + Daily Risk Remaining + 3:20 PM ET Hard-Flat countdown.
-            workGlanceHero(hub: hub, equities: equities, options: options, hasExposure: hasExposure).id("workGlance")
-            if pane == .live { GrokBotPnLCard(pnl: hub.effectiveGrokBotPnL).id("grokBotPnl") }
+            workGlanceHero(hub: hub, equities: equities, options: options, hasExposure: hasExposure).scrollPlace("workGlance")
+            if pane == .live { GrokBotPnLCard(pnl: hub.effectiveGrokBotPnL).scrollPlace("grokBotPnl") }
             // Round 10: ONE authoritative daily risk display (25% floor + 0DTE-only closeout).
             if let account = hub.account {
                 AuthoritativeRiskView(account: account, meters: store.currentRisk, exposure: store.exposure)
-                    .id("authoritativeRisk")
+                    .scrollPlace("authoritativeRisk")
             }
         case .liveRisk:
             // Live positions & risk bar: includes ALL open positions (options, spreads, and equities).
-            liveRiskBar(equities: equities, options: options, hub: hub).id("live")
+            liveRiskBar(equities: equities, options: options, hub: hub).scrollPlace("live")
             // Round 9: per-position 5-point pre-flight badge + expandable what-if move slider.
             if !store.exposure.positions.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -92,19 +92,19 @@ struct PortfolioView: View {
                     ForEach(store.exposure.positions) { p in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(p.symbol).font(.subheadline.weight(.bold)).foregroundStyle(Alena.text)
-                            PositionWhatIfDisclosure(position: p)
+                            PositionWhatIfDisclosure(position: p).scrollPlace("preflight-\(p.id)")
                         }
                     }
                 }
-                .alenaCard().id("whatIf")
+                .alenaCard().scrollPlace("whatIf")
             }
         case .options:
             if !options.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionTitle(text: "Options & strategies", trailing: "\(options.count) active")
-                    AdaptivePairGrid(items: options, columns: min(layout.posture.columns, 2)) { OptionStrategyCard(strategy: $0) }
+                    AdaptivePairGrid(items: options, columns: min(layout.posture.columns, 2)) { OptionStrategyCard(strategy: $0).scrollPlace("option-\($0.id)") }
                 }
-                .accessibilityIdentifier("alena.portfolio.options").id("options")
+                .accessibilityIdentifier("alena.portfolio.options").scrollPlace("options")
 
                 AdaptivePairGrid(items: options, columns: min(layout.posture.columns, 2)) { o in
                     if let issue = o.valuationError {
@@ -112,7 +112,7 @@ struct PortfolioView: View {
                     } else {
                         GreeksMeterView(title: o.strategyName, underlying: o.underlying, legs: o.legs)
                     }
-                }.id("greeks")
+                }.scrollPlace("greeks")
             }
         case .houseMoney:
             if !scaleOuts.isEmpty {
@@ -122,19 +122,19 @@ struct PortfolioView: View {
                     } else {
                         HouseMoneyCardView(symbol: p.symbol, runnerPosition: p)
                     }
-                }.id("houseMoney")
+                }.scrollPlace("houseMoney")
             }
         case .account:
             if hub.isLive, let account = hub.account {
                 if pane == .analytics { analyticsPane(hub: hub, account: account) }
                 else { journalPane(hub: hub, hasExposure: hasExposure) }
             } else if store.portfolioError == nil && store.lastSuccessAt != nil {
-                awaitingSync.id("awaiting")
+                awaitingSync.scrollPlace("awaiting")
             }
-        case .payoff: OptionsPayoffView(positions: options).id("payoff")
-        case .calendar: PortfolioCalendarView().id("pnlCalendar")
-        case .dailyControl: DailyControlPanelView().id("dailyControl")
-        case .briefs: DailyBriefsView().id("dailyBriefs")
+        case .payoff: OptionsPayoffView(positions: options).scrollPlace("payoff")
+        case .calendar: PortfolioCalendarView().scrollPlace("pnlCalendar")
+        case .dailyControl: DailyControlPanelView().scrollPlace("dailyControl")
+        case .briefs: DailyBriefsView().scrollPlace("dailyBriefs")
         }
     }
 
@@ -143,12 +143,12 @@ struct PortfolioView: View {
     @ViewBuilder
     private func analyticsPane(hub: PortfolioHub, account: PortfolioAccount) -> some View {
         let cols = min(layout.posture.columns, 2)
-        EquityCurveView(compact: layout.posture == .tabletop || layout.posture == .compact).id("equity")
+        EquityCurveView(compact: layout.posture == .tabletop || layout.posture == .compact).scrollPlace("equity")
         AdaptiveGrid(columns: cols) {
             accountCard(account)
             if let risk = store.currentRisk { riskCard(risk) }
-        }.id("overview")
-        if let ladder = store.preservationLadder { RiskPreservationLadderView(state: ladder).id("ladder") }
+        }.scrollPlace("overview")
+        if let ladder = store.preservationLadder { RiskPreservationLadderView(state: ladder).scrollPlace("ladder") }
         Group {
             if cols > 1 {
                 HStack(alignment: .top, spacing: 12) {
@@ -159,21 +159,21 @@ struct PortfolioView: View {
                 GrowthMilestoneView()
                 WeeklyScorecardView()
             }
-        }.id("round9Growth")
-        AnalyticsBreakdownView().id("analytics")
-        scorecard(hub.predictionScorecard).id("scorecard")
+        }.scrollPlace("round9Growth")
+        AnalyticsBreakdownView().scrollPlace("analytics")
+        scorecard(hub.predictionScorecard).scrollPlace("scorecard")
     }
 
     @ViewBuilder
     private func journalPane(hub: PortfolioHub, hasExposure: Bool) -> some View {
         // Desk Blotter is always full width (never squeezed beside the recap).
-        DeskBlotterView(limit: layout.posture == .compact ? 6 : 10).id("blotter")
-        TradeRecapCardView().id("round9Recap")
-        sessionRecap(hub: hub, hasExposure: hasExposure).id("recap")
+        DeskBlotterView(limit: layout.posture == .compact ? 6 : 10).scrollPlace("blotter")
+        TradeRecapCardView().scrollPlace("round9Recap")
+        sessionRecap(hub: hub, hasExposure: hasExposure).scrollPlace("recap")
         // Trade lifecycle & decisions: one row per trade (feed + reasoning + feedback), decisions log beneath.
-        tradeFeed(hub.trades).id("trades")
-        DecisionLogView().id("decisions")
-        StrategyScorecardView().id("strategyScorecard")
+        tradeFeed(hub.trades).scrollPlace("trades")
+        DecisionLogView().scrollPlace("decisions")
+        StrategyScorecardView().scrollPlace("strategyScorecard")
         let rvs = hub.realVsShadow
         AdaptivePairGrid(items: Array(0..<(rvs == nil ? 2 : 3)), columns: min(layout.posture.columns, 2)) { i in
             switch i {
@@ -181,7 +181,7 @@ struct PortfolioView: View {
             case 1: strategyCatalog(hub.strategies)
             default: if let rvs { realVsShadowCard(rvs) }
             }
-        }.id("strategies")
+        }.scrollPlace("strategies")
     }
 
     // MARK: 3-Second Work Glance Hero
@@ -287,7 +287,7 @@ struct PortfolioView: View {
                     }
                 }
                 if !equities.isEmpty {
-                    AdaptivePairGrid(items: equities, columns: min(layout.posture.columns, 2)) { LivePositionRow(position: $0, overnightEligible: true) }
+                    AdaptivePairGrid(items: equities, columns: min(layout.posture.columns, 2)) { LivePositionRow(position: $0, overnightEligible: true).scrollPlace("share-\($0.id)") }
                 }
             }
         }
@@ -494,6 +494,7 @@ struct PortfolioView: View {
                 }
                 .padding(.vertical, 2)
                 .accessibilityElement(children: .contain)
+                .scrollPlace("trade-\(t.id)")
             }
         }
         .alenaCard()

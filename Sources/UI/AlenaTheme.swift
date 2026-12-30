@@ -40,8 +40,18 @@ struct AlenaPalette: Equatable {
     }
 }
 
-/// Owns the active Pro theme (persisted under `alena.theme`). RootView observes it and re-keys the tree on change, so
-/// every view that reads the static `Alena.*` tokens re-renders immediately.
+private struct ActiveThemeKey: EnvironmentKey {
+    static let defaultValue: AlenaProTheme = .oled
+}
+
+extension EnvironmentValues {
+    var alenaTheme: AlenaProTheme {
+        get { self[ActiveThemeKey.self] }
+        set { self[ActiveThemeKey.self] = newValue }
+    }
+}
+
+/// Publish palette changes without replacing the navigation tree.
 @MainActor
 final class ThemeManager: ObservableObject {
     static let shared = ThemeManager()
@@ -333,6 +343,8 @@ extension EnvironmentValues {
 struct TabScroll<Content: View>: View {
     @EnvironmentObject private var layout: LayoutCoordinator
     @EnvironmentObject private var store: MissionControlStore
+    @Environment(\.alenaTheme) private var theme
+    @State private var place = ScrollPlaceTracker()
     let tab: MissionControlTab
     @ViewBuilder var content: () -> Content
 
@@ -341,21 +353,27 @@ struct TabScroll<Content: View>: View {
             get: { layout.scrollAnchor(for: tab) },
             set: { layout.setScrollAnchor($0, for: tab) })
         GeometryReader { geo in
+            let _ = theme
             let viewport = max(0, geo.size.width)
             let inset = LayoutMetrics.horizontalInset(width: viewport)
             let maxColumn: CGFloat = layout.posture == .portrait ? 900 : .infinity
             let column = max(0, min(viewport, maxColumn) - inset * 2)
             ScrollView(.vertical) {
                 VStack(spacing: CGFloat(store.displayPreferences.density.sectionSpacing)) {
-                    StatusBanner().id("status")
+                    StatusBanner().scrollPlace("status")
                     content()
                 }
                 .scrollTargetLayout()
+                .background(ScrollContainerProbe(tracker: place))
                 .frame(width: column, alignment: .top)       // hard clamp: children can never exceed the viewport
                 .clipped()
                 .padding(.vertical, 12)
                 .frame(width: viewport)                      // centred column, equal insets on both edges
                 .environment(\.alenaViewportWidth, column)
+            }
+            .coordinateSpace(name: ScrollPlaceFrames.space)
+            .onPreferenceChange(ScrollPlaceFrames.self) { frames in
+                place.observe(frames: frames, size: geo.size, posture: layout.posture)
             }
             .scrollPosition(id: anchor, anchor: .top)
             .refreshable { await store.refresh() }
