@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { POST as login, resetLoginRateLimits } from "@/app/api/login/route";
 import { buildStats, type Bar } from "@/lib/marketBars";
 
 const bar = (ts: string, close: number, over: Partial<Bar> = {}): Bar => ({ ts, open: close, high: close + 1, low: close - 1, close, volume: 100,
@@ -42,5 +43,50 @@ describe("stats from a stored quote newer than the newest bar", () => {
     for (const quote_as_of of ["2026-12-30T14:58:59Z", "2026-12-30T13:00:00Z", "2026-12-29T20:59:00Z"])
       expect(buildStats(bars, { price: 90, day_change: -20, rvol: 9, quote_as_of }, "5m")).toMatchObject({ price: 115, day_change: 5, rvol: null });
     expect(buildStats(bars, { price: 116, quote_as_of: "2026-12-30T14:59:00Z" }, "5m")).toMatchObject({ price: 116, day_change: 6 });
+  });
+});
+
+describe("login limit with simultaneous requests", () => {
+  const before = { password: process.env.DASHBOARD_PASSWORD, secret: process.env.SESSION_SECRET };
+  beforeEach(() => { resetLoginRateLimits(); process.env.DASHBOARD_PASSWORD = "correct-horse-battery"; process.env.SESSION_SECRET = "test-session-secret"; });
+  afterEach(() => {
+    resetLoginRateLimits();
+    for (const [key, value] of [["DASHBOARD_PASSWORD", before.password], ["SESSION_SECRET", before.secret]] as const)
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  });
+
+  /** Starts every login with its body held open, so all of them are in flight before any password can be read. */
+  async function together(attempts: { ip: string; password: string }[]) {
+    const release: (() => void)[] = [];
+    const pending = attempts.map(({ ip, password }) => {
+      const body = new ReadableStream<Uint8Array>({ start(c) { release.push(() => { c.enqueue(new TextEncoder().encode(`password=${password}`)); c.close(); }); } });
+      return login(new Request("https://alena.test/api/login", { method: "POST", body, duplex: "half",
+        headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": ip } } as RequestInit));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release.forEach((go) => go());
+    return (await Promise.all(pending)).map((res) => res.status);
+  }
+  const count = (statuses: number[], status: number) => statuses.filter((s) => s === status).length;
+
+  it("evaluates only five wrong passwords from one address", async () => {
+    const statuses = await together(Array.from({ length: 200 }, () => ({ ip: "203.0.113.20", password: "wrong" })));
+    expect([count(statuses, 303), count(statuses, 429)]).toEqual([5, 195]);
+  });
+
+  it("evaluates only twenty wrong passwords across addresses", async () => {
+    const statuses = await together(Array.from({ length: 60 }, (_, i) => ({ ip: `203.0.113.${i + 1}`, password: "wrong" })));
+    expect([count(statuses, 303), count(statuses, 429)]).toEqual([20, 40]);
+  });
+
+  it("does not let a correct guess through after the limit is used up", async () => {
+    const wrong = Array.from({ length: 5 }, () => ({ ip: "203.0.113.20", password: "wrong" }));
+    expect((await together([...wrong, { ip: "203.0.113.20", password: "correct-horse-battery" }])).at(-1)).toBe(429);
+  });
+
+  it("does not count successful logins", async () => {
+    const right = Array.from({ length: 8 }, () => ({ ip: "203.0.113.20", password: "correct-horse-battery" }));
+    expect(count(await together(right), 303)).toBe(8);
+    expect(await together([{ ip: "203.0.113.20", password: "correct-horse-battery" }])).toEqual([303]);
   });
 });
