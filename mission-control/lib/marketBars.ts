@@ -289,28 +289,35 @@ export function buildOverlays(symbol: string, snap: Record<string, any> | undefi
   };
 }
 
-/** Stats: prefers latest snapshot values only when the snapshot is at least as fresh as the newest bar on the same session; otherwise computes coherently from bars. */
+/** Stats: the stored quote wins unless it is older than the newest bar. A quote from a later session than that bar (before
+ *  the open, or while today's daily bar is missing) never borrows the bar's day range or VWAP. */
 export function buildStats(bars: Bar[], snap: Record<string, any> | undefined, timeframe: string) {
   const last = bars[bars.length - 1];
-  const day = (iso: string) => etClock(new Date(iso)).date;
-  const sess = last ? (timeframe === "1d" ? [last] : bars.filter((b) => day(b.ts) === day(last.ts))) : [];
-  const prevClose = last ? (timeframe === "1d" ? bars[bars.length - 2]?.close : bars.filter((b) => day(b.ts) !== day(last.ts)).at(-1)?.close) : undefined; // today's open is not a previous close
+  const day = (ms: number) => etClock(new Date(ms)).date;
+  const barDay = (b: Bar) => day(Date.parse(b.ts));
+  const lastDay = last ? barDay(last) : null;
   const snapRawAt = snap?.quote_as_of ?? snap?.updated_at;
-  const snapMs = snapRawAt ? Date.parse(String(snapRawAt)) : NaN;
-  const lastMs = last ? Date.parse(last.ts) : NaN;
-  // Accept snapshot price/change only if there are no bars, or the snapshot has no timestamp (legacy synthetic test), or it is on the same ET session and not older than the newest bar by >60s.
-  const useSnapPrice = Boolean(snap) && (!last || !snapRawAt || (Number.isFinite(snapMs) && day(new Date(snapMs).toISOString()) === day(last.ts) && (!Number.isFinite(lastMs) || snapMs >= lastMs - 60_000)));
-  const price = (useSnapPrice ? (f(snap?.price) || null) : null) ?? last?.close ?? null;
+  const snapMs = snapRawAt ? new Date(snapRawAt).getTime() : NaN;
+  // An undated quote is accepted (legacy rows). The newest bar may lead the quote by up to 60s.
+  const quote = snap && (!last || !snapRawAt || snapMs >= Date.parse(last.ts) - 60_000) ? snap : undefined;
+  const quotePrice = f(quote?.price) || null, quoteDay = quotePrice && Number.isFinite(snapMs) ? day(snapMs) : null;
+  const newSession = lastDay !== null && quoteDay !== null && quoteDay > lastDay && isTradingDay(quoteDay);
+  // The watcher's change before the open still counts from the session before last, so use the newest bar's close instead.
+  const followsLast = newSession && latestSession(new Date(etInstant(quoteDay!, 0))) === lastDay;
+  const sess = !last || newSession ? [] : timeframe === "1d" ? [last] : bars.filter((b) => barDay(b) === lastDay);
+  const priorClose = timeframe === "1d" ? bars[bars.length - 2]?.close : bars.filter((b) => barDay(b) !== lastDay).at(-1)?.close; // today's open is not a previous close
+  const prevClose = newSession ? (followsLast ? last.close : undefined) : priorClose;
+  const price = quotePrice ?? last?.close ?? null;
   const calcChange = price !== null && price > 0 && prevClose ? r(price - prevClose) : null;
-  const dayChange = (useSnapPrice ? f(snap?.day_change) : null) ?? calcChange;
-  const dayChangePct = (useSnapPrice ? f(snap?.day_change_pct) : null) ?? (calcChange !== null && prevClose ? r((calcChange / prevClose) * 100, 2) : null);
+  const calcPct = calcChange !== null && prevClose ? r((calcChange / prevClose) * 100, 2) : null;
   return {
-    price, day_change: dayChange, day_change_pct: dayChangePct,
-    day_high: (useSnapPrice ? f(snap?.day_high) : null) ?? (sess.length ? Math.max(...sess.map((b) => b.high)) : null),
-    day_low: (useSnapPrice ? f(snap?.day_low) : null) ?? (sess.length ? Math.min(...sess.map((b) => b.low)) : null),
-    rvol: useSnapPrice ? f(snap?.rvol) : null, atr: (useSnapPrice ? f(snap?.atr) : null) ?? atr(bars),
-    vwap: (useSnapPrice ? f(snap?.vwap) : null) ?? last?.vwap ?? null, ema9: (useSnapPrice ? f(snap?.ema9) : null) ?? last?.ema9 ?? null,
-    ema20: (useSnapPrice ? f(snap?.ema20) : null) ?? last?.ema20 ?? null, rsi14: (useSnapPrice ? f(snap?.rsi_14) : null) ?? last?.rsi14 ?? null,
+    price, day_change: followsLast ? calcChange : f(quote?.day_change) ?? calcChange,
+    day_change_pct: followsLast ? calcPct : f(quote?.day_change_pct) ?? calcPct,
+    day_high: f(quote?.day_high) ?? (sess.length ? Math.max(...sess.map((b) => b.high)) : null),
+    day_low: f(quote?.day_low) ?? (sess.length ? Math.min(...sess.map((b) => b.low)) : null),
+    rvol: f(quote?.rvol), atr: f(quote?.atr) ?? atr(bars),
+    vwap: f(quote?.vwap) ?? (newSession ? null : last?.vwap) ?? null, ema9: f(quote?.ema9) ?? last?.ema9 ?? null,
+    ema20: f(quote?.ema20) ?? last?.ema20 ?? null, rsi14: f(quote?.rsi_14) ?? last?.rsi14 ?? null,
   };
 }
 
